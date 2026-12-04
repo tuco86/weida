@@ -359,13 +359,17 @@ impl Identity {
         names: impl IntoIterator<Item = impl Into<String>>,
     ) -> Result<Identity, Error> {
         let names: Vec<String> = names.into_iter().map(Into::into).collect();
-        let generated = rcgen::generate_simple_self_signed(names)
-            .map_err(|e| Error::Tls(format!("generating an identity: {e}")))?;
+        let failed = |e: rcgen::Error| Error::Tls(format!("generating an identity: {e}"));
+        // P-256 by name: the curve is weida's contract (an OpenBao role's
+        // `key_bits`, the language packages' key types), and rcgen's default
+        // moved to P-384 in a patch release.
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(failed)?;
+        let cert = rcgen::CertificateParams::new(names)
+            .and_then(|params| params.self_signed(&key))
+            .map_err(failed)?;
         Ok(Identity {
-            cert_chain: Pem::Bytes(Zeroizing::new(generated.cert.pem().into_bytes())),
-            key: Pem::Bytes(Zeroizing::new(
-                generated.signing_key.serialize_pem().into_bytes(),
-            )),
+            cert_chain: Pem::Bytes(Zeroizing::new(cert.pem().into_bytes())),
+            key: Pem::Bytes(Zeroizing::new(key.serialize_pem().into_bytes())),
         })
     }
 
@@ -735,5 +739,17 @@ mod tests {
         assert_ne!(a, b);
         assert_ne!(a, c);
         assert_eq!(a, ClientTls::from(Trust::pin(fp)));
+    }
+
+    #[cfg(feature = "generate")]
+    #[test]
+    fn a_generated_identity_has_a_p256_key() {
+        let id = Identity::generate().expect("an identity");
+        let Pem::Bytes(key) = &id.key else {
+            panic!("a generated key is held in memory")
+        };
+        let key = rcgen::KeyPair::from_pem(std::str::from_utf8(key).expect("PEM is text"))
+            .expect("a key PEM");
+        assert_eq!(key.algorithm(), &rcgen::PKCS_ECDSA_P256_SHA256);
     }
 }
