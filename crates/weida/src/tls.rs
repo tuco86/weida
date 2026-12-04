@@ -135,14 +135,14 @@ pub(crate) fn spki_fingerprint(cert: &CertificateDer<'_>) -> Result<Fingerprint,
     let parsed =
         webpki::EndEntityCert::try_from(cert).map_err(|e| tls_err("parsing the certificate", e))?;
     let spki = parsed.subject_public_key_info();
-    let digest = ring::digest::digest(&ring::digest::SHA256, spki.as_ref());
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, spki.as_ref());
     let mut out = [0u8; 32];
     out.copy_from_slice(digest.as_ref());
     Ok(Fingerprint::from_bytes(out))
 }
 
 fn provider() -> Arc<CryptoProvider> {
-    Arc::new(quinn::rustls::crypto::ring::default_provider())
+    Arc::new(quinn::rustls::crypto::aws_lc_rs::default_provider())
 }
 
 fn tls_err(what: &str, e: impl std::fmt::Display) -> Error {

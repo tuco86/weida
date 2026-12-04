@@ -153,7 +153,7 @@ impl OpenBao {
             }
         }
         let exec = Exec::current().map_err(|e| Error::Http(e.to_string()))?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut roots = rustls::RootCertStore::empty();
         match &config.ca {
             Some(pem) => {

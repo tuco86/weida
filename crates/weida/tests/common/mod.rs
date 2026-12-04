@@ -694,7 +694,7 @@ pub mod raw {
     use super::Certs;
 
     fn provider() -> Arc<quinn::rustls::crypto::CryptoProvider> {
-        Arc::new(quinn::rustls::crypto::ring::default_provider())
+        Arc::new(quinn::rustls::crypto::aws_lc_rs::default_provider())
     }
 
     /// A client endpoint trusting `certs` and offering the weida ALPN.

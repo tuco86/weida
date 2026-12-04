@@ -5,8 +5,8 @@ OpenBao (and Vault) for weida
 three ways a process authenticates, and the sources it drives. Its own crate, because the
 OpenBao API is JSON over HTTPS and nothing else in `weida` speaks either; `weida-http` (the
 workspace's own HTTP client, default features, the TLS configuration built here on the same
-`ring` provider weida uses, [0044](../decisions/0044-weida-http.md)) and `serde_json` (`Value`
-only) are the two dependencies that justify the cut.
+aws-lc-rs provider weida uses, [0048](../decisions/0048-tls-crypto-on-aws-lc-rs.md)) and
+`serde_json` (`Value` only) are the two dependencies that justify the cut.
 
 ## 1. What it is for
 

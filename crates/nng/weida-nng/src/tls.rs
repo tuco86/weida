@@ -32,11 +32,11 @@
 //!
 //! # The dependency
 //!
-//! `tokio-rustls`, and through it `rustls` — a pure-Rust TLS
-//! implementation, so `unsafe_code = "forbid"` survives it. Certificate
-//! parsing is `rustls-pki-types`' PEM reader and path validation is
-//! `rustls-webpki`, both of which this workspace already depends on for
-//! weida's own transport. No OpenSSL and no C.
+//! `tokio-rustls`, and through it `rustls` — a TLS implementation in Rust,
+//! so `unsafe_code = "forbid"` survives it, on the aws-lc-rs provider weida's
+//! own transport uses. Certificate parsing is `rustls-pki-types`' PEM reader
+//! and path validation is `rustls-webpki`, both of which this workspace
+//! already depends on for weida's own transport. No OpenSSL.
 
 use std::sync::Arc;
 
@@ -45,6 +45,7 @@ use tokio_rustls::rustls;
 use tokio_rustls::rustls::client::danger::{
     HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
 };
+use tokio_rustls::rustls::crypto::CryptoProvider;
 use tokio_rustls::rustls::pki_types::pem::PemObject;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use tokio_rustls::rustls::server::WebPkiClientVerifier;
@@ -221,7 +222,9 @@ impl TlsConfig {
 
     /// The client side of this configuration.
     fn client(&self) -> Result<Arc<ClientConfig>> {
-        let builder = ClientConfig::builder();
+        let builder = ClientConfig::builder_with_provider(provider())
+            .with_safe_default_protocol_versions()
+            .map_err(unusable_provider)?;
         let builder = match self.auth_mode {
             AuthMode::None => builder
                 .dangerous()
@@ -244,24 +247,33 @@ impl TlsConfig {
                 "a tls+tcp listener needs a certificate and key".into(),
             ));
         };
+        let builder = ServerConfig::builder_with_provider(provider())
+            .with_safe_default_protocol_versions()
+            .map_err(unusable_provider)?;
         let builder = match self.auth_mode {
-            AuthMode::None => ServerConfig::builder().with_no_client_auth(),
+            AuthMode::None => builder.with_no_client_auth(),
             AuthMode::Optional => {
-                let verifier = WebPkiClientVerifier::builder(Arc::new(self.anchors()?))
-                    .allow_unauthenticated()
-                    .build()
-                    .map_err(|why| {
-                        Error::EINVAL(format!("the client verifier is unusable: {why}").into())
-                    })?;
-                ServerConfig::builder().with_client_cert_verifier(verifier)
+                let verifier = WebPkiClientVerifier::builder_with_provider(
+                    Arc::new(self.anchors()?),
+                    provider(),
+                )
+                .allow_unauthenticated()
+                .build()
+                .map_err(|why| {
+                    Error::EINVAL(format!("the client verifier is unusable: {why}").into())
+                })?;
+                builder.with_client_cert_verifier(verifier)
             }
             AuthMode::Required => {
-                let verifier = WebPkiClientVerifier::builder(Arc::new(self.anchors()?))
-                    .build()
-                    .map_err(|why| {
-                        Error::EINVAL(format!("the client verifier is unusable: {why}").into())
-                    })?;
-                ServerConfig::builder().with_client_cert_verifier(verifier)
+                let verifier = WebPkiClientVerifier::builder_with_provider(
+                    Arc::new(self.anchors()?),
+                    provider(),
+                )
+                .build()
+                .map_err(|why| {
+                    Error::EINVAL(format!("the client verifier is unusable: {why}").into())
+                })?;
+                builder.with_client_cert_verifier(verifier)
             }
         };
         let config = builder.with_single_cert(chain, key).map_err(|why| {
@@ -269,6 +281,17 @@ impl TlsConfig {
         })?;
         Ok(Arc::new(config))
     }
+}
+
+/// The crypto provider, named rather than taken from the rustls process
+/// default: a library must not depend on global state in its host, and with
+/// two rustls backends in one build there is no default to take.
+fn provider() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
+fn unusable_provider(why: rustls::Error) -> Error {
+    Error::EINVAL(format!("the TLS provider is unusable: {why}").into())
 }
 
 /// What TLS established about the peer of **one connection**.
@@ -533,7 +556,7 @@ impl ServerCertVerifier for AnyServer {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        provider()
             .signature_verification_algorithms
             .supported_schemes()
     }

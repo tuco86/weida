@@ -104,7 +104,16 @@ blake3 = "1.8"
 
 # 0.11.12 is the first release that requires `quinn-proto` 0.11.18, whose
 # `PathStats` carries `min_rtt` ([decisions/0036](docs/decisions/0036-connection-statistics.md) §2.1).
-quinn = "0.11.12"
+# quinn's default features with `rustls-aws-lc-rs` in place of `rustls-ring`:
+# aws-lc-rs is the workspace's one cryptographic backend
+# ([decisions/0048](docs/decisions/0048-tls-crypto-on-aws-lc-rs.md)).
+quinn = { version = "0.11.12", default-features = false, features = [
+    "log",
+    "platform-verifier",
+    "runtime-tokio",
+    "rustls-aws-lc-rs",
+    "bloom",
+] }
 # The consensus engine behind `weida-raft`, and a dependency rather than a
 # subsystem ([decisions/0021](docs/decisions/0021-consensus-openraft.md)): the
 # part of writing one that matters is the invariant harness this crate already
@@ -128,15 +137,15 @@ tokio = { version = "1", features = [
 # TLS for two libraries, one entry: the layer AMQP reaches either by
 # protocol-id %d2 or as a bare `amqps` listener (Part 5 §5.2), and the
 # `tls+tcp` transport of `weida-nng`. `rustls` 0.23 is already in this
-# workspace's graph through quinn and `ring` is the provider weida's QUIC
+# workspace's graph through quinn and aws-lc-rs is the provider weida's QUIC
 # transport already uses, so this adds the tokio adapter and **no second TLS
-# stack and no second cryptographic backend**; pure Rust, so
+# stack and no second cryptographic backend**; rustls itself is Rust, so
 # `unsafe_code = "forbid"` survives it and no OpenSSL is linked. The trust
 # anchors are **not** here: `weida-amqp` takes the caller's
 # `rustls::ClientConfig`, because which certificates an application trusts is
 # the application's decision and not a messaging library's.
 tokio-rustls = { version = "0.26", default-features = false, features = [
-    "ring",
+    "aws_lc_rs",
     "logging",
     "tls12",
 ] }
@@ -147,7 +156,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = [
 # -0348 or -0349 (handshake messages across encryption levels, secrets in
 # `Debug`, brotli certificate decompression before authentication, a
 # ServerHello downgrade). The published crates that speak TLS depend on it.
-rustls = { version = "0.23.46", default-features = false }
+# `aws_lc_rs` because `weida-openbao` names `rustls::crypto::aws_lc_rs`.
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs"] }
 bytes = "1"
 # `weida-nng` sets TCP keepalive on the connections it accepts and dials,
 # which tokio's `TcpStream` has no call for. Already in the graph through
@@ -165,8 +175,13 @@ nix = { version = "0.32", default-features = false, features = ["socket", "user"
 rand = "0.9"
 minicbor = { version = "2", features = ["alloc"] }
 rustls-pki-types = { version = "1", features = ["std"] }
-rustls-webpki = { version = "0.103", default-features = false, features = ["std", "ring"] }
-ring = "0.17"
+# SPKI parsing only, so no signature backend of its own; rustls enables the
+# aws-lc-rs one for path validation.
+rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
+# The SHA-256 of a fingerprint. The features rustls enables, so naming it adds
+# no build: the C library through `aws-lc-sys` (a C compiler, no CMake), and
+# prebuilt NASM objects on Windows x86-64 where no NASM is installed.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # RustCrypto's NaCl-compatible `crypto_box`: X25519 key agreement, HSalsa20 to
 # derive the shared key, XSalsa20-Poly1305 for the box - which is exactly the
 # construction 26/CURVEZMQ is specified in terms of, rather than a lookalike,
@@ -196,7 +211,7 @@ pyo3 = { version = "0.29", features = ["abi3-py39"] }
 # Also an optional dependency of `weida` (the `generate` feature) and a normal
 # dependency of `weida-openbao`; the entry lives here because every use shares
 # one version.
-rcgen = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 criterion = { version = "0.8", features = ["async_tokio"] }
 # The foreign peer for the ZMTP interop bench and tests: a pure-Rust ZeroMQ that

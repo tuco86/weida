@@ -52,7 +52,7 @@ rustls-pki-types.workspace = true
 # Both already in the tree through rustls: the fingerprint needs a SPKI parser
 # and a SHA-256, and these are the ones rustls links anyway.
 rustls-webpki.workspace = true
-ring.workspace = true
+aws-lc-rs.workspace = true
 # `Pem::Bytes` holds a private key, so its buffer is wiped on drop.
 zeroize.workspace = true
 rcgen = { workspace = true, optional = true }

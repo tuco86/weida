@@ -20,7 +20,7 @@ weida.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 # JSON over HTTPS: `weida-http` for HTTP, `serde_json` for the JSON; the TLS
-# configuration is built here on the `ring` provider and handed to the
+# configuration is built here on the aws-lc-rs provider and handed to the
 # client, so no process-wide provider is installed.
 weida-http.workspace = true
 # The `Exec` the HTTP client runs on, and its deadline for one request.

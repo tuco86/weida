@@ -61,8 +61,24 @@ tokio = { workspace = true, features = [
 # cannot talk to each other, and where `nats-server` is absent there is no
 # interop at all rather than a weaker one (see
 # `tests/interop_nats_server.rs`). A dev-dependency, so it appears in no build
-# of this library.
-async-nats = "0.50"
+# of this library. Its default features with `aws-lc-rs` in place of `ring`,
+# so the test graph has the workspace's one crypto backend too
+# ([decisions/0048](../../../docs/decisions/0048-tls-crypto-on-aws-lc-rs.md)).
+async-nats = { version = "0.50", default-features = false, features = [
+    "server_2_10",
+    "server_2_11",
+    "server_2_12",
+    "server_2_14",
+    "service",
+    "aws-lc-rs",
+    "jetstream",
+    "nkeys",
+    "crypto",
+    "object-store",
+    "kv",
+    "websockets",
+    "nuid",
+] }
 # Only to reach `StreamExt::next` on the peer's `Subscriber`, which is a
 # `Stream` rather than carrying an inherent `next`. Nothing in this library
 # uses it: ours is an inherent method on purpose.
