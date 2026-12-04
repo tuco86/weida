@@ -61,8 +61,10 @@ itself experimental; graviola covers x86-64 and aarch64 only, which leaves two A
 **aws-lc-rs is the one cryptographic backend of every TLS stack in the workspace,** on its default
 provider:
 
-- `quinn` with its default features but `rustls-aws-lc-rs` in place of `rustls-ring`,
-  `tokio-rustls` and `rustls` with `aws_lc_rs`, `rcgen` with `aws_lc_rs`;
+- `quinn` with `runtime-tokio`, `bloom` and `rustls-aws-lc-rs` only: of its defaults, `rustls-ring`
+  is replaced, and `platform-verifier` (the OS trust store, which weida's own pin and anchor
+  verification never consults) and `log` (a bridge into the `log` crate, which nothing here
+  uses) are dropped; `tokio-rustls` and `rustls` with `aws_lc_rs`, `rcgen` with `aws_lc_rs`;
 - `aws-lc-rs::digest` for the fingerprint's SHA-256, where *ring* was, and `rustls-webpki` without
   a backend of its own, since weida only parses an SPKI with it;
 - `default_provider()` unchanged, so the key exchange groups are rustls's defaults and follow
@@ -74,6 +76,26 @@ instead, and the lockfile keeps it only as `quinn-proto`'s dependency on `wasm32
 a target weida does not build. `weida-nng` names the provider as `weida` does, rather than taking
 the rustls process default, which a downstream build with a second rustls backend leaves
 undecided.
+
+### 4.1 The rule for the next such choice
+
+A dependency choice is decided by **whether a consumer can see it**:
+
+- **Invisible at the API**: the crypto provider, a dependency's cargo features, an internal
+  crate. weida follows the upstream default and records the choice once; a later move of the
+  upstream default is followed the same way, without a new note. This note is one of these: no
+  language package changed for it.
+- **Visible downstream**: what a binding, a caller or a peer sees, such as key types, protocol
+  versions, wire behaviour and the public API. Decided deliberately, in a note of its own.
+
+Either way a feature that weida does not use is not enabled: following a default means its
+choice of implementation, not every optional part it switches on.
+
+So the open questions near this one sort themselves. Dropping TLS 1.2 from the foreign-protocol
+libraries is visible (a broker that speaks only 1.2 can no longer be reached), so it needs its own
+decision; weida's own transport is QUIC and therefore TLS 1.3 only already. A provider without C,
+such as graviola from rustls's original author, becomes the choice when rustls makes it its
+default, or by a note of its own before that.
 
 ## 5. Follow-ups
 
