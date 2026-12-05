@@ -18,7 +18,8 @@ The sources and scripts every npm package of the workspace shares. Not a package
 | `package.mjs` | packs a package at the workspace version, installs the tarball offline into a fresh project and runs its `smoke.mjs` under node, bun and deno |
 | `combine.mjs` | the combination: every package from its tarball in one project, each package's `combination.mjs` under all three runtimes |
 | `tools.mjs` | what the scripts share; as a script `version`, `copy <package-dir>` and `check <package-dir>` (a package's `lib/shared/`) |
-| `test/` | the loader's unit tests (`node --test 'test/*.test.js'`) |
+| `test/` | the unit tests of `lib/`, the loader's and the waits' (`node --test 'test/*.test.js'`) |
+| `native.js` | what `lib/`'s `../native.js` is in those tests: a stand-in addon with no library and no waiter thread |
 
 The scripts are plain Node, so one script serves every platform; a package's `package.sh` and
 `package.ps1` are one-line calls of `package.mjs`, its `build.sh` and `build.ps1` of the shared
