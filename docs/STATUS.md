@@ -116,7 +116,7 @@ utopian on purpose — and every program in it is a file in the tree that a test
 weida and the six standalone foreign-protocol libraries are the two products of
 [0013](decisions/0013-competitor-libraries.md) §4. They share runtime foundations but no
 implicit semantic conversion. Each has a status sheet derived from its parity document and the
-CI jobs: the C ABI ([weida-c](https://weida.doodleshnookie.net/status/weida-c/)), the packages
+CI jobs: the C ABI ([weida-c](https://weida.doodleshnookie.net/status/weida-c/), with the six protocol C libraries and `libweida_full`), the packages
 ([weida-py](https://weida.doodleshnookie.net/status/weida-py/),
 [weida-js](https://weida.doodleshnookie.net/status/weida-js/),
 [weida-jvm](https://weida.doodleshnookie.net/status/weida-jvm/),
@@ -141,8 +141,10 @@ libraries — ZeroMQ, nanomsg SP, MQTT 5, AMQP 1.0, Core NATS and HTTP — has a
 [libraries/](libraries/README.md) and, where a peer exists to measure against, an interop
 suite; the NATS suite is written and not run, which its parity table records as a clause **not
 met** rather than rounding up. HTTP speaks HTTP/1.1, HTTP/2 and HTTP/3 in both roles, and
-`weida-openbao` uses it in place of `reqwest`. The first five libraries have Python packages, cffi over their C libraries,
-each with an asyncio and a synchronous surface; HTTP's is filed (B-371).
+`weida-openbao` uses it in place of `reqwest`. Each library has a C library, `libweida_<p>`
+(unpublished, in `crates/<p>/weida-<p>-c`), and all six are in `libweida_full`; each has a
+Python package, cffi over its C library, with an asyncio and a synchronous surface, and
+`weida[<p>]` extras install the protocol modules on the one full library.
 
 weida's own Python package is cffi over `libweida`, synchronous and asyncio, and reaches what
 the C ABI maps so far: the runtime, TLS values and streamed Req/Rep. One wheel per platform

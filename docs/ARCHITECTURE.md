@@ -465,28 +465,46 @@ crates/
                                                     + stream core + patterns
     weida-c/                   →  weida-c           the C ABI, libweida and weida.h
                                                     (decisions/0045); FFI `unsafe`
+    weida-c-core/              →  weida-c-core      what every C library shares: handles, errors,
+                                                    readiness, tries, ops, poll, request queues;
+                                                    never published
+    weida-full-c/              →  weida-full-c      libweida_full: weida and every protocol in one
+                                                    native library; never published
+    weida-zz-full-link/        →  weida-zz-full-link  link arguments of libweida_full, named to
+                                                    sort last; never published
     broker/                    →  weida-broker      L2: queues at endpoint paths
     raft/weida-raft/           →  weida-raft        openraft plus the I/O it lacks
     openbao/weida-openbao/     →  weida-openbao     OpenBao client and identity sources
     zmq/weida-zmtp/            →  weida-zmtp        ZMTP 3.1 codec, no I/O and no
                                                     weida dependency
     zmq/weida-zmq/             →  weida-zmq         the ZeroMQ implementation
+    zmq/weida-zmq-c/           →  weida-zmq-c       libweida_zmq, the C ABI; never published
     zmq/weida-zmq-py/          →  weida-zmq-py      its Python package, cffi over libweida_zmq
     nng/weida-sp/              →  weida-sp          SP codec, no I/O and no weida
                                                     dependency
     nng/weida-nng/             →  weida-nng         the NNG implementation
+    nng/weida-nng-c/           →  weida-nng-c       libweida_nng, the C ABI; never published
     nng/weida-nng-py/          →  weida-nng-py      its Python package, cffi over libweida_nng
     mqtt/weida-mqtt-codec/     →  weida-mqtt-codec  MQTT 5 codec, no I/O
     mqtt/weida-mqtt/           →  weida-mqtt        the MQTT client
+    mqtt/weida-mqtt-c/         →  weida-mqtt-c      libweida_mqtt, the C ABI; never published
     mqtt/weida-mqtt-py/        →  weida-mqtt-py     its Python package, cffi over libweida_mqtt
     amqp/weida-amqp-codec/     →  weida-amqp-codec  AMQP 1.0 codec, no I/O
     amqp/weida-amqp/           →  weida-amqp        the AMQP 1.0 client
+    amqp/weida-amqp-c/         →  weida-amqp-c      libweida_amqp, the C ABI; never published
     amqp/weida-amqp-py/        →  weida-amqp-py     its Python package, cffi over libweida_amqp
     nats/weida-nats-codec/     →  weida-nats-codec  NATS codec, no I/O
     nats/weida-nats/           →  weida-nats        the NATS client
+    nats/weida-nats-c/         →  weida-nats-c      libweida_nats, the C ABI; never published
     nats/weida-nats-py/        →  weida-nats-py     its Python package, cffi over libweida_nats
     http/weida-http-codec/     →  weida-http-codec  HTTP/1.1, HPACK, h2 and h3 framing, QPACK, no I/O
     http/weida-http/           →  weida-http        the HTTP client and server (h1, h2, h3)
+    http/weida-http-c/         →  weida-http-c      libweida_http, the C ABI; never published
+    http/weida-http-py/        →  weida-http-py     its Python package, cffi over libweida_http
+    py/shared/                 →  (no package)      the loader, wait, hook and version check
+                                                    the Python packages share
+    py/weida-native-full/      →  weida-native-full libweida_full as a Python package, no
+                                                    Python code
     py/weida-py/               →  weida (PyPI)      weida for Python, cffi over libweida;
                                                     not a Cargo member
     js/weida-js/               →  weida (npm)       weida for JavaScript, a Node-API addon
