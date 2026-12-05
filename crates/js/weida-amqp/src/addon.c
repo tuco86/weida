@@ -1065,7 +1065,9 @@ static napi_value options_fields(napi_env env, const weida_amqp_connection_optio
         return rc < 0 ? throw_rc(env, rc) : wrap(env, out, drop_##u); \
     }
 
-/* `<op>_wait(op) -> value | AGAIN`: what the op yields, copied out. */
+/* `<op>_wait(op) -> value | AGAIN`: what the op yields, copied out. The
+ * wait is a statement of its own: an argument list does not order the call
+ * that writes `out` before the read of `out`. */
 #define WAIT_VALUE(js, t, u, value) \
     static napi_value js(napi_env env, napi_callback_info info) { \
         ARGS(1); \
@@ -1073,7 +1075,8 @@ static napi_value options_fields(napi_env env, const weida_amqp_connection_optio
         const weida_amqp_##t *p = live(env, argv[0], drop_##t); \
         if (!p) \
             return NULL; \
-        return outcome(env, weida_amqp_##t##_wait(p, 0, &out), value, out); \
+        int rc = weida_amqp_##t##_wait(p, 0, &out); \
+        return outcome(env, rc, value, out); \
     }
 
 /* `<t>_<f>(h) -> value | null | AGAIN`: an accessor that answers EAGAIN
