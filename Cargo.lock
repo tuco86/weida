@@ -3500,6 +3500,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "weida-amqp-c"
+version = "0.1.0-alpha.18-dev"
+dependencies = [
+ "fe2o3-amqp",
+ "rcgen",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
+ "weida-amqp",
+ "weida-amqp-codec",
+ "weida-c-core",
+ "weida-core",
+ "weida-testkit",
+]
+
+[[package]]
 name = "weida-amqp-codec"
 version = "0.1.0-alpha.18-dev"
 

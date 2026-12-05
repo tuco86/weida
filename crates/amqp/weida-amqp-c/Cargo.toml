@@ -1,0 +1,65 @@
+[package]
+name = "weida-amqp-c"
+description = "The C ABI of weida-amqp: libweida_amqp and weida_amqp.h, an AMQP 1.0 client for every language"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Shipped as a library file and a header, not as a crate
+# (docs/decisions/0049, docs/c/implementing.md).
+publish = false
+
+# The library is `libweida_amqp.so`, `libweida_amqp.dylib` or
+# `weida_amqp.dll`, linked with `-lweida_amqp`. The `rlib` lets this crate's
+# own tests call the exports directly. The lib is named like the Rust crate
+# it wraps (`weida-amqp` is `weida_amqp` too), so `cargo doc --workspace`
+# would write both to one directory: docs are off here, as in `weida-c`. On
+# Windows the DLL's PDB would collide with another `weida_amqp.pdb`, which is
+# why build.rs moves it into OUT_DIR. The static archive that Go and Swift
+# link is `libweida_full.a`, never this crate's (plans/protocol-libraries
+# README rule 4), so there is no `staticlib` here.
+[lib]
+name = "weida_amqp"
+crate-type = ["cdylib", "rlib"]
+doc = false
+doctest = false
+
+[dependencies]
+# The Rust crate itself, renamed so that it does not collide with this lib
+# target's own name. `tls` is the only feature the C surface needs.
+weida_amqp_rs = { package = "weida-amqp", path = "../weida-amqp", default-features = false, features = ["tls"] }
+# The sans-I/O codec: messages, termini values and the enumerations the
+# constants of this library repeat.
+weida-amqp-codec.workspace = true
+# The error vocabulary at the boundary (`Error::Runtime`).
+weida-core.workspace = true
+# The machinery every C library shares: handles, errors, readiness, tries,
+# ops, poll, TLS values (docs/c/implementing.md).
+weida-c-core = { workspace = true, features = ["tls"] }
+# The event pump of a link and of a session (`src/pump.rs`) is a task on the
+# reactor.
+tokio = { workspace = true, features = ["rt", "sync"] }
+
+[dev-dependencies]
+# Waits that report instead of killing (B-389).
+weida-testkit.workspace = true
+# The paused clock of the unit tests that need a runtime.
+tokio = { workspace = true, features = ["test-util"] }
+# The loopback peer of the integration tests and of the C smoke: a foreign
+# AMQP 1.0 implementation, as `weida-amqp`'s own interop tests use.
+fe2o3-amqp = { version = "0.18", features = ["acceptor"] }
+# The certificate of the TLS round trip, and the peer's side of its
+# handshake.
+rcgen.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+
+[lints.rust]
+# An FFI crate: every export is an `unsafe extern "C" fn`, and every `unsafe`
+# block in it states what it relies on. `unsafe_op_in_unsafe_fn` keeps a block
+# from hiding inside an `unsafe fn`.
+unsafe_op_in_unsafe_fn = "forbid"

@@ -38,6 +38,7 @@ members = [
     "crates/mqtt/weida-mqtt-py",
     "crates/amqp/weida-amqp-codec",
     "crates/amqp/weida-amqp",
+    "crates/amqp/weida-amqp-c",
     "crates/amqp/weida-amqp-py",
     "crates/nats/weida-nats-codec",
     "crates/nats/weida-nats",
