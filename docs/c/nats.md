@@ -179,7 +179,9 @@ nothing, 0 asks the server not to echo, positive asks for echo), `_set_require_t
 forms below, `_validate` (`ConnectionOptions::validate`: `-WEIDA_NATS_ECONFIGURATION` naming the
 rule), `_drop`. Where a function takes `const weida_nats_connection_options *`, NULL is
 `ConnectionOptions::new()`. A connect validates a copy itself, so calling `_validate` is for a caller
-that wants the verdict earlier.
+that wants the verdict earlier. **`subscription_queue` and `outgoing_queue` above `usize::MAX >> 3`**
+(the largest capacity of a bounded channel) are `-WEIDA_NATS_ECONFIGURATION` naming the option, from
+`_validate` and from the connect op, where they would otherwise reach a channel that panics.
 
 **The credential form** is one enum in Rust (`Credentials`), so one setter replaces the one before:
 `_set_credentials_none`, `_set_credentials_token(token)`,
@@ -260,7 +262,8 @@ a request, three codes: a reply; `-WEIDA_NATS_ENO_RESPONDERS` (one round trip, w
 `no_responders` were negotiated); `-WEIDA_NATS_EREQUEST_TIMEOUT` (the window elapsed). A
 scatter-gather finishes when the window closes or `max_responses` replies are in, with **what
 arrived, which may be nothing**: an empty `weida_nats_replies` is a result, and
-`max_responses` of 0 is `-WEIDA_NATS_ECONFIGURATION`.
+`max_responses` of 0 is `-WEIDA_NATS_ECONFIGURATION`, and so is one above `usize::MAX >> 3`, the
+largest capacity a bounded channel can hold.
 
 ## Messages
 

@@ -70,3 +70,23 @@ $exclude = @(
     '--exclude', 'weida-nng-py', '--exclude', 'weida-mqtt-py', '--exclude', 'weida-amqp-py',
     '--exclude', 'weida-nats-py'
 )
+
+# The native libraries of build.sh's native_build, built in one cargo
+# invocation into "$env:CARGO_TARGET_DIR\release": weida.dll, weida_<p>.dll for
+# p in mqtt nats amqp nng zmq http, weida_full.dll (each with its import
+# library .dll.lib and its PDB). The static weida_full.lib is built on demand
+# with -Static, through cargo rustc and never a manifest crate type (the PDB
+# clash of crates/weida-c/Cargo.toml). Keep the crate list equal to build.sh's
+# native_crates.
+$nativeCrates = @(
+    'weida-c', 'weida-mqtt-c', 'weida-nats-c', 'weida-amqp-c',
+    'weida-nng-c', 'weida-zmq-c', 'weida-http-c', 'weida-full-c'
+)
+function Build-NativeLibs([switch]$Static) {
+    $packages = @()
+    foreach ($crate in $nativeCrates) { $packages += @('-p', $crate) }
+    Run 'cargo' (@('build', '--release', '--locked') + $packages)
+    if ($Static) {
+        Run 'cargo' @('rustc', '--release', '--locked', '-p', 'weida-full-c', '--lib', '--crate-type', 'staticlib')
+    }
+}

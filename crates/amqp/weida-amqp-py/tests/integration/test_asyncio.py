@@ -9,7 +9,7 @@ Three claims, and each test asserts the claim rather than the plumbing:
 3. AMQP's error conditions are exception classes, so a caller writes
    `except weida_amqp.LinkStolen` instead of matching on text.
 
-The peer is `broker.py`: a hand-written AMQP 1.0 other-end in this directory.
+The peer is `peer.py`: a hand-written AMQP 1.0 other-end in this directory.
 RabbitMQ is absent on most machines
 (`docs/libraries/amqp.md` §9), so a scripted peer is what makes a Python round
 trip provable at all.
@@ -21,31 +21,14 @@ import pytest
 
 import weida_amqp
 
-from broker import (
+from peer import (
     ACCEPTED,
     REJECTED,
-    Peer,
     data_section,
     value_section,
-    within,
+    with_peer,
 )
-
-pytestmark = pytest.mark.asyncio
-
-
-async def with_peer(script):
-    """Runs `script(peer)` on a loopback listener and reports its port."""
-
-    async def accept(reader, writer):
-        peer = Peer(reader, writer)
-        try:
-            await script(peer)
-        finally:
-            writer.close()
-
-    server = await asyncio.start_server(accept, "127.0.0.1", 0)
-    port = server.sockets[0].getsockname()[1]
-    return server, port
+from waits import within
 
 
 async def test_await_send_returns_the_outcome_the_peer_committed_to():
@@ -226,7 +209,7 @@ async def test_a_condition_is_its_own_exception_class():
     async def script(peer):
         await peer.handshake()
         # A `close` carrying a condition, before any session exists.
-        from broker import CLOSE, described, encode_string, encode_symbol, frame
+        from peer import CLOSE, described, encode_string, encode_symbol, frame
 
         error = described(
             0x1D,

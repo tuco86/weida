@@ -23,7 +23,8 @@ import pytest
 import weida_amqp
 from weida_amqp import sync
 
-from broker import ACCEPTED, Peer, data_section, wait_get, wait_set
+from peer import ACCEPTED, Peer, data_section
+from waits import wait_get, wait_set
 
 
 def peer_thread(script):
@@ -106,7 +107,7 @@ def test_next_delivery_takes_a_timeout_and_returns_none_when_it_elapses():
     print(f"the 250 ms window closed after {waited:.2f}s")
     # And the link is still usable afterwards, which is what distinguishes a
     # timeout from a failure.
-    assert receiver.credit()["link_credit"] == 1
+    assert receiver.credit().link_credit == 1
 
     connection.close()
 
