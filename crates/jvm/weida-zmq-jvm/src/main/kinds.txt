@@ -1,0 +1,54 @@
+# The C handle types weida-zmq-jvm maps, without the weida_zmq_ prefix:
+# the n-th is kind n of the generated Kind.java and kinds.c
+# (crates/jvm/shared/tools/Kinds.java). A device end lives for one device
+# and is dropped through its kind; the options are a handle of their own.
+# Append; a kind's number is internal, but reordering churns every
+# generated file for nothing.
+context
+context_shutdown_op
+socket_options
+monitor
+monitor_serve_pair_op
+device
+proxy_op
+req_socket
+rep_socket
+dealer_socket
+router_socket
+pub_socket
+sub_socket
+xpub_socket
+xsub_socket
+push_socket
+pull_socket
+pair_socket
+req_socket_bind_op
+rep_socket_bind_op
+dealer_socket_bind_op
+router_socket_bind_op
+pub_socket_bind_op
+sub_socket_bind_op
+xpub_socket_bind_op
+xsub_socket_bind_op
+push_socket_bind_op
+pull_socket_bind_op
+pair_socket_bind_op
+req_socket_send_op
+rep_socket_send_op
+dealer_socket_send_op
+router_socket_send_op
+push_socket_send_op
+pair_socket_send_op
+dealer_send_send_op
+router_send_send_op
+pair_send_send_op
+dealer_send
+dealer_recv
+router_send
+router_recv
+pair_send
+pair_recv
+xpub_publish
+xpub_recv
+xsub_send
+xsub_recv
