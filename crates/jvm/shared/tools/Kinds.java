@@ -13,7 +13,9 @@
  * `int <lib>_<type>_fd(const <lib>_<type> *, int64_t *)` gets a readiness
  * entry, else one with `int <lib>_<type>_recv_fd(const <lib>_<type> *,
  * int64_t *)` (libweida_nng's sockets and contexts, whose one descriptor is
- * their receive's). It writes:
+ * their receive's), else one with `int <lib>_<type>_events_fd(const
+ * <lib>_<type> *, int64_t *)` (libweida_amqp's links and sessions, whose one
+ * descriptor is their event take's). It writes:
  *   Kind.java  final class Kind in <java package>: one int constant per
  *              type, its name the type in upper case (RUNTIME_CONFIG)
  *   kinds.c    kind_drop and kind_fd of crates/jvm/shared/src/shared.h,
@@ -78,6 +80,9 @@ public class Kinds {
             if (fd == null) {
                 fd = readiness(text, type, "_recv_fd", list, line, header);
             }
+            if (fd == null) {
+                fd = readiness(text, type, "_events_fd", list, line, header);
+            }
             kinds.add(new Kind(type, fd));
         }
 
@@ -133,8 +138,12 @@ public class Kinds {
     /**
      * {@code <type><suffix>} when the header declares it as
      * {@code int <type><suffix>(const <type> *, int64_t *)}; {@code null} when
-     * it declares no such function; a failure when it declares one of another
-     * shape.
+     * it declares no such function of {@code <type>}; a failure when it
+     * declares one of {@code <type>} of another shape. A function of that name
+     * whose first parameter is another type is that type's and not this one's:
+     * {@code weida_identity_events_fd} is the {@code _fd} of
+     * {@code weida_identity_events}, not the {@code _events_fd} of
+     * {@code weida_identity}.
      */
     private static String readiness(String text, String type, String suffix, Path list, int line, Path header) {
         String function = type + suffix;
@@ -143,7 +152,7 @@ public class Kinds {
         if (Pattern.compile("\\bint " + f + "\\(const " + t + " \\*\\w+, int64_t \\*\\w+\\);").matcher(text).find()) {
             return function;
         }
-        if (Pattern.compile("\\b" + f + "\\(").matcher(text).find()) {
+        if (Pattern.compile("\\b" + f + "\\((const )?" + t + " \\*").matcher(text).find()) {
             fail(list + ":" + line + ": " + function + " in " + header + " is not `int " + function + "(const "
                     + type + " *, int64_t *)`");
         }
