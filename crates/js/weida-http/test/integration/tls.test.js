@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 import * as http from "../../lib/index.js";
 import { certificates } from "../../../shared/testing/tls-material.js";
 import * as apps from "./apps.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const { ClientAuth, ClientOptions, ClientTls, Protocol, ServerTls, Version } = http;
 const files = certificates();

@@ -7,7 +7,7 @@ import { after } from "node:test";
 import * as http from "../../lib/index.js";
 import * as apps from "./apps.js";
 import * as peer from "./peer.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const { Fields, Limits, Version } = http;
 const decoder = new TextDecoder();

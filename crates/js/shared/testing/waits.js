@@ -1,9 +1,13 @@
-// Waits that report instead of killing (the Python package's
-// tests/integration/waits.py). A test has no hard time limit on a real
-// clock: a slow run is still a run, and a limit that fires on a loaded
-// machine turns a healthy test red. Every wait here takes an expected time;
-// past it, and at every further multiple of it, it prints what it is still
-// waiting for and goes on waiting. The hang guard is the CI job's budget.
+// Waits that report instead of killing, for the integration tests of every
+// package of crates/js (the Python packages' tests/integration/waits.py). A
+// test has no hard time limit on a real clock: a slow run is still a run,
+// and a limit that fires on a loaded machine turns a healthy test red. Every
+// wait here takes an expected time; past it, and at every further multiple
+// of it, it prints what it is still waiting for and goes on waiting. The
+// hang guard is the CI job's budget.
+//
+// Test code, outside lib/: never copied into a package's lib/shared/ nor
+// packed; a package's tests import it from here.
 import process from "node:process";
 import { test } from "node:test";
 

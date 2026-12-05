@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 
 import * as http from "../../lib/index.js";
 import * as apps from "./apps.js";
-import { deferred, scenario, turns, within } from "./waits.js";
+import { deferred, scenario, turns, within } from "../../../shared/testing/waits.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

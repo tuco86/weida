@@ -21,6 +21,7 @@ The sources and scripts every npm package of the workspace shares. Not a package
 | `test/` | the unit tests of `lib/`, the loader's and the waits' (`node --test 'test/*.test.js'`) |
 | `native.js` | what `lib/`'s `../native.js` is in those tests: a stand-in addon with no library and no waiter thread |
 | `testing/tls-material.js` | test code for the packages' integration tests, never copied or packed: `certificates()`, throwaway authorities and server, client and other-name certificates made with the `openssl` command line (on Windows without one on `PATH`, the one Git for Windows ships), and `CLIENT_SUBJECT` |
+| `testing/waits.js` | test code for the packages' integration tests, never copied or packed: the waits that report instead of killing (`within`, `scenario`, `EXPECTED_MS`), `deferred` and `turns` |
 
 The scripts are plain Node, so one script serves every platform; a package's `package.sh` and
 `package.ps1` are one-line calls of `package.mjs`, its `build.sh` and `build.ps1` of the shared

@@ -17,7 +17,7 @@
 // What a handler saw that it should not have (an unexpected failure) is in
 // `errors`, which every test asserts empty.
 import * as http from "../../lib/index.js";
-import { deferred, within } from "./waits.js";
+import { deferred, within } from "../../../shared/testing/waits.js";
 
 const encoder = new TextEncoder();
 

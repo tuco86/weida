@@ -25,7 +25,8 @@ before a connection, contexts and handles; no socket of the test's own) and `tes
 tests: the package's own client against its own server over HTTP/1.1, HTTP/2 over TLS and HTTP/3
 over QUIC, scripted peers on loopback, TLS with certificates from the `openssl` command line), run
 with `node --test`; neither tier has a per-test time limit (`AGENTS.md`), and the integration waits
-report "still waiting for ..." on stderr at every ten seconds instead (`waits.js`). `smoke.mjs` runs
+report "still waiting for ..." on stderr at every ten seconds instead
+(`crates/js/shared/testing/waits.js`). `smoke.mjs` runs
 under node, bun and deno, and `package.sh` runs it from a fresh project that installed the packed
 tarball. Measured on Node 24, Bun 1.4.5 and Deno 2.9.8 on darwin-arm64, locally, and in the four js
 jobs (§10).
