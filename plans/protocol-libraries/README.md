@@ -275,15 +275,22 @@ From the survey of 2026-12-05 (paths at that commit):
 
 ## 7. Run state and director notes
 
-**State (2026-12-05).** The Python wave is complete: WP-00, 01, 11-17, 20, 22-28, 30, 31 and 90
-are merged into `main`. The wave gate passed (fmt, workspace clippy `-D warnings`, nextest unit
-tier 2503 passed, the `LOOP.md` §6 feature rows including `weida:full`, `cargo doc -D
-warnings`, doctests). Push pipeline #649 on `7a92d3f` passed all 23 jobs on linux-amd64,
-linux-arm64, darwin-arm64 and windows-amd64. A forced `ci`-tier run of `python-windows-amd64`
-(#648) passed all eight Python distributions on four interpreters. Next: the JavaScript wave,
-starting with WP-02 (then WP-40), then JVM/Android (50), Erlang/Elixir (60), Go (70), Swift (80),
-then the release (run policy 2). The todo list a director keeps: per wave, its WPs, then "docs
-pass, gate, push, green".
+**State (2026-12-05, after the JavaScript wave).** The Python and JavaScript waves are complete.
+JavaScript: WP-02 (the loader stubs) and WP-40 phases A, B (`weida-mqtt`, `-http`, `-nats`,
+`-nng`, `-amqp`, `-zmq`) and C are merged into `main`, beside `weida` and `weida-native-full`.
+Fixes the wave found and merged on the way: try-handle descriptors raise only at the first ask
+(`Tried::fd_raised_once`); libweida_zmq send and receive on a closed socket end with ENOTSOCK
+(Rust API: PUB/XPUB/XSUB `publish` returns `Result<Published>`, a new `Closer`; Python's close
+workaround removed); the Python TLS test material shared in `crates/py/shared/testing/` with a
+Windows `openssl` lookup (the TLS tests skipped on Windows before), the Python http name check
+without 127.0.0.2, the Python nats interop fixture for nats-server 2.15, the Python steerable
+proxy race. The wave gate passed on `4f7227e` (fmt, workspace clippy, the feature rows, nextest
+unit tier 2510 passed, the doc step, doctests; the `libzmq-interop` clippy through `run_jobs`
+#722). A forced `ci`-tier run of all js jobs (#721) passed every package on four platforms, the
+combination, and the `publish-npm` dry run of all eight packages with four prebuilds each. Push
+pipeline #723 on `f4151dc` passed. Next: JVM and Android (WP-50), then Erlang/Elixir (60), Go
+(70), Swift (80), then the release (run policy 2). The todo list a director keeps: per wave, its
+WPs, then "docs pass, gate, push, green".
 
 **Where decisions are recorded.** Decision 0049; `docs/c/implementing.md` (the core, the
 reference crate, "What the other libraries found", "Candidates for the core": amqp and zmq
@@ -300,12 +307,18 @@ from the next release.
 **Open findings** (`docs/BACKLOG.md`): B-394 `weida-http` concurrent cold HTTP/2 requests fail
 with a Reset; B-395 `accept` on a never-bound, closed server times out; B-396 nng
 `TlsConfig::key_pem` is not wiped; B-397 nats-c accessors read stale while a take is in flight.
+B-398 weida-zmq `Context::shutdown` does not end waiting sends and receives with ETERM; B-399 a
+zmq-py GIL test fails under load; B-400 the interop peers are absent in the CI (WP-32). Not
+filed: `weida-zmq`'s optional `zmq` dependency is reported unused by cargo's
+`unused_dependencies` lint under `libzmq-interop`.
 
 **Release blockers to settle with the owner before the release** (vault index in
 `skill://infra`): the PyPI token `PYPI_TOKEN` is scoped to the project `weida` only, so
 publishing `weida-native-full` and the six `weida-<p>` distributions needs an account-wide
 token or per-project tokens (new projects need a first upload by an account-scoped token); the
-npm token is granular read/write on all packages of `tuco86` and expires 2027-02-02; Maven
+npm token is granular read/write on all packages of `tuco86` and expires 2027-02-02, and whether
+it may create the seven new npm packages (`weida-native-full`, `weida-<p>`; all names were free
+on 2026-12-05) is untested, so the first publish may need the owner; Maven
 Central, Hex and a forge token for release assets (Go archives, the Swift XCFramework) do not
 exist yet (run policy 3: those publish jobs run as dry runs and fail at the release, reported to
 the owner).
@@ -328,6 +341,15 @@ the owner).
   last change". Before merging a package that runs on Windows, run its platform job once with
   the tier forced to `ci` (temporary edit, reverted): the Windows-only defects surfaced only
   there.
+- JavaScript wave lessons: a shared helper found mid fan-out goes into one standalone commit
+  that touches only shared code and packages already on `main`, cherry-picked onto `main`, and
+  every package worker merges `main` (the TLS material, `convert.js`, the C value helpers,
+  `testing/waits.js`); a library bug a binding worker finds goes to a separate fix worker on a
+  branch from `main` (the descriptor raise, the zmq close), never to a workaround in the binding.
+  Unsequenced out-pointer reads in C glue (a call writing `&x` and a read of `x` in one argument
+  list) passed on clang and failed only on gcc x86-64, in `js-linux-amd64` at the forced `ci`
+  tier (mqtt and amqp); MSVC macro clashes with `windows.h` (`OPTIONAL`, `TEXT`) failed only on
+  Windows. So the per-package acceptance is all js jobs at the default and the forced `ci` tier.
 - After every merge: `cargo fmt --all --check` (it failed twice after clean merges). Cargo
   conflicts: keep both sides, `cargo update -w --offline`.
 - Owner preferences: pause and report after each wave's push pipeline is green, before the next
