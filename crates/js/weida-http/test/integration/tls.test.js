@@ -1,15 +1,16 @@
 // TLS: HTTPS speaking HTTP/1.1 or negotiating HTTP/2 by ALPN, HTTP/3 over
 // QUIC, a client certificate, and the refusals, against the package's own
-// server with the throwaway certificates of tls-material.js. The Python
-// package's tests/integration/test_tls.py.
+// server with the throwaway certificates of
+// crates/js/shared/testing/tls-material.js. The Python package's
+// tests/integration/test_tls.py.
 import assert from "node:assert/strict";
 import { X509Certificate, createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import * as http from "../../lib/index.js";
+import { certificates } from "../../../shared/testing/tls-material.js";
 import * as apps from "./apps.js";
-import { certificates } from "./tls-material.js";
 import { scenario } from "./waits.js";
 
 const { ClientAuth, ClientOptions, ClientTls, Protocol, ServerTls, Version } = http;
