@@ -8,6 +8,7 @@ The sources and scripts every npm package of the workspace shares. Not a package
 | `lib/handle.js` | `Handle` (the base of a package's handle classes), `HANDLE`, `init`, `adopt`, `consume`, `handleOf`, `noConstructor` |
 | `lib/wait.js` | waiting on the C ABI from the JS thread (R3, R4, R11): `call`, `op`, `cancelWaits`, `WAITS` |
 | `lib/errors.js` | `WeidaError`, the base of each package's error class, and `closed()` |
+| `lib/convert.js` | the argument conversions of a package's API, each refusing what it cannot take where it is written and naming the argument: `describe`, `text`, `optionalText`, `bytes`, `optionalBytes`, `isBytes`, `millis`, `optionalMillis`, `duration`, `integer`, `optionalInteger`, `optionsOf`; the C option builders `withBuilt` and `configured`; TLS material as PEM, `isCrypto`, `isAnchor`, `certPem`, `keyPem`; and `defaultThreads` |
 | `src/shared.h` | the headers every addon includes first, the declarations of `src/*.c`, and what a package's `addon.h` and `addon.c` provide |
 | `src/shared.c` | the rest of an addon's machinery: the instance data and the exports every addon has (`addon_init`), the handle wrapper (`wrap`, `live`, `take`, `optional`, `drop`), the error object (`error_new`, `throw_rc`, `AGAIN`, `outcome`) and the value conversions |
 | `src/waiter.c` | the waiter: one thread per addon and `napi_env` polling the descriptors of the pending waits |
