@@ -4,8 +4,10 @@
 # -Wall -Wextra -Werror against include/ (the copies header.sh verifies) and
 # linked with -lweida_full only. Then the error-record test of this crate.
 #
-# Adding a protocol: a `smoke` line below, plus the broker or peer the
-# protocol's own smoke.sh starts, if its smoke needs one.
+# Adding a protocol: a `smoke` line and a `run` line below; a protocol whose
+# smoke needs a loopback peer also a `peer` line (its example is copied under
+# a name of its own, because two crates may name their example alike) and a
+# `with_peer` line.
 set -eu
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -15,11 +17,16 @@ export CARGO_TARGET_DIR
 cd "$root"
 crates/weida-full-c/header.sh --verify
 cargo build --release --locked -p weida-full-c
-cargo build --release --locked -p weida-mqtt-c --example smoke_broker
-cargo build --release --locked -p weida-nats-c --example smoke_server
 
 release="$CARGO_TARGET_DIR/release"
 include="crates/weida-full-c/include"
+
+# peer <crate> <example> <name>: builds a loopback peer example and keeps it
+# as peer-<name> beside the smoke programs.
+peer() {
+    cargo build --release --locked -p "$1" --example "$2"
+    cp "$release/examples/$2" "$CARGO_TARGET_DIR/peer-$3"
+}
 
 # smoke <name> <source> [extra cc flags]: compiles one smoke program.
 smoke() {
@@ -29,42 +36,55 @@ smoke() {
         -L "$release" -lweida_full -o "$CARGO_TARGET_DIR/weida-full-$name"
 }
 
-# run <program> [args]: runs one with the library path of this platform.
+# run <name> [args]: runs a smoke program with the library path of this
+# platform.
 run() {
+    prog="$CARGO_TARGET_DIR/weida-full-$1"
+    shift
     case "$(uname -s)" in
-    Darwin) DYLD_LIBRARY_PATH="$release" "$@" ;;
-    *) LD_LIBRARY_PATH="$release" "$@" ;;
+    Darwin) DYLD_LIBRARY_PATH="$release" "$prog" "$@" ;;
+    *) LD_LIBRARY_PATH="$release" "$prog" "$@" ;;
     esac
 }
 
-smoke weida crates/weida-c/tests/c/smoke.c
-smoke easy crates/weida-c/tests/c/easy.c -pthread
-smoke http crates/http/weida-http-c/tests/c/smoke.c
-smoke mqtt crates/mqtt/weida-mqtt-c/tests/c/smoke.c
-smoke nats crates/nats/weida-nats-c/tests/c/smoke.c
-smoke errors crates/weida-full-c/tests/c/errors.c
-
-run "$CARGO_TARGET_DIR/weida-full-weida"
-run "$CARGO_TARGET_DIR/weida-full-easy"
-run "$CARGO_TARGET_DIR/weida-full-errors"
-# http: the library's own server runs in the smoke's process.
-run "$CARGO_TARGET_DIR/weida-full-http"
-
-# with_peer <example> <program>: starts a loopback peer example of a
-# protocol crate, which tells its port through a FIFO, and runs the program
-# with that port; the peer is killed afterwards.
+# with_peer <name>: starts peer-<name>, which tells its port through a FIFO,
+# runs the smoke program of that name with the port, and kills the peer.
 with_peer() {
     scratch="$(mktemp -d)"
     mkfifo "$scratch/port"
-    "$release/examples/$1" >"$scratch/port" &
-    peer=$!
+    "$CARGO_TARGET_DIR/peer-$1" >"$scratch/port" &
+    pid=$!
     read -r port <"$scratch/port"
     status=0
-    run "$2" "$port" || status=$?
-    kill "$peer" 2>/dev/null || true
+    run "$1" "$port" || status=$?
+    kill "$pid" 2>/dev/null || true
     rm -rf "$scratch"
     return "$status"
 }
 
-with_peer smoke_broker "$CARGO_TARGET_DIR/weida-full-mqtt"
-with_peer smoke_server "$CARGO_TARGET_DIR/weida-full-nats"
+peer weida-amqp-c smoke_peer amqp
+peer weida-mqtt-c smoke_broker mqtt
+peer weida-nats-c smoke_server nats
+peer weida-zmq-c smoke_peer zmq
+
+smoke weida crates/weida-c/tests/c/smoke.c
+smoke easy crates/weida-c/tests/c/easy.c -pthread
+smoke amqp crates/amqp/weida-amqp-c/tests/c/smoke.c
+smoke http crates/http/weida-http-c/tests/c/smoke.c
+smoke mqtt crates/mqtt/weida-mqtt-c/tests/c/smoke.c
+smoke nats crates/nats/weida-nats-c/tests/c/smoke.c
+smoke nng crates/nng/weida-nng-c/tests/c/smoke.c
+smoke zmq crates/zmq/weida-zmq-c/tests/c/smoke.c
+smoke errors crates/weida-full-c/tests/c/errors.c
+
+run weida
+run easy
+run errors
+# http and nng: the library is its own other end, in the smoke's process.
+run http
+run nng
+
+with_peer amqp
+with_peer mqtt
+with_peer nats
+with_peer zmq

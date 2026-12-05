@@ -233,9 +233,10 @@ pub const WEIDA_AMQP_BODY_SEQUENCE: c_int = 2;
 pub const WEIDA_AMQP_BODY_VALUE: c_int = 3;
 
 // The bounds and defaults of the library, each equal to its Rust constant.
-
+// Each is a literal, not an expression: cffi's parser takes only numbers in
+// a `#define`, and a unit test compares each to its Rust constant.
 /// `ConnectionOptions::new`'s `max_frame_size` (`DEFAULT_MAX_FRAME_SIZE`).
-pub const WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE: u32 = 128 * 1024;
+pub const WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE: u32 = 131_072;
 /// `ConnectionOptions::new`'s `idle_time_out` in milliseconds
 /// (`DEFAULT_IDLE_TIME_OUT`).
 pub const WEIDA_AMQP_DEFAULT_IDLE_TIME_OUT_MS: i64 = 60_000;
@@ -254,7 +255,7 @@ pub const WEIDA_AMQP_DEFAULT_WRITE_TIMEOUT_MS: u64 = 10_000;
 /// (`DEFAULT_MAX_RESOLVED_ADDRESSES`).
 pub const WEIDA_AMQP_DEFAULT_MAX_RESOLVED_ADDRESSES: u64 = 8;
 /// The longest any deadline may be set to, in milliseconds (`MAX_TIMEOUT`).
-pub const WEIDA_AMQP_MAX_TIMEOUT_MS: u64 = 365 * 24 * 60 * 60 * 1000;
+pub const WEIDA_AMQP_MAX_TIMEOUT_MS: u64 = 31_536_000_000;
 /// The IANA port for AMQP (`PORT`).
 pub const WEIDA_AMQP_PORT: u16 = 5672;
 /// The IANA port for TLS-first AMQP (`SECURE_PORT`).
@@ -266,7 +267,7 @@ pub const WEIDA_AMQP_DEFAULT_HANDLE_MAX: u32 = 255;
 pub const WEIDA_AMQP_DEFAULT_WINDOW: u32 = 400;
 /// `LinkOptions`' `max_message_size` for both constructors
 /// (`DEFAULT_MAX_MESSAGE_SIZE`): 16 MiB.
-pub const WEIDA_AMQP_DEFAULT_MAX_MESSAGE_SIZE: u64 = 16 * 1024 * 1024;
+pub const WEIDA_AMQP_DEFAULT_MAX_MESSAGE_SIZE: u64 = 16_777_216;
 /// How many reports a link keeps for a reader that has not come
 /// (`MAX_QUEUED_REPORTS`).
 pub const WEIDA_AMQP_MAX_QUEUED_REPORTS: u64 = 1024;
