@@ -2,6 +2,7 @@
 // package's tests/unit/test_options.py.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import * as http from "../../lib/index.js";
 
@@ -156,7 +157,9 @@ test("a bound is a count", () => {
 
 test("client terms check their kinds", () => {
   new ClientTls({ ca: pem("pem") });
-  new ClientTls({ ca: ["a.pem", pem("pem"), new URL("file:///a.pem")] });
+  // An absolute file: URL of this platform (a drive letter on Windows); the
+  // file is read when the options are built, not here.
+  new ClientTls({ ca: ["a.pem", pem("pem"), pathToFileURL("a.pem")] });
   assert.throws(() => new ClientTls({ ca: 1 }), TypeError);
   assert.throws(() => new ClientTls({ ca: [1] }), TypeError);
   assert.throws(() => new ClientTls({ ca: pem("pem"), identity: pem("chain") }), TypeError);
