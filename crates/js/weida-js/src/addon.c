@@ -356,19 +356,16 @@ napi_value make_error(napi_env env, int code, bool record) {
  * The certificates live in `m`, so this runs before `m` is dropped. */
 static napi_value chain_value(napi_env env, const weida_incoming_meta *m) {
     size_t n = 0;
-    napi_value arr;
     if (weida_incoming_meta_peer_chain_len(m, &n) != 1)
         return js_null(env);
-    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
-        return throw_napi(env);
+    napi_value arr = new_array(env, n);
+    if (!arr)
+        return NULL;
     for (size_t i = 0; i < n; i++) {
         size_t len = 0;
         const uint8_t *der = weida_incoming_meta_peer_chain_cert(m, i, &len);
-        napi_value cert = bytes_value(env, der, len);
-        if (!cert)
+        if (!push(env, arr, i, bytes_value(env, der, len)))
             return NULL;
-        if (napi_set_element(env, arr, (uint32_t)i, cert) != napi_ok)
-            return throw_napi(env);
     }
     return arr;
 }
@@ -425,16 +422,14 @@ static napi_value level_value(napi_env env, uint64_t level) {
 
 /* An array of cursor levels; empty for NULL. */
 static napi_value levels_value(napi_env env, const uint64_t *p, size_t n) {
-    napi_value arr;
     if (!p)
         n = 0;
-    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
-        return throw_napi(env);
-    for (size_t i = 0; i < n; i++) {
-        napi_value v = level_value(env, p[i]);
-        if (!v || napi_set_element(env, arr, (uint32_t)i, v) != napi_ok)
-            return throw_napi(env);
-    }
+    napi_value arr = new_array(env, n);
+    if (!arr)
+        return NULL;
+    for (size_t i = 0; i < n; i++)
+        if (!push(env, arr, i, level_value(env, p[i])))
+            return NULL;
     return arr;
 }
 
@@ -1211,16 +1206,9 @@ static void free_strings(char **names, uint32_t n) {
 /* The strings of an array, copied into `*out` (`*n` of them, freed with
  * `free_strings`); on failure frees what it read and throws. */
 static bool string_array(napi_env env, napi_value v, char ***out, uint32_t *n) {
-    bool is = false;
     uint32_t len = 0, got = 0;
-    if (napi_is_array(env, v, &is) != napi_ok || !is) {
-        throw_type(env, "expected an array of strings");
+    if (!array_length(env, v, &len, "expected an array of strings"))
         return false;
-    }
-    if (napi_get_array_length(env, v, &len) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
     char **names = calloc(len ? len : 1, sizeof *names);
     if (!names) {
         napi_throw_error(env, NULL, "out of memory");

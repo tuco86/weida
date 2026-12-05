@@ -290,6 +290,41 @@ napi_value bytes_value(napi_env env, const uint8_t *data, size_t len) {
     return out;
 }
 
+napi_value optional_bytes(napi_env env, const uint8_t *data, size_t len) {
+    return data ? bytes_value(env, data, len) : js_null(env);
+}
+
+napi_value u64_value(napi_env env, uint64_t n) {
+    napi_value v;
+    if (n <= 9007199254740991ULL)
+        return js_int64(env, (int64_t)n);
+    if (napi_create_bigint_uint64(env, n, &v) != napi_ok)
+        return throw_napi(env);
+    return v;
+}
+
+napi_value new_object(napi_env env) {
+    napi_value obj;
+    if (napi_create_object(env, &obj) != napi_ok)
+        return throw_napi(env);
+    return obj;
+}
+
+napi_value new_array(napi_env env, size_t n) {
+    napi_value arr;
+    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
+        return throw_napi(env);
+    return arr;
+}
+
+bool push(napi_env env, napi_value arr, size_t i, napi_value v) {
+    if (!v || napi_set_element(env, arr, (uint32_t)i, v) != napi_ok) {
+        throw_napi(env);
+        return false;
+    }
+    return true;
+}
+
 napi_value set(napi_env env, napi_value obj, const char *key, napi_value v) {
     if (!v || napi_set_named_property(env, obj, key, v) != napi_ok)
         return throw_napi(env);
@@ -314,6 +349,32 @@ char *get_string(napi_env env, napi_value v) {
         return NULL;
     }
     return s;
+}
+
+bool get_optional_string(napi_env env, napi_value v, char **out) {
+    napi_valuetype type;
+    *out = NULL;
+    if (napi_typeof(env, v, &type) != napi_ok) {
+        throw_napi(env);
+        return false;
+    }
+    if (type == napi_null || type == napi_undefined)
+        return true;
+    *out = get_string(env, v);
+    return *out != NULL;
+}
+
+bool array_length(napi_env env, napi_value v, uint32_t *n, const char *what) {
+    bool is = false;
+    if (napi_is_array(env, v, &is) != napi_ok || !is) {
+        throw_type(env, what);
+        return false;
+    }
+    if (napi_get_array_length(env, v, n) != napi_ok) {
+        throw_napi(env);
+        return false;
+    }
+    return true;
 }
 
 /* What an empty Uint8Array points at: its backing store may be NULL, and

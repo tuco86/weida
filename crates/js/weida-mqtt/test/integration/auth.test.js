@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import * as mqtt from "../../lib/index.js";
 import * as peer from "./peer.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const METHOD = "X-TEST";
 const { bytes } = peer;

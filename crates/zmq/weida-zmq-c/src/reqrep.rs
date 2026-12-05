@@ -8,7 +8,9 @@ use weida_c_core::{
     AsOp, Reactor, borrow, cstr, guard, guard_or, guard_void, into_handle, out_ptr, release,
     write_out,
 };
-use weida_zmq_rs::{Endpoint, MonitorEvents, Multipart, RepSocket, ReqSocket, Result, Sent};
+use weida_zmq_rs::{
+    Closer, Endpoint, MonitorEvents, Multipart, RepSocket, ReqSocket, Result, Sent,
+};
 
 use crate::context::weida_zmq_context;
 use crate::endpoint::weida_zmq_endpoint;
@@ -41,9 +43,12 @@ impl Transmits for ReqSocket {
 }
 
 /// A REQ socket (`ReqSocket`): one request out, one reply in, in that order (`-WEIDA_ZMQ_EFSM` otherwise).
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_req_socket {
     pub(crate) held: Held<ReqSocket, Multipart>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `ReqSocket::with_options`, and `ReqSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -62,6 +67,7 @@ pub unsafe extern "C" fn weida_zmq_req_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = ReqSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_req_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -326,7 +332,7 @@ pub unsafe extern "C" fn weida_zmq_req_socket_monitor(
     })
 }
 
-/// `ReqSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `ReqSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -335,7 +341,7 @@ pub unsafe extern "C" fn weida_zmq_req_socket_close(s: *const weida_zmq_req_sock
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }
@@ -513,9 +519,12 @@ impl Reports for RepSocket {
 }
 
 /// A REP socket (`RepSocket`): one request in, one reply out, with the envelope kept between them.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_rep_socket {
     pub(crate) held: Held<RepSocket, Multipart>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `RepSocket::with_options`, and `RepSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -534,6 +543,7 @@ pub unsafe extern "C" fn weida_zmq_rep_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = RepSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_rep_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -798,7 +808,7 @@ pub unsafe extern "C" fn weida_zmq_rep_socket_monitor(
     })
 }
 
-/// `RepSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `RepSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -807,7 +817,7 @@ pub unsafe extern "C" fn weida_zmq_rep_socket_close(s: *const weida_zmq_rep_sock
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }

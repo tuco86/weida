@@ -291,53 +291,7 @@ static napi_value error_with(napi_env env, napi_callback_info info) {
     return build(env, code < 0 ? -code : code, reason, argv[2], condition, os_code);
 }
 
-/* ---- values in ---- */
-
-/* A JS array as its length, or false with a TypeError thrown. */
-static bool array_length(napi_env env, napi_value v, uint32_t *n, const char *what) {
-    bool is = false;
-    if (napi_is_array(env, v, &is) != napi_ok || !is) {
-        throw_type(env, what);
-        return false;
-    }
-    if (napi_get_array_length(env, v, n) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    return true;
-}
-
-/* A string or null (R7 none) the caller frees; false with an error thrown. */
-static bool get_optional_string(napi_env env, napi_value v, char **out) {
-    napi_valuetype type;
-    *out = NULL;
-    if (napi_typeof(env, v, &type) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    if (type == napi_null || type == napi_undefined)
-        return true;
-    *out = get_string(env, v);
-    return *out != NULL;
-}
-
 /* ---- values out ---- */
-
-/* A new array of length `n`, filled with push. */
-static napi_value new_array(napi_env env, size_t n) {
-    napi_value arr;
-    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
-        return throw_napi(env);
-    return arr;
-}
-
-static bool push(napi_env env, napi_value arr, size_t i, napi_value v) {
-    if (!v || napi_set_element(env, arr, (uint32_t)i, v) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    return true;
-}
 
 /* Copies a delivery out into a plain object and drops it. */
 static napi_value delivery_value(napi_env env, weida_mqtt_delivery *d) {
@@ -377,7 +331,7 @@ static napi_value delivery_value(napi_env env, weida_mqtt_delivery *d) {
     s = weida_mqtt_delivery_response_topic(d, &len);
     ok = ok && set(env, obj, "responseTopic", js_string(env, s, len));
     b = weida_mqtt_delivery_correlation_data(d, &len);
-    ok = ok && set(env, obj, "correlationData", b ? bytes_value(env, b, len) : js_null(env));
+    ok = ok && set(env, obj, "correlationData", optional_bytes(env, b, len));
     size_t n = weida_mqtt_delivery_user_property_count(d);
     props = ok ? new_array(env, n) : NULL;
     ok = ok && props;
@@ -846,7 +800,7 @@ static napi_value auth_request_data(napi_env env, napi_callback_info info) {
     if (!r)
         return NULL;
     const uint8_t *data = weida_mqtt_auth_request_data(r, &len);
-    return data ? bytes_value(env, data, len) : js_null(env);
+    return optional_bytes(env, data, len);
 }
 
 BYTES_ARG(auth_request_answer, auth_request, answer)
@@ -1002,7 +956,6 @@ FD(client_publish_op_fd, client_publish_op)
 static napi_value client_publish_op_wait(napi_env env, napi_callback_info info) {
     ARGS(1);
     int kind = 0, reason = -1;
-    napi_value obj;
     const weida_mqtt_client_publish_op *op = live(env, argv[0], drop_client_publish_op);
     if (!op)
         return NULL;
@@ -1011,8 +964,9 @@ static napi_value client_publish_op_wait(napi_env env, napi_callback_info info) 
         return again(env);
     if (rc < 0)
         return throw_rc(env, rc);
-    if (napi_create_object(env, &obj) != napi_ok)
-        return throw_napi(env);
+    napi_value obj = new_object(env);
+    if (!obj)
+        return NULL;
     if (!set(env, obj, "kind", js_int64(env, kind)) || !set(env, obj, "reason", js_int64(env, reason)))
         return NULL;
     return obj;
@@ -1418,9 +1372,9 @@ static napi_value split_shared(napi_env env, napi_callback_info info) {
 
 /* `CONSTANTS`: the constants of weida_mqtt.h by name (R7), frozen. */
 static napi_value constants(napi_env env) {
-    napi_value obj;
-    if (napi_create_object(env, &obj) != napi_ok)
-        return throw_napi(env);
+    napi_value obj = new_object(env);
+    if (!obj)
+        return NULL;
 #define CONSTANT(c) \
     if (!set(env, obj, "WEIDA_MQTT_" #c, js_int64(env, WEIDA_MQTT_##c))) \
         return NULL;

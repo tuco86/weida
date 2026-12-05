@@ -196,7 +196,11 @@ async fn the_capture_socket_shows_subscriptions_data_and_unsubscriptions() -> Re
     .expect("two frames");
     //  Published until it crosses, which is the slow joiner and not a fault.
     weida_testkit::until("the subscription to cross", PATIENCE, || {
-        publisher.publish(message.clone()).delivered != 0
+        publisher
+            .publish(message.clone())
+            .expect("publish")
+            .delivered
+            != 0
     })
     .await;
     weida_testkit::within("the published message", PATIENCE, subscriber.recv()).await?;
@@ -247,7 +251,11 @@ async fn a_late_subscriber_catches_up_to_the_last_value_and_no_more() -> Result<
         ])
         .expect("two frames");
         weida_testkit::until("the subscription to cross", PATIENCE, || {
-            publisher.publish(message.clone()).delivered != 0
+            publisher
+                .publish(message.clone())
+                .expect("publish")
+                .delivered
+                != 0
         })
         .await;
         weida_testkit::within("the published message", PATIENCE, early.recv()).await?;

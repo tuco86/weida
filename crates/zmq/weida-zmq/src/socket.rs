@@ -34,7 +34,7 @@ use weida_zmtp::SocketType;
 
 use crate::context::Context;
 use crate::endpoint::Endpoint;
-use crate::engine::{Discarded, Engine, Peer, PeerId, Session};
+use crate::engine::{Closer, Discarded, Engine, Peer, PeerId, Session};
 use crate::error::{Error, Result};
 use crate::message::Multipart;
 use crate::options::SocketOptions;
@@ -203,9 +203,18 @@ macro_rules! socket_endpoints {
             }
 
             /// `zmq_close`: stops accepting and dialling, and destroys every
-            /// queue.
+            /// queue. Every send and receive from then on, and one waiting on
+            /// the socket, ends with `ENOTSOCK`.
             pub fn close(&self) {
                 self.core.close();
+            }
+
+            /// A handle that closes this socket from another thread or task:
+            /// `zmq_close` for a caller whose own send or receive is parked on
+            /// the socket, which then ends with `ENOTSOCK`. It does not keep
+            /// the socket alive ([`Closer`][$crate::engine::Closer]).
+            pub fn closer(&self) -> $crate::engine::Closer {
+                self.core.closer()
             }
         }
     };
@@ -388,6 +397,18 @@ impl Shared {
         self.engine.close();
     }
 
+    /// A handle that closes the socket from wherever it is held.
+    pub fn closer(&self) -> Closer {
+        self.engine.closer()
+    }
+
+    /// `ENOTSOCK` once the socket is closed: what a send or a receive that
+    /// found nothing asks before it reports anything else
+    /// ([`Engine::ensure_open`]).
+    pub(crate) fn ensure_open(&self) -> Result<()> {
+        self.engine.ensure_open()
+    }
+
     /// Sends to the next peer with room, round-robin, honouring the socket
     /// type's mute action when none has.
     ///
@@ -433,6 +454,7 @@ impl Shared {
                 }
                 Err(refused) => message = refused,
             }
+            self.engine.ensure_open()?;
             match mute {
                 MuteAction::Drop => {
                     return Ok(Delivered {
@@ -455,8 +477,13 @@ impl Shared {
     /// not to block asked for the refusal.
     pub fn try_send_round_robin(&self, message: Multipart) -> Result<PeerId> {
         let peers = self.peers();
-        self.offer_round_robin(&peers, Weighed::new(message))
-            .map_err(|_| mute_error(peers.is_empty()))
+        match self.offer_round_robin(&peers, Weighed::new(message)) {
+            Ok(peer) => Ok(peer),
+            Err(_) => {
+                self.engine.ensure_open()?;
+                Err(mute_error(peers.is_empty()))
+            }
+        }
     }
 
     /// Offers `message` to each peer in turn, starting at the cursor, and
@@ -485,6 +512,7 @@ impl Shared {
     /// into a drop.
     pub async fn send_to(&self, peer: PeerId, message: Multipart) -> Result<Sent> {
         let Some(pipe) = self.pipe_of(peer) else {
+            self.engine.ensure_open()?;
             return Err(Error::EHOSTUNREACH(
                 format!("{peer} is gone; its queue was destroyed with it").into(),
             ));
@@ -517,6 +545,7 @@ impl Shared {
             if let Some(taken) = self.take_fair() {
                 return Ok(taken);
             }
+            self.engine.ensure_open()?;
             #[cfg(test)]
             in_window();
             arrived.await;
@@ -527,7 +556,10 @@ impl Shared {
     pub fn try_recv_fair(&self) -> Result<(PeerId, Multipart)> {
         match self.take_fair() {
             Some(taken) => Ok(taken),
-            None => Err(Error::EAGAIN("nothing is queued from any peer".into())),
+            None => {
+                self.engine.ensure_open()?;
+                Err(Error::EAGAIN("nothing is queued from any peer".into()))
+            }
         }
     }
 
@@ -552,6 +584,8 @@ impl Shared {
                 }
             }
             let Ok(index) = peers.binary_search_by_key(&peer, |candidate| candidate.id) else {
+                // A closed socket has no peers left, so its receive ends here.
+                self.engine.ensure_open()?;
                 return Err(Error::EHOSTUNREACH(
                     format!("{peer} is gone before it answered").into(),
                 ));

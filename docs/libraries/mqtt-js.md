@@ -23,7 +23,8 @@ The tests are `crates/js/weida-mqtt/test/unit/` (81 tests: values, topics, error
 sessions, contexts; no socket) and `test/integration/` (44 tests: 19 against rumqttd 0.20.0, the
 rest against scripted peers on loopback, TLS with certificates from the `openssl` command line),
 run with `node --test`; neither tier has a per-test time limit (`AGENTS.md`), and the integration
-waits report "still waiting for ..." on stderr at every ten seconds instead (`waits.js`).
+waits report "still waiting for ..." on stderr at every ten seconds instead
+(`crates/js/shared/testing/waits.js`).
 `smoke.mjs` runs under node, bun and deno, and `package.sh` runs it from a fresh project that
 installed the packed tarball. Measured on Node 24, Bun 1.4.5 and Deno 2.9.8 on darwin-arm64,
 locally, and in the four js jobs (§9).

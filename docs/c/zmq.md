@@ -126,7 +126,9 @@ so only the condition field of the core's record is used, for the errno name.
 - `Error::EINTR` is a call of the library that the operating system interrupted. It is
   `WEIDA_ZMQ_EINTERRUPTED`, never `WEIDA_ZMQ_EINTR`, which is a signal reaching the thread that
   waits in a try or in `weida_zmq_poll`, and which the caller answers by calling again (R4).
-- `Error::ENOTSOCK` is what a call finds when its socket was split into halves while it waited.
+- `Error::ENOTSOCK` is what a call finds when its socket was split into halves while it waited, or
+  closed: every send and receive after `_close`, and one in flight at the close, ends with it, as
+  libzmq's do.
 - `Error::ETIMEDOUT` (a connect or a handshake ran out its bound) is not `WEIDA_ZMQ_EAGAIN`.
 
 ## Constants
@@ -243,6 +245,12 @@ serialises", without changing the Rust library (`src/held.rs`):
   lock. **While an op in flight holds the socket the call answers `-WEIDA_ZMQ_EAGAIN`** (`errno`
   NULL): wait for the op or drop it, then call again. Nothing ever blocks on the lock except
   `_split`, which waits for an op in flight because the handle it consumes cannot be given back.
+- **A close needs no lock.** `_close(s)` closes the Rust socket through the `Closer` the handle
+  keeps beside the lock, so it never answers `-WEIDA_ZMQ_EAGAIN` and never waits: a take or an op
+  in flight on the socket (a send, a proxy holding it) ends with `-WEIDA_ZMQ_ENOTSOCK`, the take's
+  descriptor raised (R11), and so does every send and receive after it. That is how a thread
+  parked in a receive with no deadline is stopped from another
+  (`abi::a_close_ends_the_receive_in_flight_and_raises_its_descriptor`).
 - **A call that needs the socket goes first.** A send, an access or a split takes a ticket before it
   cancels the take, and a receive try that finds a ticket outstanding neither starts nor resumes a take: it
   waits (within its timeout) with its waker registered, and the ticket's drop wakes it and raises the
@@ -288,7 +296,8 @@ Three shapes of send, as the library has them (`zmq_socket(3)`'s "action in mute
   unknown, which libzmq reports as success. With `ZMQ_ROUTER_MANDATORY` an unroutable message is
   `-WEIDA_ZMQ_EHOSTUNREACH` instead.
 - **Publishing** (PUB, XPUB, XSUB, XPUB's and XSUB's halves): never blocks and never fails on a full
-  queue, so it is a plain function writing a `weida_zmq_published`.
+  queue, so it is a plain function writing a `weida_zmq_published`; a closed socket is
+  `-WEIDA_ZMQ_ENOTSOCK`.
 
 REQ's alternation is the library's: a second request before the reply is `-WEIDA_ZMQ_EFSM` (errno
 `"EFSM"`), a receive with none outstanding too, unless `ZMQ_REQ_RELAXED` lifts it.
@@ -360,10 +369,12 @@ weida_zmq_zap_reply_encode(reply, &answer);                     /* then send it 
 
 `weida_zmq_<t>_socket_monitor(s, events, &monitor)` is `zmq_socket_monitor`: a try handle of typed
 events (`weida_zmq_monitor_recv(m, timeout_ms, &event)`, `_fd`), each with `_id` (a
-`WEIDA_ZMQ_EVENT_*`), `_endpoint`, `_reason` and `_value`. A monitor ends when its socket is gone,
-which a receive reports as `-WEIDA_ZMQ_ENOTSOCK`: the end of the stream, not a failure. One that was
-not read fast enough holds `WEIDA_ZMQ_MONITOR_CAPACITY` events and drops the oldest: the receive
-that finds it answers `-WEIDA_ZMQ_EAGAIN` **with `weida_zmq_last_error_errno` non-NULL**, and the
+`WEIDA_ZMQ_EVENT_*`), `_endpoint`, `_reason` and `_value`. A monitor ends when its socket is closed
+or gone (one made of a closed socket at once), which a receive reports as `-WEIDA_ZMQ_ENOTSOCK`
+after a last `WEIDA_ZMQ_EVENT_MONITOR_STOPPED` where the mask asks for it: the end of the stream,
+not a failure. One that was not read fast enough holds `WEIDA_ZMQ_MONITOR_CAPACITY` events and
+drops the oldest: the receive that finds it answers `-WEIDA_ZMQ_EAGAIN` **with
+`weida_zmq_last_error_errno` non-NULL**, and the
 stream continues. `weida_zmq_monitor_serve_pair(m, pair, &op)` renders the same stream onto a PAIR
 socket in libzmq's two-frame `inproc://` form (what the zguide's Espresso recipe reads), holding the
 PAIR socket until the op is dropped or the monitored socket is gone; `_event_encode` and
@@ -376,9 +387,10 @@ XSUB, PUSH, PULL or PAIR socket (REQ and REP are not device ends: their alternat
 application's to drive; nor are halves). `weida_zmq_proxy(front, back, capture_or_NULL, &op)` and
 `weida_zmq_proxy_steerable(front, back, capture_or_NULL, control, &op)` run `proxy` and
 `proxy_steerable` as an op: each socket is held for the op's time (calls on it answer
-`-WEIDA_ZMQ_EAGAIN`), dropping the op ends the device and gives the sockets back, and the sockets are
-not consumed. The wait writes a `weida_zmq_proxy_statistics`. A device ends with `-WEIDA_ZMQ_ETERM`
-or `-WEIDA_ZMQ_ENOTSOCK` when its sockets go away (the ordinary endings) and, steerable, with 0 on
+`-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends the device), dropping the op ends the device and
+gives the sockets back, and the sockets are not consumed. The wait writes a
+`weida_zmq_proxy_statistics`. A device ends with `-WEIDA_ZMQ_ETERM` or `-WEIDA_ZMQ_ENOTSOCK` when
+its sockets go away (the ordinary endings) and, steerable, with 0 on
 `TERMINATE`; the control messages are `weida_zmq_steer_command(WEIDA_ZMQ_STEER_*)` and the reply to
 `STATISTICS` is read with `weida_zmq_proxy_statistics_decode`. One socket cannot be two ends of
 one device (`-WEIDA_ZMQ_EINVAL`).
@@ -406,6 +418,13 @@ wake R11 allows. A try on a socket another call has cancelled raises it again.
   blocking, so a caller can never deadlock itself on its own op. `src/held.rs` is private to the
   crate and is the one helper a later core could hoist (the same shape serves any library whose
   receive takes `&mut self` and whose accessors must not wait for it).
+- **`_close` is not an access.** It used to be one, so it answered `-WEIDA_ZMQ_EAGAIN` while a
+  send waited for room, and a close that cancelled a waiting take left a socket whose next take
+  waited for ever. A close has to reach the socket that a waiting call holds, because ending that
+  call is what a close from another thread is for, so the handle keeps the Rust socket's `Closer`
+  (`closer()`, a weak handle that closes without the socket) and `_close` takes no lock. The Rust
+  library ends every send and receive of a closed socket with `ENOTSOCK`, so what was in flight
+  ends there and not in this layer.
 - **Halves are handles of their own.** The Rust `split` gives two values that share the connections
   and not the pattern state; each is a handle with its own lock, which is how concurrent send and
   receive is offered. A half has no endpoint functions (the Rust halves have none).

@@ -102,8 +102,14 @@ async fn pub_and_sub_over_inproc() {
 
     subscriber.subscribe("weather").expect("subscribe");
     wait_for(|| publisher.anybody_wants(b"weather.uk")).await;
-    assert_eq!(publisher.publish("sport.uk").unmatched, 1);
-    assert_eq!(publisher.publish("weather.uk sunny").delivered, 1);
+    assert_eq!(publisher.publish("sport.uk").expect("publish").unmatched, 1);
+    assert_eq!(
+        publisher
+            .publish("weather.uk sunny")
+            .expect("publish")
+            .delivered,
+        1
+    );
     assert_eq!(
         text(&subscriber.recv().await.expect("recv")),
         b"weather.uk sunny"
@@ -128,7 +134,7 @@ async fn xpub_and_xsub_over_inproc() {
         text(&broker.recv().await.expect("subscription")),
         b"\x01topic"
     );
-    assert_eq!(broker.publish("topic.one").delivered, 1);
+    assert_eq!(broker.publish("topic.one").expect("publish").delivered, 1);
     assert_eq!(text(&upstream.recv().await.expect("recv")), b"topic.one");
 }
 

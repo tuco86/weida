@@ -8,7 +8,7 @@ use weida_c_core::{
     AsOp, Reactor, borrow, cstr, guard, guard_or, guard_void, into_handle, out_ptr, release,
     write_out,
 };
-use weida_zmq_rs::{Endpoint, MonitorEvents, Multipart, PullSocket, PushSocket, Result};
+use weida_zmq_rs::{Closer, Endpoint, MonitorEvents, Multipart, PullSocket, PushSocket, Result};
 
 use crate::context::weida_zmq_context;
 use crate::endpoint::weida_zmq_endpoint;
@@ -34,9 +34,12 @@ impl Transmits for PushSocket {
 }
 
 /// A PUSH socket (`PushSocket`): round-robin over the workers with room, blocking rather than discarding.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_push_socket {
     pub(crate) held: Held<PushSocket, ()>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `PushSocket::with_options`, and `PushSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -55,6 +58,7 @@ pub unsafe extern "C" fn weida_zmq_push_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = PushSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_push_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -323,7 +327,7 @@ pub unsafe extern "C" fn weida_zmq_push_socket_monitor(
     })
 }
 
-/// `PushSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `PushSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -332,7 +336,7 @@ pub unsafe extern "C" fn weida_zmq_push_socket_close(s: *const weida_zmq_push_so
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }
@@ -465,9 +469,12 @@ impl Receives for PullSocket {
 }
 
 /// A PULL socket (`PullSocket`): the fair-queued sink of a pipeline.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_pull_socket {
     pub(crate) held: Held<PullSocket, Multipart>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `PullSocket::with_options`, and `PullSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -486,6 +493,7 @@ pub unsafe extern "C" fn weida_zmq_pull_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = PullSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_pull_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -754,7 +762,7 @@ pub unsafe extern "C" fn weida_zmq_pull_socket_monitor(
     })
 }
 
-/// `PullSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `PullSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -763,7 +771,7 @@ pub unsafe extern "C" fn weida_zmq_pull_socket_close(s: *const weida_zmq_pull_so
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }
@@ -833,7 +841,7 @@ pub unsafe extern "C" fn weida_zmq_pull_socket_as_device(
 mod tests {
     use super::*;
     use crate::context::weida_zmq_context_drop;
-    use crate::error::WEIDA_ZMQ_EINVALID_VALUE;
+    use crate::error::{WEIDA_ZMQ_EINVALID_VALUE, WEIDA_ZMQ_ENOTSOCK};
     use crate::machinery::{WEIDA_ZMQ_EAGAIN, WEIDA_ZMQ_EINVAL};
     use crate::message::weida_zmq_message_drop;
     use crate::options::{
@@ -992,6 +1000,51 @@ mod tests {
             weida_zmq_pull_socket_close(s);
             weida_zmq_pull_socket_close(s);
             weida_zmq_pull_socket_drop(s);
+            weida_zmq_context_drop(ctx);
+        }
+    }
+
+    /// Claim: a close ends the take a receive left in flight with
+    /// `-WEIDA_ZMQ_ENOTSOCK`, and every receive and send after it is
+    /// `-WEIDA_ZMQ_ENOTSOCK` too. The take used to wait on for a message a
+    /// closed socket cannot get, so every later try answered `EAGAIN`.
+    #[test]
+    fn a_close_ends_the_take_in_flight_and_refuses_every_send_and_receive_after_it() {
+        let ctx = testing::context();
+        let m = testing::message(b"hello");
+        // SAFETY: live handles and writable out-parameters.
+        unsafe {
+            let mut pull = null_mut();
+            assert_eq!(weida_zmq_pull_socket_new(ctx, null(), &mut pull), 0);
+            let mut got = null_mut();
+            assert_eq!(
+                weida_zmq_pull_socket_recv(pull, 0, &mut got),
+                -WEIDA_ZMQ_EAGAIN,
+                "the take is in flight"
+            );
+            assert_eq!(weida_zmq_pull_socket_close(pull), 0);
+            assert_eq!(
+                weida_zmq_pull_socket_recv(pull, 0, &mut got),
+                -WEIDA_ZMQ_ENOTSOCK,
+                "the take in flight ended with the close"
+            );
+            assert_eq!(testing::errno().as_deref(), Some("ENOTSOCK"));
+            assert_eq!(
+                weida_zmq_pull_socket_recv(pull, 0, &mut got),
+                -WEIDA_ZMQ_ENOTSOCK,
+                "and a take started after it ends at once"
+            );
+            assert!(got.is_null());
+
+            let mut push = null_mut();
+            assert_eq!(weida_zmq_push_socket_new(ctx, null(), &mut push), 0);
+            assert_eq!(weida_zmq_push_socket_close(push), 0);
+            assert_eq!(weida_zmq_push_socket_try_send(push, m), -WEIDA_ZMQ_ENOTSOCK);
+            assert_eq!(testing::errno().as_deref(), Some("ENOTSOCK"));
+
+            weida_zmq_message_drop(m);
+            weida_zmq_push_socket_drop(push);
+            weida_zmq_pull_socket_drop(pull);
             weida_zmq_context_drop(ctx);
         }
     }

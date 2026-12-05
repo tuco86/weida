@@ -1,9 +1,9 @@
 // TLS (`mqtts`) against a scripted peer that speaks TLS with node:tls and
-// the throwaway certificates of tls-material.js: what is trusted, what is
-// refused, and what the client says about it. The peer answers a CONNECT
-// with a CONNACK and reads until the client goes; no broker is involved,
-// because the claim is the handshake. The Python package's
-// tests/integration/test_tls.py.
+// the throwaway certificates of crates/js/shared/testing/tls-material.js:
+// what is trusted, what is refused, and what the client says about it. The
+// peer answers a CONNECT with a CONNACK and reads until the client goes; no
+// broker is involved, because the claim is the handshake. The Python
+// package's tests/integration/test_tls.py.
 import assert from "node:assert/strict";
 import { X509Certificate, createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -11,8 +11,8 @@ import { pathToFileURL } from "node:url";
 
 import * as mqtt from "../../lib/index.js";
 import * as peer from "./peer.js";
-import { certificates } from "./tls-material.js";
-import { scenario } from "./waits.js";
+import { CLIENT_SUBJECT, certificates } from "../../../shared/testing/tls-material.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const files = certificates();
 const needsOpenssl = files === null ? { skip: "the TLS tests make their certificates with the openssl command line" } : {};
@@ -136,8 +136,8 @@ scenario("a client identity is presented when the server asks for one", needsOpe
     assert.equal(client.isEncrypted, true);
     await client.disconnect();
   }
-  assert.equal(server.seen[0].clientCertificate.subject.CN, "weida-mqtt-test-client");
-  assert.equal(server.seen[1].clientCertificate.subject.CN, "weida-mqtt-test-client");
+  assert.equal(server.seen[0].clientCertificate.subject.CN, CLIENT_SUBJECT);
+  assert.equal(server.seen[1].clientCertificate.subject.CN, CLIENT_SUBJECT);
   server.close();
 });
 

@@ -217,8 +217,8 @@ pub use curve::{
 pub use dealerrouter::{DealerSocket, RouterSocket};
 pub use endpoint::{Endpoint, MAX_INPROC_NAME_BYTES, MAX_IPC_ENDPOINT_BYTES, TcpHost};
 pub use engine::{
-    AnnouncedIdentity, Connection, Discarded, Engine, HandshakeGate, Peer, PeerId, Role, Session,
-    SessionFuture,
+    AnnouncedIdentity, Closer, Connection, Discarded, Engine, HandshakeGate, Peer, PeerId, Role,
+    Session, SessionFuture,
 };
 pub use error::{Cause, Error, Result};
 pub use identity::{MAX_ROUTING_ID_BYTES, RoutingId, RoutingKey};
