@@ -20,6 +20,11 @@ The easy tier, `crates/weida-c/include/weida_easy.h`, is not part of the ABI: it
 over it, header-only helpers that run a Req/Rep step as one blocking call with one deadline.
 [easy.md](easy.md) documents it.
 
+The loader stubs, `include/<lib>_dyn.h` and `src/<lib>_dyn.c` beside each library's header, are
+not part of the ABI either: they are C generated over it that loads a library by path at run
+time, for glue that chooses between `libweida_full` and its own library.
+[implementing.md](implementing.md), "Loading a library at run time", documents them.
+
 ## R1. Names
 
 - A Rust type `T` becomes the opaque C type `weida_<snake(T)>`, its method `T::m` the function
