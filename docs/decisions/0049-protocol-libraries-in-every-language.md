@@ -1,0 +1,234 @@
+# 0049 — Protocol libraries in every language
+
+- **Status:** accepted
+- **Date:** 2026-12-05
+- **Amends:** [0013](0013-competitor-libraries.md) §4.2 (optional re-exports under `weida`);
+  [0014](0014-parallel-libraries.md) §2 and [0030](0030-which-runtimes-and-in-which-order.md)
+  §3.1 (the PyO3 foundation of the foreign-protocol bindings);
+  [0045](0045-the-c-abi-is-the-boundary.md) §4 (the paragraph that keeps `weida-py-core` for
+  them); [0046](0046-how-each-language-binds-libweida.md) (one `libweida`; Go and Swift link it
+  statically)
+- **Related:** [0044](0044-weida-http.md); [0048](0048-tls-crypto-on-aws-lc-rs.md);
+  [c/README.md](../c/README.md); [libraries/weida-c.md](../libraries/weida-c.md)
+
+## 1. The question
+
+[0045](0045-the-c-abi-is-the-boundary.md) and [0046](0046-how-each-language-binds-libweida.md)
+made `libweida` the one boundary every language crosses for **weida**. The six foreign-protocol
+libraries of [0013](0013-competitor-libraries.md) (`weida-zmq`, `weida-nng`, `weida-mqtt`,
+`weida-amqp`, `weida-nats`, `weida-http`) were left outside it: 0045 §4 let their Python bindings
+stay on PyO3 and `weida-py-core`, and no other language reaches them at all. Of them only
+`weida-http` is published, and the five PyO3 packages are built, tested and published by no CI
+job.
+
+So the question is: **how do the protocol libraries reach every language weida binds, through
+the C ABI, and what native libraries and packages that makes.**
+
+## 2. The evidence
+
+**The libraries are independent of weida.** They depend on `weida-core` and `weida-runtime` and
+never on `weida` ([0013](0013-competitor-libraries.md) §4.2); each owns its reactor through a
+`Context` (`crates/mqtt/weida-mqtt/src/client.rs`). A C layer over one of them needs nothing of
+weida's protocol.
+
+**What `libweida` is made of.** Its machinery (handles, errors and the thread-local record,
+readiness, tries, ops, poll, value helpers) lives in `crates/weida-c/src/{handle,error,ready,try_handle,op,poll}.rs`,
+`runtime.rs:42-114` and `config.rs:112-175`, coupled to weida only through `weida_core::Error`
+and `weida_runtime::Exec`. `error.rs:118-142` maps the 24 `weida_core::Error` variants to codes 1
+to 24, and the ABI's own codes are 100 to 104. So the machinery can move into one crate that every
+C library shares.
+
+**What the C layer must normalise.** Four TLS shapes: a rustls `Arc<ClientConfig>` for mqtt,
+amqp, nats and http; a PEM `TlsConfig` for nng; none for zmq. Three synchronous callbacks: the
+mqtt `Authenticator` (`connection.rs:100-128`), the nats `SignNonce` (`options.rs:321`) and the
+nng `PipeCallback` (`engine.rs:235`). R3 forbids callbacks across the ABI, and R11 gives a
+readiness descriptor instead.
+
+**Sizes** (release, stripped, linux-amd64; the crates built in release, copies stripped with
+`strip --strip-all`, then `nm -C --size-sort -S --defined-only` summed per crate prefix):
+`libweida` is 10.6 MiB (aws-lc 1.8, weida 1.7, tokio 0.9, rustls 0.55, quinn 0.4), and the PyO3
+wheels' libraries run from 2.0 MiB (mqtt, no TLS) to 7.0 MiB (nng). So one protocol alone is
+small, and most of what a TLS-using library weighs is the stack the protocols would share.
+
+**Two Rust static archives in one binary collide.** Both carry Rust's own symbols
+(`rust_eh_personality`, the allocator shims) and, once there is shared machinery, its exports
+too. Go and Swift link statically ([0046](0046-how-each-language-binds-libweida.md)), so they
+cannot take two archives; the dynamic languages load libraries and can.
+
+**Names live once per library.** A library that exports weida's machinery and every protocol's
+holds each name once, and a C file of glue that includes two headers needs distinct names.
+`weida_last_error_message` cannot also be mqtt's.
+
+**What exists to compare with.** `libweida` ships today in one wheel, one npm package and so on;
+Python's extras (`pkg[extra]`) and the other registries' optional dependencies are the standard
+way to say "this package plus these".
+
+## 3. The options
+
+1. **One fat library**, `libweida` grown to hold every protocol, one package per language. Loses
+   the lean default: every consumer of weida alone pays for the five other protocols and their
+   TLS, compression and codec dependencies, and a protocol-only user pays for weida.
+2. **Per-protocol libraries only**, `libweida` and `libweida_<p>` with no combined build. Loses
+   Go and Swift, which can link one archive only (§2), and costs every dynamic process that uses
+   weida and two protocols three copies of the runtime, the TLS stack and the reactor threads.
+3. **Per-protocol libraries plus one full build** (`libweida_full`). Loses one more artefact per
+   platform, and the shared machinery has to be prefixed so that the full build exports every
+   name once (§4.2). **Chosen.**
+4. **Keep PyO3 for the Python protocol packages**, as 0045 §4 allowed. Loses one binding
+   technology for every language: the five packages have no CI job, PyPy and 3.14t get no wheel
+   (0045), and no other language would reach the protocols at all.
+
+## 4. The decision
+
+### 4.1 Native libraries
+
+All built from this workspace, one set per platform:
+
+| Library | Contents | Exports |
+| --- | --- | --- |
+| `libweida` | weida only (today's `crates/weida-c`) | `weida_*` |
+| `libweida_<p>` for p in mqtt, amqp, nats, nng, zmq, http | one protocol library, standalone, no weida | `weida_<p>_*` |
+| `libweida_full` | weida and every protocol | `weida_*` and every `weida_<p>_*` |
+
+A protocol's symbols are the same functions in `libweida_<p>` and in `libweida_full`, so one glue
+source per protocol and language works against either. File names use underscores because rustc
+derives them from the Rust lib name (`libweida_mqtt.so`, `weida_mqtt.dll`). There is no feature
+combination beyond these three kinds.
+
+### 4.2 The rules of the C layer
+
+1. **Every exported symbol of a protocol library carries its prefix**, the machinery included:
+   `weida_mqtt_last_error_message`, `weida_mqtt_poll`, `weida_mqtt_strerror`,
+   `weida_mqtt_version`, `WEIDA_MQTT_E*`. `libweida`'s own names do not change.
+2. **R1 to R13 of [c/README.md](../c/README.md) apply to every library unchanged**, with the
+   prefix in place of `weida_`. The three synchronous callbacks become a request queue with a
+   blocking bridge; `&mut self` takes become tries under the handle's lock (R3a, R5); per-socket
+   timeouts stay options beside R4's per-call timeout. These are resolved once, in the shared
+   core, not per protocol.
+3. **The shared machinery exists once**, in `crates/weida-c-core`, and each C crate exports it
+   under its prefix through one file, `src/machinery.rs`, of explicit one-line exports
+   delegating to the core (cbindgen does not see macro output on a stable compiler).
+4. **Statically linked languages (Go, Swift) use `libweida_full.a` only**, so they have no
+   standalone protocol archives: every package is glue over the one full archive, and the
+   linker's dead-code removal keeps unused protocols out of the binary. The cost is measured and
+   recorded in those languages' packages; the rule holds unless the owner changes it after
+   seeing the numbers.
+5. **No runtime sharing between weida and a protocol yet.** Each protocol library owns its
+   reactor through its context, so `libweida_full` runs one reactor per context. A shared reactor
+   is a later, additive step the core keeps open.
+6. **One version for everything**, the workspace version. A loader refuses a native library
+   whose `<prefix>_version()` differs from its own package's, with an error naming both.
+7. **Existing behaviour is the acceptance floor.** A migrated package keeps every test case of
+   its existing suite; a test changes what it asserts only where the API changes on purpose, and
+   that is recorded in the package's parity document. Nothing a package exposes today
+   disappears silently.
+
+### 4.3 Packages per language
+
+Python spelled out; each language maps it to its registry:
+
+| Package | Native library | Purpose |
+| --- | --- | --- |
+| `weida` | `libweida` | weida only, the lean default |
+| `weida[mqtt]`, `weida[amqp]`, ..., `weida[full]` | adds `weida-native-full` and the protocol packages | weida plus the chosen protocols on one native library |
+| `weida-mqtt`, `weida-amqp`, ... | `libweida_<p>` | one protocol, standalone, small |
+| `weida-native-full` | `libweida_full` only, no language code | the native library the extras share |
+
+**The loader rule** (Python, JavaScript, JVM, BEAM): a package's loader uses `libweida_full`
+when the full native package is installed **at exactly the same version**, and its own bundled
+library otherwise; a full package of another version is ignored, not an error. So `import weida`
+and `import weida_mqtt` in a process with `weida[mqtt]` installed both use the one
+`libweida_full`, and `weida.mqtt` is the protocol module re-exported under weida's namespace. Go
+and Swift link statically and have no loader (§4.2 rule 4).
+
+### 4.4 The owner's answers (2026-12-05)
+
+1. **Go and Swift use the full archive only**, with no standalone Go or Swift protocol
+   packages. Reason: two Rust static archives in one binary collide on Rust's own symbols and on
+   the machinery (§2).
+2. **The full native package is `weida-native-full`** (PyPI, npm),
+   `net.doodleshnookie:weida-native-full` (Maven), `weida_native_full` (Hex). Reason: one name
+   per registry that says what it is and that no language code lives in it.
+3. **Yes to `weida` crate features** `mqtt`, `amqp`, `nats`, `nng`, `zmq`, `http` and `full`,
+   re-exporting the protocol crates. [0013](0013-competitor-libraries.md) §4.2 is amended for
+   optional re-exports only: a foreign library still never depends on `weida` or
+   `weida-protocol`, `weida` depends on a foreign library only behind its own feature, and
+   nothing changes in the protocol or in what a default build contains. `weida-zmq`,
+   `weida-nng`, `weida-mqtt`, `weida-amqp`, `weida-nats` and their codecs are published to
+   crates.io, which a re-export requires, as `weida-http` already is. Reason: a Rust user wants
+   one dependency and one version, as the other languages now get.
+4. **Interop peers in the CI come later.** Interop tests keep skipping in the CI when their
+   peer is absent, and the packages that need a peer for their acceptance run it locally.
+   Reason: a peer in the CI is a platform of its own and blocks nothing in the architecture.
+5. **HTTP is part of the Python wave.** Reason: `weida-http` is the one protocol library already
+   published, and leaving it out would leave `weida[full]` incomplete.
+6. **Publishing is part of "done" per language**: each language's packages are published to its
+   registry (npm for JavaScript, Maven Central and an Android AAR for the JVM, Hex for BEAM,
+   module tags plus prebuilt archives for Go, a remote binary target for Swift). Each needs the
+   owner's registry account and a token in the CI's secrets before its publish job can run.
+   Reason: a binding nobody can install is not delivered.
+7. **Platform gaps come later.** Windows for BEAM, Go and Swift and macOS and Windows for the
+   JVM stay out of this effort; the language waves keep today's platforms. Reason: they are
+   platform work, separable from the architecture.
+
+### 4.5 Run policy
+
+The director runs every wave to the end without the owner, under these rules (the owner's
+answers of 2026-12-05, second round):
+
+1. **Waves one language at a time**, in the order Python, JavaScript, JVM and Android,
+   Erlang/Elixir, Go, Swift; never two language waves at once. Each wave ends with the workspace
+   gate on `main`, a push, and the push pipeline green on every platform the wave touched.
+2. **One release at the very end**, after the Swift wave: `0.1.0-alpha.N` as `AGENTS.md`
+   "Version cycle" describes (release commit, tag, push, the tag's pipeline, then the `-dev`
+   bump), publishing to every registry whose secrets exist. No release before that.
+3. **Registry accounts that do not exist yet** (Maven Central, Hex, a forge token for release
+   assets): every publish job is built and tested as a dry run. At the final release, a publish
+   job whose secret is missing fails; the missing secrets are reported, and the owner reruns
+   those jobs once the secrets exist (a rerun skips what a registry already has).
+4. **Swift's `Package.swift` lives at the repository root.**
+5. **A crate name already taken on crates.io is renamed** to a variant that keeps the `weida-`
+   prefix (for example `weida-mqtt-client`), keeping the Rust lib name if possible. **Such a
+   rename is recorded in this note, in §4.6.**
+6. **Open design questions and blockers are decided by the director**, conservatively (the
+   smaller change, the existing convention, the reversible option), recorded in the package's
+   parity document or in this note, and the work continues. The director stops for the owner
+   only for an irreversible or external action this policy does not cover.
+7. **Pushes at the end of each wave** after the workspace gate. A push that changes only plans
+   or docs is not waited on.
+
+### 4.6 Renames on crates.io
+
+None so far. A crate published under another name than its directory's, and the reason (the
+name was taken), is listed here when WP-90 or a later run finds one:
+
+| Crate in the workspace | Published as | Lib name | Reason |
+| --- | --- | --- | --- |
+
+### 4.7 What changes in the notes this amends
+
+- [0013](0013-competitor-libraries.md) §4.2: `weida` may re-export a foreign-protocol library
+  behind an optional feature (§4.4 answer 3); the dependency of a foreign library on `weida`
+  stays forbidden.
+- [0014](0014-parallel-libraries.md) §2 and [0030](0030-which-runtimes-and-in-which-order.md)
+  §3.1: the foreign-protocol Python bindings leave PyO3 and `weida-py-core` for cffi over the
+  protocol libraries' C ABI, as weida's did.
+- [0045](0045-the-c-abi-is-the-boundary.md) §4: the sentence that keeps `weida-py-core` for the
+  foreign-protocol bindings no longer holds.
+- [0046](0046-how-each-language-binds-libweida.md): there is no longer one `libweida` but the
+  three kinds of §4.1, and Go and Swift link `libweida_full.a` (§4.2 rule 4).
+
+## 5. Follow-ups
+
+The work packages of `plans/protocol-libraries/` (deleted when the work is done):
+
+- WP-01: `crates/weida-c-core`, the shared machinery, and `docs/c/implementing.md`.
+- WP-11 to WP-16: the C libraries of mqtt (the reference), nats, amqp, nng, zmq and http.
+- WP-17: `libweida_full`. WP-30: the native CI matrix.
+- WP-20 to WP-27: the Python loader, `weida-native-full` and the six protocol packages.
+  WP-28 retires the PyO3 crates; WP-31 is the Python CI. WP-32 (interop peers in the CI) is
+  deferred (§4.4 answer 4).
+- WP-02, WP-40, WP-50, WP-60, WP-70 and WP-80: the loader stubs and the JavaScript, JVM and
+  Android, BEAM, Go and Swift waves.
+- WP-90: the `weida` crate features and the crates.io publication (§4.4 answer 3); renames it
+  finds go in §4.6.

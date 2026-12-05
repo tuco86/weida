@@ -301,6 +301,50 @@ process-directed signal therefore reaches a caller thread, whose `poll` returns 
 - `weida_runtime_drain(rt, deadline_ms, &op)` consumes `rt` and runs `Runtime::drain` as an op
   whose wait yields its `weida_drained` report.
 
+## Protocol libraries
+
+The foreign-protocol libraries (`mqtt`, `amqp`, `nats`, `nng`, `zmq`, `http`) cross the same
+boundary as weida, in libraries of their own ([decisions/0049](../decisions/0049-protocol-libraries-in-every-language.md)):
+`libweida_<p>` holds one protocol and no weida, and `libweida_full` holds weida and every
+protocol. R1 to R13 above apply to every one of them unchanged, with the library's prefix in
+place of `weida_`. What differs is stated here and nowhere else.
+
+**The prefix rule.** In a protocol library `<p>` every exported symbol starts with
+`weida_<p>_` (functions, statics) or `WEIDA_<P>_` (constants), the shared machinery included,
+so that `libweida_full` exports each name once and a C file can include two headers. With
+`<prefix>` for `weida_<p>` and `<PREFIX>` for `WEIDA_<P>`:
+
+| Machinery | Name in a protocol library | In `libweida` (unchanged) |
+| --- | --- | --- |
+| thread-local record | `<prefix>_last_error_message`, `_loss_cause`, `_fingerprint`, `_max`, `_os_code` where the library has the datum | `weida_last_error_*` |
+| error text | `<prefix>_strerror` | `weida_strerror` |
+| version | `<prefix>_version` | `weida_version` |
+| readiness set | `<prefix>_poll`, `<prefix>_poll_item` | `weida_poll`, `weida_poll_item` |
+| the ABI's own codes | `<PREFIX>_EAGAIN` 100, `<PREFIX>_EINTR` 101, `<PREFIX>_EINVAL` 102, `<PREFIX>_ECLOSED` 103, `<PREFIX>_EPANIC` 104 | `WEIDA_EAGAIN` ... `WEIDA_EPANIC` |
+
+The values of the five ABI codes are the same in every library. Handle types and their
+functions follow R1 with the prefix: a type `Client` of `weida-mqtt` is `weida_mqtt_client`,
+its method `Client::publish` is `weida_mqtt_client_publish`, its release is
+`weida_mqtt_client_drop`.
+
+**The shared machinery.** Handles, the thread-local record, readiness (R11), tries, ops, poll,
+panic catching (R10), value helpers, TLS values and the version string are implemented once, in
+`crates/weida-c-core`. Each C crate exports them under its prefix through one file,
+`src/machinery.rs`, of explicit one-line exports delegating to the core. So the behaviour of
+R3, R4, R10 and R11 is identical across libraries; only the names differ.
+
+**The error table.** Each library has its own R9 table: the constants of its own error enum,
+one per variant in declaration order, starting at 1, named `<PREFIX>_E<NAME>` (for example
+`WEIDA_MQTT_EPROTOCOL`), with its own `<prefix>_strerror`. A library does not reuse weida's
+numbers or names; its table is documented in its own page beside this one. The ABI codes above
+are the only values shared. A caller that holds codes from two libraries must know which
+library produced each, as with two libraries in any C program.
+
+**The version rule.** `<prefix>_version()` returns the workspace version string, the same for
+every library of one release. A language package refuses a native library whose version differs
+from its own package's, with an error naming both, and prefers `libweida_full` over its bundled
+library only when the full native package has exactly its own version.
+
 ## The EINTR retry loop
 
 A blocking caller that wants a bound across signals recomputes its remaining time after every

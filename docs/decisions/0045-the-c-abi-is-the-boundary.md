@@ -1,6 +1,6 @@
 # 0045 — The C ABI is weida's language boundary
 
-- **Status:** accepted
+- **Status:** accepted; §4's keeping of `weida-py-core` for the foreign-protocol bindings superseded by [0049](0049-protocol-libraries-in-every-language.md)
 - **Date:** 2026-10-31
 - **Supersedes:** [0030](0030-which-runtimes-and-in-which-order.md) §3.1, §3.4 and the last
   paragraph of §5; [0014](0014-parallel-libraries.md) §2's one-foundation rule, for weida's

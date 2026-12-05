@@ -1,6 +1,6 @@
 # 0046 — How each language binds libweida
 
-- **Status:** accepted
+- **Status:** accepted; amended by [0049](0049-protocol-libraries-in-every-language.md) (protocol libraries beside `libweida`; Go and Swift link `libweida_full.a`)
 - **Date:** 2026-11-01
 - **Supersedes:** [0019](0019-jvm-binding.md)'s foundation design (`weida-jvm-core` and its
   handle table); [0030](0030-which-runtimes-and-in-which-order.md) §3's order
