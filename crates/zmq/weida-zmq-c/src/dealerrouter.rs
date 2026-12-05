@@ -8,7 +8,9 @@ use weida_c_core::{
     AsOp, Reactor, borrow, cstr, guard, guard_or, guard_void, into_handle, null_arg, out_ptr,
     release, write_out,
 };
-use weida_zmq_rs::{DealerSocket, Endpoint, MonitorEvents, Multipart, Result, RouterSocket, Sent};
+use weida_zmq_rs::{
+    Closer, DealerSocket, Endpoint, MonitorEvents, Multipart, Result, RouterSocket, Sent,
+};
 
 use crate::context::weida_zmq_context;
 use crate::endpoint::weida_zmq_endpoint;
@@ -46,9 +48,12 @@ impl Transmits for DealerSocket {
 }
 
 /// A DEALER socket (`DealerSocket`): request-reply without the lockstep, round-robin out and fair-queued in.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_dealer_socket {
     pub(crate) held: Held<DealerSocket, Multipart>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `DealerSocket::with_options`, and `DealerSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -67,6 +72,7 @@ pub unsafe extern "C" fn weida_zmq_dealer_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = DealerSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_dealer_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -335,7 +341,7 @@ pub unsafe extern "C" fn weida_zmq_dealer_socket_monitor(
     })
 }
 
-/// `DealerSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `DealerSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -344,7 +350,7 @@ pub unsafe extern "C" fn weida_zmq_dealer_socket_close(s: *const weida_zmq_deale
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }
@@ -562,9 +568,12 @@ impl ReportsNow for RouterSocket {
 }
 
 /// A ROUTER socket (`RouterSocket`): every message carries the routing key of the peer as its first frame.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_router_socket {
     pub(crate) held: Held<RouterSocket, Multipart>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `RouterSocket::with_options`, and `RouterSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -583,6 +592,7 @@ pub unsafe extern "C" fn weida_zmq_router_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = RouterSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_router_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -851,7 +861,7 @@ pub unsafe extern "C" fn weida_zmq_router_socket_monitor(
     })
 }
 
-/// `RouterSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `RouterSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -860,7 +870,7 @@ pub unsafe extern "C" fn weida_zmq_router_socket_close(s: *const weida_zmq_route
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }

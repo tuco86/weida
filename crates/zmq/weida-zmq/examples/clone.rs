@@ -267,7 +267,9 @@ pub async fn clone_server(context: &Context, hugz: Duration) -> Result<CloneServ
                         }
                         //  KVPUB: the same message the client sent, now
                         //  numbered, to everyone including its author.
-                        publisher.publish(update.encode());
+                        if publisher.publish(update.encode()).is_err() {
+                            return;
+                        }
                     }
                     arrived = snapshot.recv() => {
                         let Ok(message) = arrived else { return };
@@ -305,7 +307,9 @@ pub async fn clone_server(context: &Context, hugz: Duration) -> Result<CloneServ
                     () = tokio::time::sleep(hugz) => {
                         let mut beat = KvMsg::new("", b"");
                         beat.key = HUGZ.to_vec();
-                        publisher.publish(beat.encode());
+                        if publisher.publish(beat.encode()).is_err() {
+                            return;
+                        }
                         beats.fetch_add(1, Ordering::Relaxed);
                     }
                 }
@@ -480,7 +484,7 @@ impl CloneClient {
         update.uuid = format!("{key}-{}", value.len()).into_bytes();
         let deadline = tokio::time::Instant::now() + patience;
         loop {
-            if self.collector.publish(update.encode()).delivered > 0 {
+            if self.collector.publish(update.encode())?.delivered > 0 {
                 return Ok(());
             }
             if tokio::time::Instant::now() >= deadline {

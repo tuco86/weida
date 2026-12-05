@@ -149,7 +149,9 @@ async fn a_pubsub_pairs_halves_are_independent() {
     // same socket is free to be read again — unparks the subscriber.
     within(async {
         loop {
-            let report = publish.publish(Multipart::single("px.eur 1.09"));
+            let report = publish
+                .publish(Multipart::single("px.eur 1.09"))
+                .expect("publish");
             if report.delivered == 1 {
                 break;
             }

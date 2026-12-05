@@ -636,7 +636,7 @@ typedef struct weida_zmq_dealer_send_send_op weida_zmq_dealer_send_send_op;
 
 /**
  * A DEALER socket (`DealerSocket`): request-reply without the lockstep, round-robin out and fair-queued in.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_dealer_socket weida_zmq_dealer_socket;
 
@@ -720,7 +720,7 @@ typedef struct weida_zmq_pair_send_send_op weida_zmq_pair_send_send_op;
 
 /**
  * A PAIR socket (`PairSocket`): exactly one peer, no reconnection, no routing.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_pair_socket weida_zmq_pair_socket;
 
@@ -756,7 +756,7 @@ typedef struct weida_zmq_proxy_op weida_zmq_proxy_op;
 
 /**
  * A PUB socket (`PubSocket`): publisher-side prefix matching, and a drop rather than a block at the high-water mark.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_pub_socket weida_zmq_pub_socket;
 
@@ -767,7 +767,7 @@ typedef struct weida_zmq_pub_socket_bind_op weida_zmq_pub_socket_bind_op;
 
 /**
  * A PULL socket (`PullSocket`): the fair-queued sink of a pipeline.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_pull_socket weida_zmq_pull_socket;
 
@@ -778,7 +778,7 @@ typedef struct weida_zmq_pull_socket_bind_op weida_zmq_pull_socket_bind_op;
 
 /**
  * A PUSH socket (`PushSocket`): round-robin over the workers with room, blocking rather than discarding.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_push_socket weida_zmq_push_socket;
 
@@ -794,7 +794,7 @@ typedef struct weida_zmq_push_socket_send_op weida_zmq_push_socket_send_op;
 
 /**
  * A REP socket (`RepSocket`): one request in, one reply out, with the envelope kept between them.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_rep_socket weida_zmq_rep_socket;
 
@@ -810,7 +810,7 @@ typedef struct weida_zmq_rep_socket_send_op weida_zmq_rep_socket_send_op;
 
 /**
  * A REQ socket (`ReqSocket`): one request out, one reply in, in that order (`-WEIDA_ZMQ_EFSM` otherwise).
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_req_socket weida_zmq_req_socket;
 
@@ -843,7 +843,7 @@ typedef struct weida_zmq_router_send_send_op weida_zmq_router_send_send_op;
 
 /**
  * A ROUTER socket (`RouterSocket`): every message carries the routing key of the peer as its first frame.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_router_socket weida_zmq_router_socket;
 
@@ -886,7 +886,7 @@ typedef struct weida_zmq_socket_options weida_zmq_socket_options;
 
 /**
  * A SUB socket (`SubSocket`): nothing arrives until something is subscribed to.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_sub_socket weida_zmq_sub_socket;
 
@@ -923,7 +923,7 @@ typedef struct weida_zmq_xpub_recv weida_zmq_xpub_recv;
 
 /**
  * An XPUB socket (`XPubSocket`): PUB, with its subscribers' subscriptions delivered to the application.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_xpub_socket weida_zmq_xpub_socket;
 
@@ -946,7 +946,7 @@ typedef struct weida_zmq_xsub_send weida_zmq_xsub_send;
 
 /**
  * An XSUB socket (`XSubSocket`): SUB, with subscriptions sent upstream as messages.
- * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+ * Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
  */
 typedef struct weida_zmq_xsub_socket weida_zmq_xsub_socket;
 
@@ -1470,7 +1470,7 @@ int weida_zmq_dealer_socket_monitor(const weida_zmq_dealer_socket *s,
                                     weida_zmq_monitor **out);
 
 /**
- * `DealerSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `DealerSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -1686,7 +1686,7 @@ int weida_zmq_router_socket_monitor(const weida_zmq_router_socket *s,
                                     weida_zmq_monitor **out);
 
 /**
- * `RouterSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `RouterSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -3173,7 +3173,7 @@ int weida_zmq_pair_socket_monitor(const weida_zmq_pair_socket *s,
                                   weida_zmq_monitor **out);
 
 /**
- * `PairSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `PairSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -3539,7 +3539,7 @@ int weida_zmq_push_socket_monitor(const weida_zmq_push_socket *s,
                                   weida_zmq_monitor **out);
 
 /**
- * `PushSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `PushSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -3726,7 +3726,7 @@ int weida_zmq_pull_socket_monitor(const weida_zmq_pull_socket *s,
                                   weida_zmq_monitor **out);
 
 /**
- * `PullSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `PullSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -4017,7 +4017,7 @@ int weida_zmq_pub_socket_monitor(const weida_zmq_pub_socket *s,
                                  weida_zmq_monitor **out);
 
 /**
- * `PubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `PubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -4025,7 +4025,7 @@ int weida_zmq_pub_socket_monitor(const weida_zmq_pub_socket *s,
 int weida_zmq_pub_socket_close(const weida_zmq_pub_socket *s);
 
 /**
- * Publishes a copy of `message` (`PubSocket::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report.
+ * Publishes a copy of `message` (`PubSocket::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`.
  * # Safety
  *
  * `s` is NULL or a live socket; `message` is NULL or a live message; `out` is NULL or writable.
@@ -4189,7 +4189,7 @@ int weida_zmq_sub_socket_monitor(const weida_zmq_sub_socket *s,
                                  weida_zmq_monitor **out);
 
 /**
- * `SubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `SubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -4380,7 +4380,7 @@ int weida_zmq_req_socket_monitor(const weida_zmq_req_socket *s,
                                  weida_zmq_monitor **out);
 
 /**
- * `ReqSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `ReqSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -4585,7 +4585,7 @@ int weida_zmq_rep_socket_monitor(const weida_zmq_rep_socket *s,
                                  weida_zmq_monitor **out);
 
 /**
- * `RepSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `RepSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -4922,7 +4922,7 @@ int weida_zmq_pair_recv_recv(const weida_zmq_pair_recv *s,
 void weida_zmq_xpub_publish_drop(weida_zmq_xpub_publish *s);
 
 /**
- * Publishes a copy of `message` (`XPubPublish::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report.
+ * Publishes a copy of `message` (`XPubPublish::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`.
  * # Safety
  *
  * `s` is NULL or a live half; `message` is NULL or a live message; `out` is NULL or writable.
@@ -5025,7 +5025,7 @@ int weida_zmq_xpub_recv_refuse(const weida_zmq_xpub_recv *s,
 void weida_zmq_xsub_send_drop(weida_zmq_xsub_send *s);
 
 /**
- * Publishes a copy of `message` (`XSubSend::send`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. What an XSUB sends upstream is a subscription as often as a message.
+ * Publishes a copy of `message` (`XSubSend::send`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`. What an XSUB sends upstream is a subscription as often as a message.
  * # Safety
  *
  * `s` is NULL or a live half; `message` is NULL or a live message; `out` is NULL or writable.
@@ -5426,7 +5426,7 @@ int weida_zmq_xpub_socket_monitor(const weida_zmq_xpub_socket *s,
                                   weida_zmq_monitor **out);
 
 /**
- * `XPubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `XPubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -5463,7 +5463,7 @@ int weida_zmq_xpub_socket_recv_forwarded(const weida_zmq_xpub_socket *s,
                                          weida_zmq_message **out);
 
 /**
- * Publishes a copy of `message` (`XPubSocket::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report.
+ * Publishes a copy of `message` (`XPubSocket::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`.
  * # Safety
  *
  * `s` is NULL or a live socket; `message` is NULL or a live message; `out` is NULL or writable.
@@ -5666,7 +5666,7 @@ int weida_zmq_xsub_socket_monitor(const weida_zmq_xsub_socket *s,
                                   weida_zmq_monitor **out);
 
 /**
- * `XSubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+ * `XSubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
  * # Safety
  *
  * `s` is NULL or a live socket.
@@ -5693,7 +5693,7 @@ int weida_zmq_xsub_socket_recv(const weida_zmq_xsub_socket *s,
                                weida_zmq_message **out);
 
 /**
- * Publishes a copy of `message` (`XSubSocket::send`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. What an XSUB sends upstream is a subscription as often as a message.
+ * Publishes a copy of `message` (`XSubSocket::send`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`. What an XSUB sends upstream is a subscription as often as a message.
  * # Safety
  *
  * `s` is NULL or a live socket; `message` is NULL or a live message; `out` is NULL or writable.

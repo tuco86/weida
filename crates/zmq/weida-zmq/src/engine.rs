@@ -40,7 +40,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -284,7 +284,6 @@ struct EngineState {
     connects: Vec<Connecter>,
     last_endpoint: Option<Endpoint>,
     next_peer: u64,
-    closed: bool,
 }
 
 /// Where a session records what its peer announced in the handshake.
@@ -639,6 +638,11 @@ struct EngineInner {
     /// `zmq_close()`'s accounting.
     slot: SocketSlot,
     state: Mutex<EngineState>,
+    /// Whether the socket is closed. Set under `state`'s lock, so that
+    /// admission reads it in step with the peer table, and read without the
+    /// lock by a send or a receive that found nothing ([`Engine::ensure_open`]),
+    /// so the message path never takes a lock for it.
+    closed: AtomicBool,
     /// The per-address counts and the handshakes that eviction may end; see
     /// [`Admission`]. Locked after `state`, and never before it.
     admission: Mutex<Admission>,
@@ -722,8 +726,8 @@ impl Engine {
                     connects: Vec::new(),
                     last_endpoint: None,
                     next_peer: 1,
-                    closed: false,
                 }),
+                closed: AtomicBool::new(false),
                 admission: Mutex::new(Admission::default()),
                 refusals: LogGate::new(LOG_PERIOD),
                 refused: AtomicU64::new(0),
@@ -786,8 +790,17 @@ impl Engine {
     /// `zmq_socket_monitor`, with the event stream typed. The
     /// `inproc://` PAIR form is [`crate::monitor::serve_pair`] over the same
     /// stream.
+    ///
+    /// A closed socket has no events left to report, so the monitor of one
+    /// ends at once: a `ZMQ_EVENT_MONITOR_STOPPED`, then `ENOTSOCK`.
     pub fn monitor(&self, events: MonitorEvents) -> Monitor {
-        self.inner.monitor.install(events)
+        let monitor = self.inner.monitor.install(events);
+        // Installed before the look: a close after the look stops this
+        // monitor itself, and one before it is seen here.
+        if self.inner.closed.load(Ordering::SeqCst) {
+            self.inner.monitor.stop();
+        }
+        monitor
     }
 
     async fn bind_inner(&self, endpoint: &Endpoint) -> Result<Endpoint> {
@@ -1145,10 +1158,12 @@ impl Engine {
     /// destroys every pipe.
     ///
     /// Idempotent. The engine's own drop does the same thing, so a socket
-    /// that is simply let go closes its connections too.
+    /// that is simply let go closes its connections too. Every send and
+    /// receive from then on is `ENOTSOCK`, and one parked on the socket wakes
+    /// into it: the flag is set before the bells ring.
     pub fn close(&self) {
         let mut state = self.lock();
-        state.closed = true;
+        self.inner.closed.store(true, Ordering::SeqCst);
         for bound in state.binds.drain(..) {
             bound.task.abort();
         }
@@ -1170,6 +1185,30 @@ impl Engine {
         self.inner.monitor.stop();
     }
 
+    /// A handle that closes this socket from wherever it is held, without
+    /// keeping it alive ([`Closer`]).
+    pub fn closer(&self) -> Closer {
+        Closer {
+            engine: Arc::downgrade(&self.inner),
+        }
+    }
+
+    /// `ENOTSOCK` once the socket is closed, which is libzmq's errno for a
+    /// call on a closed socket.
+    ///
+    /// A closed socket has no peers and its pipes are destroyed, so a send
+    /// or a receive on it finds nothing to take and nowhere to put; it asks
+    /// here where it found nothing, before it reports `EAGAIN`, drops or
+    /// waits, and a wait asks after creating its bell. [`Engine::close`]
+    /// sets the flag before it rings the bells, so a wait parked on the
+    /// socket wakes into this answer.
+    pub(crate) fn ensure_open(&self) -> Result<()> {
+        if self.inner.closed.load(Ordering::SeqCst) {
+            return Err(Error::ENOTSOCK("this socket is closed".into()));
+        }
+        Ok(())
+    }
+
     /// Refuses an operation on a closed socket or a terminated context.
     fn alive(&self) -> Result<()> {
         if self.inner.slot.is_terminated() {
@@ -1177,10 +1216,7 @@ impl Engine {
                 "the context is terminated; this socket accepts no further operation".into(),
             ));
         }
-        if self.lock().closed {
-            return Err(Error::ENOTSOCK("this socket is closed".into()));
-        }
-        Ok(())
+        self.ensure_open()
     }
 
     async fn resolve_one(&self, endpoint: &Endpoint) -> Result<SocketAddr> {
@@ -1227,6 +1263,27 @@ impl std::fmt::Debug for Engine {
             .field("connected", &state.connects.len())
             .field("peers", &state.peers.len())
             .finish_non_exhaustive()
+    }
+}
+
+/// Closes a socket from wherever it is held: `zmq_close` for a caller whose
+/// own thread or task is parked in a send or a receive on the socket, which
+/// then ends with `ENOTSOCK`. Every socket type hands one out
+/// (`closer()`); the socket's `close` is the same call.
+///
+/// A closer does not keep the socket alive: once the socket is gone, closing
+/// does nothing, because its drop already closed it.
+#[derive(Clone, Debug)]
+pub struct Closer {
+    engine: Weak<EngineInner>,
+}
+
+impl Closer {
+    /// [`Engine::close`], if the socket still exists. Idempotent.
+    pub fn close(&self) {
+        if let Some(inner) = self.engine.upgrade() {
+            Engine { inner }.close();
+        }
     }
 }
 
@@ -1315,7 +1372,7 @@ impl EngineInner {
         now: Instant,
     ) -> Admitted {
         let mut state = lock_unpoisoned(&self.state);
-        if state.closed {
+        if self.closed.load(Ordering::SeqCst) {
             return Admitted::SocketClosed;
         }
         let mut admission = lock_unpoisoned(&self.admission);

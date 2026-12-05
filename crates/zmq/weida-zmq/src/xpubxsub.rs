@@ -81,8 +81,9 @@ impl XPubSocket {
     }
 
     /// Publishes to every subscriber whose subscriptions match the first
-    /// frame — PUB's rule, and PUB's drop at the high-water mark.
-    pub fn publish(&mut self, message: impl Into<Multipart>) -> Published {
+    /// frame — PUB's rule, and PUB's drop at the high-water mark. Fails only
+    /// with `ENOTSOCK`, once the socket is closed.
+    pub fn publish(&mut self, message: impl Into<Multipart>) -> Result<Published> {
         split::fan_out(&self.core, message.into(), true)
     }
 
@@ -270,12 +271,13 @@ impl XSubSocket {
     /// "SHALL send all messages to all connected publishers", dropping for a
     /// publisher whose queue is full and never blocking. Returns how many
     /// took it and how many dropped it, for the same reason `PubSocket`
-    /// does: a fan-out that returned nothing would hide the loss.
+    /// does: a fan-out that returned nothing would hide the loss. Fails only
+    /// with `ENOTSOCK`, once the socket is closed.
     ///
     /// A message whose first frame is a `%x01`/`%x00` subscription travels as
     /// a subscription, since that is what the form means on this socket type
     /// — which is exactly how a proxy forwards what its XPUB read.
-    pub fn send(&mut self, message: impl Into<Multipart>) -> Published {
+    pub fn send(&mut self, message: impl Into<Multipart>) -> Result<Published> {
         split::fan_out(&self.core, message.into(), false)
     }
 
@@ -544,12 +546,18 @@ mod tests {
                 !broker.anybody_wants(b"secret.plans"),
                 "a manual XPUB must not have applied it"
             );
-            assert_eq!(broker.publish("secret.plans").unmatched, 1);
+            assert_eq!(
+                broker.publish("secret.plans").expect("publish").unmatched,
+                1
+            );
 
             // The application decides to allow it.
             broker.subscribe("secret").expect("authorize");
             assert!(broker.anybody_wants(b"secret.plans"));
-            assert_eq!(broker.publish("secret.plans").delivered, 1);
+            assert_eq!(
+                broker.publish("secret.plans").expect("publish").delivered,
+                1
+            );
             assert_eq!(
                 bytes(&subscriber.recv().await.expect("recv")),
                 b"secret.plans".to_vec()
@@ -719,7 +727,13 @@ mod tests {
             subscriber.subscribe("feed").expect("subscribe");
             wait_for(|| publisher.anybody_wants(b"feed.1")).await;
             let mut publisher = publisher;
-            assert_eq!(publisher.publish("feed.1 hello").delivered, 1);
+            assert_eq!(
+                publisher
+                    .publish("feed.1 hello")
+                    .expect("publish")
+                    .delivered,
+                1
+            );
             assert_eq!(
                 bytes(&subscriber.recv().await.expect("recv")),
                 b"feed.1 hello".to_vec()
@@ -743,7 +757,10 @@ mod tests {
                 }
             }
             wait_for(|| second.anybody_wants(b"feed.2")).await;
-            assert_eq!(second.publish("feed.2 again").delivered, 1);
+            assert_eq!(
+                second.publish("feed.2 again").expect("publish").delivered,
+                1
+            );
         }
         /// Claim: an XSUB's messages go upstream to every publisher and reach an
         /// XPUB's application — "SHALL send all messages to all connected
@@ -758,7 +775,7 @@ mod tests {
             upstream.connect(&endpoint.to_string()).expect("connect");
             wait_for(|| broker.subscriber_count() == 1).await;
 
-            let report = upstream.send("not a subscription");
+            let report = upstream.send("not a subscription").expect("send");
             assert_eq!(report.delivered, 1);
             assert_eq!(next(&mut broker).await, b"not a subscription".to_vec());
 

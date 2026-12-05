@@ -8,7 +8,7 @@ use weida_c_core::{
     AsOp, Reactor, borrow, bytes, cstr, guard, guard_or, guard_void, into_handle, null_arg,
     out_ptr, release, write_out,
 };
-use weida_zmq_rs::{Endpoint, MonitorEvents, Multipart, Result, XPubSocket, XSubSocket};
+use weida_zmq_rs::{Closer, Endpoint, MonitorEvents, Multipart, Result, XPubSocket, XSubSocket};
 
 use crate::context::weida_zmq_context;
 use crate::endpoint::weida_zmq_endpoint;
@@ -39,9 +39,12 @@ impl Receives for XPubSocket {
 }
 
 /// An XPUB socket (`XPubSocket`): PUB, with its subscribers' subscriptions delivered to the application.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_xpub_socket {
     pub(crate) held: Held<XPubSocket, Multipart>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `XPubSocket::with_options`, and `XPubSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -60,6 +63,7 @@ pub unsafe extern "C" fn weida_zmq_xpub_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = XPubSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_xpub_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -328,7 +332,7 @@ pub unsafe extern "C" fn weida_zmq_xpub_socket_monitor(
     })
 }
 
-/// `XPubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `XPubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -337,7 +341,7 @@ pub unsafe extern "C" fn weida_zmq_xpub_socket_close(s: *const weida_zmq_xpub_so
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }
@@ -404,7 +408,7 @@ pub unsafe extern "C" fn weida_zmq_xpub_socket_recv_forwarded(
     })
 }
 
-/// Publishes a copy of `message` (`XPubSocket::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report.
+/// Publishes a copy of `message` (`XPubSocket::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`.
 /// # Safety
 ///
 /// `s` is NULL or a live socket; `message` is NULL or a live message; `out` is NULL or writable.
@@ -418,7 +422,10 @@ pub unsafe extern "C" fn weida_zmq_xpub_socket_publish(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let (s, message) = unsafe { (borrow(s)?, borrow(message)?.multipart()?) };
-        let published = s.held.with(|socket| socket.publish(message))?;
+        let published = s
+            .held
+            .with(|socket| socket.publish(message))?
+            .map_err(fail)?;
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, published.into()) };
         Ok(0)
@@ -585,9 +592,12 @@ impl Receives for XSubSocket {
 }
 
 /// An XSUB socket (`XSubSocket`): SUB, with subscriptions sent upstream as messages.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_xsub_socket {
     pub(crate) held: Held<XSubSocket, Multipart>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `XSubSocket::with_options`, and `XSubSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -606,6 +616,7 @@ pub unsafe extern "C" fn weida_zmq_xsub_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = XSubSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_xsub_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -874,7 +885,7 @@ pub unsafe extern "C" fn weida_zmq_xsub_socket_monitor(
     })
 }
 
-/// `XSubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `XSubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -883,7 +894,7 @@ pub unsafe extern "C" fn weida_zmq_xsub_socket_close(s: *const weida_zmq_xsub_so
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }
@@ -929,7 +940,7 @@ pub unsafe extern "C" fn weida_zmq_xsub_socket_recv(
     })
 }
 
-/// Publishes a copy of `message` (`XSubSocket::send`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. What an XSUB sends upstream is a subscription as often as a message.
+/// Publishes a copy of `message` (`XSubSocket::send`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`. What an XSUB sends upstream is a subscription as often as a message.
 /// # Safety
 ///
 /// `s` is NULL or a live socket; `message` is NULL or a live message; `out` is NULL or writable.
@@ -943,7 +954,7 @@ pub unsafe extern "C" fn weida_zmq_xsub_socket_send(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let (s, message) = unsafe { (borrow(s)?, borrow(message)?.multipart()?) };
-        let published = s.held.with(|socket| socket.send(message))?;
+        let published = s.held.with(|socket| socket.send(message))?.map_err(fail)?;
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, published.into()) };
         Ok(0)

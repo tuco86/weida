@@ -41,7 +41,13 @@ async fn pub_and_sub_over_ipc() {
 
     subscriber.subscribe("prices").expect("subscribe");
     wait_for(|| publisher.anybody_wants(b"prices.eur")).await;
-    assert_eq!(publisher.publish("prices.eur 1.09").delivered, 1);
+    assert_eq!(
+        publisher
+            .publish("prices.eur 1.09")
+            .expect("publish")
+            .delivered,
+        1
+    );
     assert_eq!(
         text(&subscriber.recv().await.expect("recv")),
         b"prices.eur 1.09"

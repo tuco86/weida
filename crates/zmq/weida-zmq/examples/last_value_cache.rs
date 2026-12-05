@@ -94,7 +94,9 @@ pub async fn last_value_cache(context: &Context, publisher: &str) -> Result<Last
                         let Ok(message) = arrived else { return };
                         let topic = message.frames()[0].as_slice().to_vec();
                         cache.insert(topic, message.clone());
-                        backend.publish(message);
+                        if backend.publish(message).is_err() {
+                            return;
+                        }
                     }
                     //  A control frame from a subscriber: 0x01 plus the
                     //  topic to subscribe, 0x00 plus the topic to cancel.
@@ -103,7 +105,9 @@ pub async fn last_value_cache(context: &Context, publisher: &str) -> Result<Last
                         let frame = message.frames()[0].as_slice().to_vec();
                         let Some((&action, topic)) = frame.split_first() else { continue };
                         //  The real publisher must still hear about it.
-                        frontend.send(message);
+                        if frontend.send(message).is_err() {
+                            return;
+                        }
                         if action != 1 {
                             continue;
                         }
@@ -112,7 +116,9 @@ pub async fn last_value_cache(context: &Context, publisher: &str) -> Result<Last
                         //  subscription covers, and nothing else.
                         for (cached_topic, cached) in &cache {
                             if cached_topic.starts_with(topic) {
-                                backend.publish(cached.clone());
+                                if backend.publish(cached.clone()).is_err() {
+                                    return;
+                                }
                                 served_from_cache.fetch_add(1, Ordering::Relaxed);
                             }
                         }
@@ -155,7 +161,7 @@ async fn main() -> Result<()> {
         ])
         .expect("two frames");
         loop {
-            if publisher.publish(message.clone()).delivered > 0 {
+            if publisher.publish(message.clone())?.delivered > 0 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
