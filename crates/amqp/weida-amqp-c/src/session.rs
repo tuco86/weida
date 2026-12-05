@@ -706,3 +706,18 @@ pub unsafe extern "C" fn weida_amqp_session_drop(h: *mut weida_amqp_session) {
 pub unsafe extern "C" fn weida_amqp_unmapped_channel_condition() -> *const c_char {
     c"amqp:not-allowed".as_ptr()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_unmapped_channel_condition_is_the_rust_constant() {
+        // SAFETY: always safe to call; the result is a static string.
+        let text = unsafe { std::ffi::CStr::from_ptr(weida_amqp_unmapped_channel_condition()) };
+        assert_eq!(
+            text.to_str().expect("UTF-8"),
+            weida_amqp_rs::session::UNMAPPED_CHANNEL_CONDITION
+        );
+    }
+}

@@ -1001,3 +1001,210 @@ fn a_connection_over_tls_serves_a_message() {
         weida_amqp_context_drop(ctx);
     }
 }
+
+#[test]
+fn a_receiver_answers_every_kind_of_outcome_and_the_peer_sees_each() {
+    let peer = Peer::start(Plan {
+        to_send: ["a", "b", "c", "d"].map(str::to_owned).to_vec(),
+        ..Plan::serve()
+    });
+    let ctx = context();
+    let conn = connect(ctx, peer.port());
+    let session = begin(conn);
+    let link = receiver(session, "answers", "q1");
+    grant(link, 4);
+
+    // SAFETY: live handles, C strings and writable out-parameters; each op is
+    // dropped once.
+    unsafe {
+        for step in 0..4 {
+            let mut delivery = null_mut();
+            ok(settle("a delivery", |t| {
+                weida_amqp_link_next_delivery(link, t, &mut delivery)
+            }));
+            let id = weida_amqp_delivery_id(delivery);
+            match step {
+                0 => {
+                    let mut op = null_mut();
+                    ok(weida_amqp_link_reject(
+                        link,
+                        id,
+                        c"amqp:not-allowed".as_ptr(),
+                        c"no".as_ptr(),
+                        &mut op,
+                    ));
+                    finish!(
+                        "the reject",
+                        op,
+                        weida_amqp_link_reject_op_wait,
+                        weida_amqp_link_reject_op_drop
+                    );
+                }
+                1 => {
+                    let mut op = null_mut();
+                    ok(weida_amqp_link_release(link, id, &mut op));
+                    finish!(
+                        "the release",
+                        op,
+                        weida_amqp_link_release_op_wait,
+                        weida_amqp_link_release_op_drop
+                    );
+                }
+                2 => {
+                    let mut op = null_mut();
+                    ok(weida_amqp_link_modify(link, id, 1, 0, &mut op));
+                    finish!(
+                        "the modify",
+                        op,
+                        weida_amqp_link_modify_op_wait,
+                        weida_amqp_link_modify_op_drop
+                    );
+                }
+                _ => {
+                    let mut outcome = null_mut();
+                    ok(weida_amqp_outcome_new(
+                        WEIDA_AMQP_OUTCOME_ACCEPTED,
+                        &mut outcome,
+                    ));
+                    let mut op = null_mut();
+                    ok(weida_amqp_link_settle(link, id, id, outcome, &mut op));
+                    finish!(
+                        "the settle",
+                        op,
+                        weida_amqp_link_settle_op_wait,
+                        weida_amqp_link_settle_op_drop
+                    );
+                    weida_amqp_outcome_drop(outcome);
+                }
+            }
+            weida_amqp_delivery_drop(delivery);
+        }
+    }
+    weida_testkit::poll_until("the peer saw four outcomes", WAIT, || {
+        peer.record.outcomes.lock().expect("unpoisoned").len() == 4
+    });
+    let seen: Vec<String> = peer
+        .record
+        .outcomes
+        .lock()
+        .expect("unpoisoned")
+        .iter()
+        .map(|o| o.to_lowercase())
+        .collect();
+    assert!(seen[0].contains("reject"), "{seen:?}");
+    assert!(seen[1].contains("releas"), "{seen:?}");
+    assert!(seen[2].contains("modif"), "{seen:?}");
+    assert!(seen[3].contains("accept"), "{seen:?}");
+    // SAFETY: live handles, dropped once.
+    unsafe {
+        weida_amqp_link_drop(link);
+        weida_amqp_session_drop(session);
+        weida_amqp_connection_drop(conn);
+        weida_amqp_context_drop(ctx);
+    }
+}
+
+#[test]
+fn encoded_sections_are_sent_as_they_are_and_a_sender_may_send_once_credit_arrives() {
+    let peer = Peer::start(Plan::serve());
+    let ctx = context();
+    let conn = connect(ctx, peer.port());
+    let session = begin(conn);
+    let link = sender(session, "payload", "q1");
+    // SAFETY: live handles and writable out-parameters, dropped once.
+    unsafe {
+        // The peer's receiver grants credit by itself; the link says so.
+        weida_testkit::poll_until("credit and window", WAIT, || {
+            weida_amqp_link_may_send(link) == 1
+        });
+
+        let m = string_message("raw");
+        let mut encoded = null_mut();
+        ok(weida_amqp_message_encode(m, &mut encoded));
+        let mut len = 0;
+        let data = weida_amqp_bytes_data(encoded, &mut len);
+        let mut op = null_mut();
+        let mut sent = null_mut();
+        ok(weida_amqp_link_send_payload(link, data, len, &mut op));
+        ok(settle("the send", |t| {
+            weida_amqp_link_send_payload_op_wait(op, t, &mut sent)
+        }));
+        let id = weida_amqp_sent_delivery_id(sent);
+        weida_amqp_sent_drop(sent);
+        weida_amqp_link_send_payload_op_drop(op);
+        let outcome = settled(link, id);
+        assert_eq!(
+            weida_amqp_outcome_kind(outcome),
+            WEIDA_AMQP_OUTCOME_ACCEPTED
+        );
+        weida_amqp_outcome_drop(outcome);
+        weida_amqp_bytes_drop(encoded);
+        weida_amqp_message_drop(m);
+    }
+    let received = peer.record.received.lock().expect("unpoisoned").clone();
+    assert_eq!(received.len(), 1);
+    assert!(received[0].body.contains("raw"), "{}", received[0].body);
+    // SAFETY: live handles, dropped once.
+    unsafe {
+        weida_amqp_link_drop(link);
+        weida_amqp_session_drop(session);
+        weida_amqp_connection_drop(conn);
+        weida_amqp_context_drop(ctx);
+    }
+}
+
+#[test]
+fn a_stop_leaves_no_credit_and_the_session_flow_and_window_replenish_succeed() {
+    let peer = Peer::start(Plan {
+        keep_open: true,
+        ..Plan::serve()
+    });
+    let ctx = context();
+    let conn = connect(ctx, peer.port());
+    let session = begin(conn);
+    let link = receiver(session, "stopped", "q1");
+    grant(link, 3);
+    // SAFETY: live handles and writable out-parameters; each op is dropped once.
+    unsafe {
+        let mut op = null_mut();
+        ok(weida_amqp_link_stop(link, &mut op));
+        finish!(
+            "the stop",
+            op,
+            weida_amqp_link_stop_op_wait,
+            weida_amqp_link_stop_op_drop
+        );
+        let mut credit = null_mut();
+        ok(weida_amqp_link_credit(link, &mut credit));
+        assert_eq!(weida_amqp_credit_link_credit(credit), 0);
+        weida_amqp_credit_drop(credit);
+
+        let mut op = null_mut();
+        ok(weida_amqp_link_replenish_session_window(link, &mut op));
+        finish!(
+            "the replenish",
+            op,
+            weida_amqp_link_replenish_session_window_op_wait,
+            weida_amqp_link_replenish_session_window_op_drop
+        );
+        let mut op = null_mut();
+        ok(weida_amqp_session_flow(session, 1, &mut op));
+        finish!(
+            "the flow",
+            op,
+            weida_amqp_session_flow_op_wait,
+            weida_amqp_session_flow_op_drop
+        );
+        let mut windows = null_mut();
+        ok(weida_amqp_session_windows(session, &mut windows));
+        assert_eq!(
+            weida_amqp_windows_incoming_window(windows),
+            WEIDA_AMQP_DEFAULT_WINDOW
+        );
+        weida_amqp_windows_drop(windows);
+        weida_amqp_link_drop(link);
+        weida_amqp_session_drop(session);
+        weida_amqp_connection_drop(conn);
+        weida_amqp_context_drop(ctx);
+    }
+}
