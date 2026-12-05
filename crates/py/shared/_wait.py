@@ -13,7 +13,7 @@ import sys
 import time
 from typing import Callable, Deque, Optional, Tuple
 
-from weida._errors import AGAIN, INTERRUPTED, check
+from ._errors import AGAIN, INTERRUPTED, check
 
 Attempt = Callable[[int], int]
 

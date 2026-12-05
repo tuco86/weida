@@ -8,9 +8,10 @@ description = "weida for Python over its C ABI: messaging on QUIC (Req/Rep with 
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["cffi>=1.17"]
-# The workspace version of Cargo.toml in PEP 440 spelling (hatch_build.py):
-# one version for the library and its binding, typed once.
-dynamic = ["version"]
+# The workspace version of Cargo.toml in PEP 440 spelling, and the extras
+# (one per protocol, and `full`) pinned to it, both written by hatch_build.py:
+# one version for the library and its bindings, typed once.
+dynamic = ["version", "optional-dependencies"]
 license = "MIT OR Apache-2.0"
 keywords = ["quic", "asyncio", "messaging", "rpc"]
 classifiers = [
@@ -25,8 +26,9 @@ Homepage = "https://weida.doodleshnookie.net"
 Documentation = "https://weida.doodleshnookie.net/libraries/weida-py/"
 Repository = "https://github.com/tuco86/weida"
 
-# Both hooks live in hatch_build.py: the version, and the build of libweida
-# plus the cffi module that loads it.
+# Both hooks live in hatch_build.py over the shared hook
+# (crates/py/shared/hatch_build_cffi.py): the version and extras, and the build
+# of libweida plus the cffi module that loads it.
 [tool.hatch.metadata.hooks.custom]
 
 [tool.hatch.build.hooks.custom]
@@ -35,6 +37,9 @@ Repository = "https://github.com/tuco86/weida"
 # Built by the hook and ignored by git, so named here to reach the wheel.
 artifacts = [
     "src/weida/_ffi.py",
+    "src/weida/_load.py",
+    "src/weida/_wait.py",
+    "src/weida/_version.py",
     "src/weida/libweida.so",
     "src/weida/libweida.dylib",
     "src/weida/weida.dll",

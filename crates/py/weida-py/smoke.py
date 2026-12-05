@@ -10,24 +10,17 @@ over the in-process transport.
 import asyncio
 import importlib.metadata
 import os
+import sys
 import threading
 
 import weida
 import weida.asyncio as wa
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shared"))
+from pep440 import pep440  # noqa: E402
+
 WAIT = 10.0
-
-
-def pep440(version: str) -> str:
-    """PEP 440 spelling of a Cargo version, as `hatch_build.py` writes it."""
-    dev = version.endswith("-dev")
-    if dev:
-        version = version[: -len("-dev")]
-    base, _, pre = version.partition("-")
-    if pre:
-        kind, number = pre.split(".")
-        base += {"alpha": "a", "beta": "b", "rc": "rc"}[kind] + number
-    return base + ".dev0" if dev else base
+EXTRAS = {"mqtt", "amqp", "nats", "nng", "zmq", "http", "full"}
 
 
 def metadata() -> None:
@@ -35,6 +28,10 @@ def metadata() -> None:
     assert distribution.metadata["Name"] == "weida", distribution.metadata["Name"]
     expected = pep440(os.environ["WEIDA_WORKSPACE_VERSION"])
     assert distribution.version == expected, (distribution.version, expected)
+    extras = set(distribution.metadata.get_all("Provides-Extra") or [])
+    assert extras == EXTRAS, extras
+    requires = [r for r in (distribution.requires or []) if "extra ==" in r]
+    assert all(f"=={distribution.version}" in r for r in requires), requires
     assert weida.version() == os.environ["WEIDA_WORKSPACE_VERSION"], weida.version()
     print(f"weida {distribution.version} installed as a wheel, libweida {weida.version()}")
 

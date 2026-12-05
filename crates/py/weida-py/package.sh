@@ -12,6 +12,10 @@ dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../../.." && pwd)
 
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+case "$CARGO_TARGET_DIR" in
+    /*) ;;
+    *) CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR" ;;
+esac
 export CARGO_TARGET_DIR
 wheels="$CARGO_TARGET_DIR/wheels"
 mkdir -p "$wheels"
