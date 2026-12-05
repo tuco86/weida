@@ -6,6 +6,7 @@ import asyncio
 import pytest
 
 import apps
+import waits
 import weida_http
 from weida_http import Fields, Method, Status, Version
 
@@ -172,6 +173,7 @@ def test_a_status_the_library_refuses_fails_the_respond_and_spends_the_exchange(
     async def body(base, client, app):
         response = await client.request("GET", base + "/refuse")
         assert response.status == 500
+        await waits.within("the handler to record the refusal", app.refusal.wait())
         assert len(app.refused) == 1
         assert isinstance(app.refused[0], weida_http.ProtocolError)
 

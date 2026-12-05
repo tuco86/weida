@@ -47,6 +47,10 @@ class AsyncApp:
         self.server = server
         self.errors: List[BaseException] = []
         self.refused: List[BaseException] = []
+        # Set when `/refuse` has been recorded: the library answers the client 500
+        # before the failed respond returns to the handler, so the client can
+        # see its response first.
+        self.refusal = asyncio.Event()
         self._task = asyncio.ensure_future(self._serve())
 
     async def _serve(self) -> None:
@@ -92,6 +96,7 @@ class AsyncApp:
                 await exchange.respond(1000)
             except weida_http.HttpError as failed:
                 self.refused.append(failed)
+                self.refusal.set()
         else:
             await exchange.respond(404, None, b"")
 
@@ -105,6 +110,7 @@ class SyncApp:
         self.server = server
         self.errors: List[BaseException] = []
         self.refused: List[BaseException] = []
+        self.refusal = threading.Event()  # as AsyncApp.refusal
         self._thread = threading.Thread(target=self._serve)
         self._thread.start()
 
@@ -144,6 +150,7 @@ class SyncApp:
                 exchange.respond(1000)
             except weida_http.HttpError as failed:
                 self.refused.append(failed)
+                self.refusal.set()
         else:
             exchange.respond(404, None, b"")
 

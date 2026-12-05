@@ -8,8 +8,11 @@ Public beyond `call_sync`, `Waiters` and `call_async`, for a package whose
 waits serve something besides one descriptor (a request queue, a take that a
 cancel can lose): `WINDOWS` (whether this is Windows), `SLICE_MS` (the longest
 an attempt waits there, so Python can run its signal handlers),
-`run_signal_handlers()` (runs the pending handlers after an `EINTR`) and
-`proactor(loop)` (whether the loop cannot watch a descriptor).
+`run_signal_handlers()` (runs the pending handlers after an `EINTR`),
+`proactor(loop)` (whether the loop cannot watch a descriptor),
+`run_in_thread(function)` (awaits a blocking call in a thread of its own) and
+`in_thread(loop, attempt)` (the try-handle wait of a Proactor loop). Nothing
+in a package hands a blocking call to the loop's default executor.
 """
 
 import asyncio
@@ -17,12 +20,14 @@ import collections
 import math
 import signal
 import sys
+import threading
 import time
-from typing import Callable, Deque, Optional, Tuple
+from typing import Callable, Deque, Optional, Tuple, TypeVar
 
 from ._errors import AGAIN, INTERRUPTED, check
 
 Attempt = Callable[[int], int]
+T = TypeVar("T")
 
 WINDOWS = sys.platform == "win32"
 # Windows has no EINTR, so a blocked call never lets Python run its signal
@@ -138,18 +143,102 @@ def proactor(loop: asyncio.AbstractEventLoop) -> bool:
     return loop_class is not None and isinstance(loop, loop_class)
 
 
+async def run_in_thread(function: Callable[[], T]) -> T:
+    """Awaits `function()` run in a thread of its own, and returns its result
+    or raises what it raised. A cancel stops the awaiting only; the thread
+    runs on until `function` returns.
+
+    A thread of its own, never the loop's default executor: that has a few
+    dozen workers, and every wait parked in it can be waiting for work that
+    only another wait of the same process can do (a client's requests for
+    the replies of a server in the same process), so a few dozen concurrent
+    waits would hold every worker and none would finish. Use this for every
+    blocking call a coroutine hands off."""
+    loop = asyncio.get_running_loop()
+    future: "asyncio.Future[T]" = loop.create_future()
+
+    def deliver(result: Optional[T], failure: Optional[BaseException]) -> None:
+        if future.done():
+            return
+        if failure is None:
+            future.set_result(result)  # type: ignore[arg-type]
+        else:
+            future.set_exception(failure)
+
+    def run() -> None:
+        result, failure = None, None
+        try:
+            result = function()
+        except BaseException as raised:  # noqa: BLE001 - handed to the awaiting task
+            failure = raised
+        try:
+            loop.call_soon_threadsafe(deliver, result, failure)
+        except RuntimeError:
+            pass  # the loop closed: nobody is awaiting
+
+    threading.Thread(target=run, name="weida-wait", daemon=True).start()
+    return await future
+
+
 async def call_async(
     waiters: Waiters, attempt: Attempt, on_cancel: Callable[[], None]
 ) -> int:
     """Awaits `attempt` through `waiters`. Where the loop cannot watch a
-    descriptor (the Windows Proactor loop), the wait runs in an executor
-    thread, and a cancellation ends it through `on_cancel`, which drops the
-    handle so that thread's wait returns `Closed`."""
+    descriptor (the Windows Proactor loop), an attempt that finishes at once
+    is answered on the loop, and one that has to wait runs through
+    `run_in_thread`, and a cancellation ends it through `on_cancel`, which
+    drops the handle so that thread's wait returns `Closed`."""
     loop = asyncio.get_running_loop()
     if not proactor(loop):
         return await waiters.wait(attempt)
+    rc = attempt(0)
+    if rc != AGAIN:
+        return check(rc)
     try:
-        return await loop.run_in_executor(None, call_sync, attempt, None)
+        return await run_in_thread(lambda: call_sync(attempt, None))
     except asyncio.CancelledError:
         on_cancel()
+        raise
+
+
+async def in_thread(loop: asyncio.AbstractEventLoop, attempt: Attempt) -> None:
+    """The wait of a try handle on a loop that cannot watch a descriptor (the
+    Windows Proactor loop): short tries in a thread of its own, which a cancel
+    ends within one slice. A cancel waits for the thread to end, not for the
+    awaiting future (which a cancel completes at once), so a take that
+    finished meanwhile is in the caller's `out` when it looks."""
+    stop = threading.Event()
+    ended: "asyncio.Future[None]" = loop.create_future()
+
+    def settle(failure: Optional[BaseException]) -> None:
+        if not ended.done():
+            if failure is None:
+                ended.set_result(None)
+            else:
+                ended.set_exception(failure)
+
+    def run() -> None:
+        failure = None
+        try:
+            while not stop.is_set():
+                rc = attempt(SLICE_MS)
+                if rc != AGAIN:
+                    check(rc)
+                    break
+        except BaseException as raised:  # noqa: BLE001 - handed to the awaiting task
+            failure = raised
+        try:
+            loop.call_soon_threadsafe(settle, failure)
+        except RuntimeError:
+            pass  # the loop closed: nobody is awaiting
+
+    threading.Thread(target=run, name="weida-wait", daemon=True).start()
+    try:
+        await asyncio.shield(ended)
+    except asyncio.CancelledError:
+        stop.set()
+        try:
+            await ended
+        except Exception:  # noqa: BLE001 - the wait failed as it was cancelled; the cancel wins
+            pass
         raise

@@ -32,7 +32,7 @@ from weida_nats._convert import c_string, raw
 from weida_nats._errors import AGAIN, INTERRUPTED, NatsError, check, error
 from weida_nats._handle import Handle
 from weida_nats._native import ffi, lib
-from weida_nats._wait import SLICE_MS, WINDOWS, proactor, run_signal_handlers
+from weida_nats._wait import SLICE_MS, WINDOWS, proactor, run_in_thread, run_signal_handlers
 from weida_nats._wait import call_async as _call_async
 
 # How long a request waits for its answer before the library refuses it. The
@@ -168,11 +168,11 @@ class Serving:
         """`_wait.call_async` of `attempt` that serves the queue meanwhile."""
         loop = asyncio.get_running_loop()
         if proactor(loop):
-            # The loop cannot watch a descriptor: the blocking wait runs in an
-            # executor thread and hands coroutines back to the loop.
+            # The loop cannot watch a descriptor: the blocking wait runs in a
+            # thread of its own and hands coroutines back to the loop.
             self._loop = loop
             try:
-                return await loop.run_in_executor(None, functools.partial(self.call_sync, attempt, fd_of))
+                return await run_in_thread(functools.partial(self.call_sync, attempt, fd_of))
             except asyncio.CancelledError:
                 on_cancel()
                 raise

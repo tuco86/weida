@@ -221,9 +221,9 @@ class Receives:
         loop = _running_loop()
         try:
             if proactor(loop):
-                from weida_nng._pipes import _in_thread
+                from weida_nng._wait import in_thread
 
-                await _in_thread(loop, attempt)
+                await in_thread(loop, attempt)
             else:
                 await self._waiters().wait(attempt)  # type: ignore[attr-defined]
         except BaseException:

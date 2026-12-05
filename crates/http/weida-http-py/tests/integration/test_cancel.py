@@ -53,6 +53,82 @@ def test_a_round_trip_runs_over_either_wait(run):
     run(main())
 
 
+def test_more_requests_in_flight_than_an_executor_has_workers_all_finish(run):
+    # Every request waits for a reply the server of this process has to make,
+    # and the server's own waits are as many: on the path that waits in
+    # threads, waits that share a pool with a few dozen workers hold all of
+    # them and none finishes. No assertion about time: it ends or it hangs.
+    async def main():
+        server, app, address = await apps.start_async()
+        client = weida_http.Client()
+        sent = [apps.pattern(1000 + n) for n in range(200)]
+
+        async def one(data):
+            response = await client.request("POST", f"http://127.0.0.1:{address.port}/echo", body=data)
+            return await response.read(1 << 20)
+
+        assert await asyncio.gather(*(one(data) for data in sent)) == sent
+        await app.stop()
+        assert app.errors == []
+
+    run(main())
+
+
+def test_more_takes_waiting_than_an_executor_has_workers_leave_room_for_the_next(run):
+    # A hundred response bodies each wait for a chunk (one take each), and
+    # then a second server has to accept one request, which is another take
+    # that starts only now: where the takes wait in the loop's executor they
+    # hold all its workers and the accept never runs. No assertion about
+    # time: it ends or it hangs.
+    async def main():
+        server = weida_http.Server()
+        address = await server.bind_tcp("127.0.0.1:0")
+        base = f"http://127.0.0.1:{address.port}"
+        release = asyncio.Event()
+
+        async def handle(exchange):
+            try:
+                if exchange.path == "/hold":
+                    writer = await exchange.respond_stream(200)
+                    await release.wait()
+                    await writer.write(b"x")
+                    await writer.finish()
+                else:
+                    await exchange.respond(200, None, b"ok")
+            finally:
+                exchange.drop()
+
+        async def serve():
+            handlers = []
+            async for exchange in server:
+                handlers.append(asyncio.ensure_future(handle(exchange)))
+            await asyncio.gather(*handlers)
+
+        serving = asyncio.ensure_future(serve())
+        client = weida_http.Client()
+        responses = await asyncio.gather(*(client.request("GET", base + "/hold") for _ in range(100)))
+        takes = [asyncio.ensure_future(response.body.__anext__()) for response in responses]
+        await pending(takes[-1])
+
+        # A second server whose accept is a take that starts only now.
+        other = weida_http.Server()
+        where = await other.bind_tcp("127.0.0.1:0")
+        accepted = asyncio.ensure_future(other.accept())
+        quick = asyncio.ensure_future(client.request("GET", f"http://127.0.0.1:{where.port}/quick"))
+        exchange = await accepted
+        await exchange.respond(200, None, b"ok")
+        exchange.drop()
+        assert (await quick).status == 200
+        await other.close()
+
+        release.set()
+        assert await asyncio.gather(*takes) == [b"x"] * 100
+        await server.close()
+        await serving
+
+    run(main())
+
+
 def test_a_cancelled_receive_of_a_chunk_loses_nothing(run):
     async def main():
         server = weida_http.Server()
