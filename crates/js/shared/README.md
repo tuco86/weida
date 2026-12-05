@@ -13,14 +13,40 @@ The sources and scripts every npm package of the workspace shares. Not a package
 | `src/load.c` | `load(path)` and `VERSION`: the addon's library opened through its loader stub |
 | `src/win32.c` | Windows: binds the delay-loaded `node.exe` to the running executable |
 | `build.sh`, `build.ps1` | the build of every package: `prebuilds/<platform>-<arch>/` with the library and the addon, and `lib/shared/` |
-| `package.mjs` | packs a package at the workspace version, installs the tarball offline into a fresh project and runs its `smoke.mjs` under node, bun and deno |
+| `package.mjs` | packs a package at the workspace version, installs the tarball offline into a fresh project and runs its `smoke.mjs` there under node, bun and deno, without an argument and with `full` |
 | `combine.mjs` | the combination: every package from its tarball in one project, each package's `combination.mjs` under all three runtimes |
-| `tools.mjs` | what the scripts share; as a script `version`, `copy <package-dir>` and `check <package-dir>` (a package's `lib/shared/`) |
+| `check.mjs` | the CI's check of every package, by the contract below (`js_check` of `.zeughaus-ci/build.sh`, `js-windows-amd64.ps1`) |
+| `tools.mjs` | what the scripts share; as a script `version`, `packages`, `copy <package-dir>` and `check <package-dir>` (a package's `lib/shared/`) |
 | `test/` | the loader's unit tests (`node --test 'test/*.test.js'`) |
 
 The scripts are plain Node, so one script serves every platform; a package's `package.sh` and
 `package.ps1` are one-line calls of `package.mjs`, its `build.sh` and `build.ps1` of the shared
 build with the package's library and sources.
+
+## The package contract
+
+A package is a directory `crates/js/<dir>/` with a `package.json` (this directory has none). The
+CI finds every one (`tools.mjs packages`) and checks it with `check.mjs`; `publish-npm` publishes
+every one. Nothing in `.zeughaus-ci/` names a package, so a package that keeps this contract
+needs no job edit.
+
+| File | Required | What the CI does with it |
+| --- | --- | --- |
+| `package.json` | yes | `name` is the npm name; `version` stays `0.0.0-dev` (packed at the workspace version); every `peerDependencies` entry is a package of this workspace, pinned to the packed version; `files` lists `lib` and `prebuilds` |
+| `README.md` | yes | packed as the npm page |
+| `build.sh`, `build.ps1` | yes | run with `WEIDA_LIB_DIR` (the directory holding all eight native libraries) and, on Windows, `NODE_API_DIR`; they call the shared build with the package's library, C crate and sources and fill `prebuilds/<platform>-<arch>/` |
+| `src/` | with an addon | its C sources; a package with `src/` gets `lib/shared/` (and the CI checks it equals `lib/` here) |
+| `smoke.mjs` | yes | imports the package by its name and runs under node, bun and `deno run --allow-read --allow-env --allow-ffi`, in the package directory and from the installed tarball, with `WEIDA_WORKSPACE_VERSION` set in both (in the package directory `package.json` still says `0.0.0-dev`). Without an argument: the in-process smoke, nothing else running, no socket beyond what the unit tier uses (every push). With the argument `full`: the part that needs sockets or a peer (the nightly and a release tag, after the first). A package with only one part ignores the argument |
+| `test/unit/*.test.js` | if it has tests | `node --test`, every push; no I/O beyond the in-process transports |
+| `test/integration/*.test.js` | if it has them | `node --test` with the unit tests, the nightly and a release tag |
+| `combination.mjs` | for an addon over `libweida_full` | run by `combine.mjs` in the project holding every package's tarball, under all three runtimes: proves the package opens weida-native-full's library and shares it with `weida` |
+| `package.sh`, `package.ps1` | convenience | one line each: `node ../shared/package.mjs <dir>`; the CI calls `package.mjs` itself |
+| `.gitignore` | yes | `prebuilds/` and, with an addon, `lib/shared/` |
+
+Order: weida-native-full, then the other packages by name, then weida (`tools.mjs packages`), the
+order `publish-npm` publishes in. Each js job hands a package's prebuild on as
+`prebuilds/<package name>/<platform>-<arch>/`; `publish-npm` takes the four of each package from
+the four js jobs.
 
 ## The copies
 

@@ -1,2 +1,4 @@
-# The copies of crates/js/shared/lib that build.sh (build.ps1) writes.
+# What build.sh (build.ps1) writes: the prebuilds and the copies of
+# crates/js/shared/lib.
+prebuilds/
 lib/shared/
