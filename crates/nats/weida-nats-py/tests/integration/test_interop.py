@@ -5,19 +5,18 @@ what order — which is what a hand-written server half is for. It cannot prove
 interoperability: a server this repository wrote agrees with a client this
 repository wrote by construction. Only the real binary can.
 
-**`nats-server` is absent on the machine this was written on**, so every test
-here skips, with the install command in the skip message — the same place
-`test_interop.py` in `crates/zmq/weida-zmq-py` puts one for `pyzmq`, and the
-same command `crates/nats/weida-nats/tests/interop_nats_server.rs` names for
-the Rust half of the same question.
+Where `nats-server` is absent, every test here skips, with the install command
+in the skip message — the same place `test_interop.py` in
+`crates/zmq/weida-zmq-py` puts one for `pyzmq`, and the same command
+`crates/nats/weida-nats/tests/interop_nats_server.rs` names for the Rust half
+of the same question.
 """
 
 import asyncio
+import re
 import shutil
-import socket
 import subprocess
 import threading
-import time
 
 import pytest
 
@@ -27,17 +26,14 @@ from weida_nats import sync
 import waits
 
 NEEDS_SERVER = (
-    "needs nats-server: `pacman -S nats-server`, a release tarball from "
-    "github.com/nats-io/nats-server/releases, "
+    "needs nats-server: `brew install nats-server`, `pacman -S nats-server`, "
+    "a release tarball from github.com/nats-io/nats-server/releases, "
     "`go install github.com/nats-io/nats-server/v2@latest` "
     "or `docker run -p 4222:4222 nats:2`"
 )
 
-
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+# The line the server logs once it accepts clients, with the port it chose.
+LISTENING = re.compile(r"Listening for client connections on \S*:(\d+)")
 
 
 @pytest.fixture
@@ -47,10 +43,12 @@ def nats_server():
     if binary is None:
         pytest.skip(NEEDS_SERVER)
 
-    port = free_port()
     child = subprocess.Popen(
-        # No cluster, no JetStream, no monitoring: this is Core NATS.
-        [binary, "--port", str(port), "--no_sys_acc"],
+        # Core NATS on loopback, on a port the server chooses (`-p -1`, read
+        # back from its log, so no other process can take it in between). No
+        # cluster, no JetStream, no monitoring. Only flags every 2.x server
+        # knows: `--no_sys_acc` is gone from 2.15.
+        [binary, "-a", "127.0.0.1", "-p", "-1"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
@@ -58,12 +56,19 @@ def nats_server():
     try:
         # Readiness is observed, not slept on: the server says so on stderr.
         # The read blocks until it does; the CI job's budget is the guard.
+        port = None
+        log = []
         while True:
             line = child.stderr.readline()
             if not line:
-                raise AssertionError("nats-server exited before it was ready")
+                raise AssertionError("nats-server exited before it was ready:\n" + "".join(log))
+            log.append(line)
+            found = LISTENING.search(line)
+            if found is not None:
+                port = int(found.group(1))
             if "Server is ready" in line:
                 break
+        assert port is not None, "nats-server named no client port:\n" + "".join(log)
         yield port
     finally:
         child.kill()
