@@ -1,11 +1,52 @@
 #!/bin/sh
-# Builds the Python extension from this checkout and runs its tests; see
-# crates/py/develop.sh.
+# Installs this package editable into a uv-managed virtualenv, which builds
+# libweida_nats and the cffi module, and runs its tests.
 #
-# The tests need no `nats-server`: they script the server half in Python, as
-# `crates/nats/weida-nats/tests/support/mod.rs` scripts it in Rust. The ones
-# that do need the real binary skip with the install command in the message.
+# Usage: develop.sh [pytest args...]   (default: both tiers, tests/)
+#
+#   ./develop.sh tests/unit          the unit tier: no sockets, no server
+#   ./develop.sh tests/integration   loopback sockets, and the server below
+#
+# The integration tier plays against scripted servers (tests/integration/scripted.py)
+# and, where `nats-server` is on PATH, against the real one; those tests skip with
+# the ways to install it where it is absent (tests/integration/test_interop.py).
+#
+# Environment:
+#   CARGO_TARGET_DIR     honoured, so a worktree that builds into its own
+#                        target directory keeps doing so; a relative value is
+#                        taken from the workspace root, as the build hook takes
+#                        it.
+#   WEIDA_PY_VENV        the virtualenv (default: <workspace>/.venv).
+#   UV_PYTHON            the interpreter the virtualenv is made with, e.g.
+#                        3.14t or pypy3.11 (`uv python install` fetches them);
+#                        use one WEIDA_PY_VENV per interpreter.
+#   WEIDA_NATIVE_FULL=1  weida-native-full is installed too, and the tests run
+#                        over libweida_full; without it they run over the
+#                        bundled libweida_nats.
 set -eu
 
-here=$(cd "$(dirname "$0")" && pwd)
-exec "$here/../../py/develop.sh" "$here" "$@"
+dir=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$dir/../../.." && pwd)
+venv="${WEIDA_PY_VENV:-$root/.venv}"
+
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+case "$CARGO_TARGET_DIR" in
+    /*) ;;
+    *) CARGO_TARGET_DIR="$root/$CARGO_TARGET_DIR" ;;
+esac
+export CARGO_TARGET_DIR
+
+uv venv --allow-existing "$venv"
+uv pip install --python "$venv" cffi hatchling pytest pytest-socket
+uv pip install --python "$venv" --no-build-isolation -e "$dir"
+if [ "${WEIDA_NATIVE_FULL:-}" = 1 ]; then
+    uv pip install --python "$venv" --no-build-isolation -e "$dir/../../py/weida-native-full"
+else
+    uv pip uninstall --python "$venv" weida-native-full 2>/dev/null || true
+fi
+
+cd "$dir"
+if [ $# -eq 0 ]; then
+    set -- tests
+fi
+"$venv/bin/python" -m pytest "$@"

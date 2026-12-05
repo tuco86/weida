@@ -1,0 +1,94 @@
+"""Python values to the C ABI's argument shapes, and its results back.
+
+Every converter raises where the value is written, with the argument's
+name: a `TypeError` for a value of the wrong kind, a `ValueError` for one the
+protocol or the C types cannot hold. That is the rule of the whole package:
+a refusal at the line that built the value names the option, and a failure
+from the peer names what the peer did.
+"""
+
+import math
+from typing import Callable, Optional, Tuple
+
+from weida_http._native import ffi
+
+_I64_MAX = 2**63 - 1
+
+
+def c_string(name: str, value) -> bytes:
+    """A `str` argument as the C string the ABI takes."""
+    if not isinstance(value, str):
+        raise TypeError(f"{name} is a str")
+    if "\0" in value:
+        raise ValueError(f"{name} holds a null byte")
+    return value.encode()
+
+
+def binary(name: str, value) -> bytes:
+    """A bytes-like argument as `bytes`. A `bytes` object is returned as it
+    is; anything else bytes-like is copied once. A `str` is refused: a body
+    is octets, and which text encoding a caller means is the caller's to
+    say (`text.encode()`)."""
+    if isinstance(value, bytes):
+        return value
+    if isinstance(value, (bytearray, memoryview)):
+        return bytes(value)
+    raise TypeError(f"{name} is bytes-like, not {type(value).__name__}")
+
+
+def byte_args(data: Optional[bytes]) -> Tuple[object, int]:
+    """`(pointer, length)` of optional bytes (R7): `NULL` and 0 for `None`, a
+    non-NULL pointer and 0 for an empty value. The pointer is a cffi array
+    that keeps the bytes alive: hold it across the C call."""
+    if data is None:
+        return ffi.NULL, 0
+    if not data:
+        return ffi.new("uint8_t[1]"), 0
+    return ffi.from_buffer("uint8_t[]", data), len(data)
+
+
+def millis(name: str, value) -> int:
+    """A duration in seconds, as the C ABI's milliseconds."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{name} is a number of seconds")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{name} must be a finite, non-negative number of seconds")
+    ms = round(value * 1000)
+    if ms > _I64_MAX:
+        raise ValueError(f"{name} is too large")
+    return ms
+
+
+def seconds(name: str, value) -> Optional[float]:
+    """A duration in seconds, checked as `millis` checks it and kept as the
+    caller wrote it."""
+    if value is not None:
+        millis(name, value)
+    return value
+
+
+def integer(name: str, value, maximum: int, minimum: int = 0) -> int:
+    """An integer argument within a C type's range."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{name} is an int")
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{name} is {minimum} to {maximum}, not {value}")
+    return value
+
+
+def text(getter: Callable, handle, *args) -> Optional[str]:
+    """A string getter's result (R7): the exact length, `NULL` as `None`."""
+    length = ffi.new("size_t *")
+    ptr = getter(handle, *args, length)
+    if ptr == ffi.NULL:
+        return None
+    return ffi.unpack(ptr, length[0]).decode("utf-8")
+
+
+def raw(getter: Callable, handle, *args) -> Optional[bytes]:
+    """A bytes getter's result (R8): copied out, `NULL` as `None`."""
+    length = ffi.new("size_t *")
+    ptr = getter(handle, *args, length)
+    if ptr == ffi.NULL:
+        return None
+    return ffi.buffer(ptr, length[0])[:]

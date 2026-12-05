@@ -1,31 +1,54 @@
 [build-system]
-requires = ["maturin>=1.9,<2.0"]
-build-backend = "maturin"
+requires = ["hatchling>=1.26", "cffi>=1.17", "tomli>=1.1; python_version < '3.11'"]
+build-backend = "hatchling.build"
 
 [project]
 name = "weida-nats"
-description = "Core NATS for asyncio, on a Rust client implementation"
-requires-python = ">=3.9"
-# Taken from the crate, which takes it from the workspace: one version for the
-# library and its binding, typed once.
-dynamic = ["version"]
+description = "Core NATS for Python, synchronous and asyncio, over the C ABI of weida-nats: a mandatory request window, the 503 as its own class, on CPython and PyPy"
 readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["cffi>=1.17"]
+# The workspace version of Cargo.toml in PEP 440 spelling, written by
+# hatch_build.py: one version for the library and its bindings, typed once.
+dynamic = ["version"]
 license = "MIT OR Apache-2.0"
 keywords = ["nats", "asyncio", "messaging", "pubsub"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Rust",
     "Topic :: System :: Networking",
 ]
 
 [project.urls]
+Homepage = "https://weida.doodleshnookie.net"
+Documentation = "https://weida.doodleshnookie.net/libraries/nats-py/"
 Repository = "https://github.com/tuco86/weida"
 
-[tool.maturin]
-module-name = "weida_nats"
-# The wheel must not link libpython; the workspace's Rust tests must. The
-# feature therefore lives here rather than in the crate's defaults — see the
-# comment on `extension-module` in Cargo.toml.
-features = ["pyo3/extension-module"]
+# Both hooks live in hatch_build.py over the shared hook
+# (crates/py/shared/hatch_build_cffi.py): the version, and the build of
+# libweida_nats plus the cffi module that loads it.
+[tool.hatch.metadata.hooks.custom]
+
+[tool.hatch.build.hooks.custom]
+
+[tool.hatch.build]
+# Built by the hook and ignored by git, so named here to reach the wheel.
+artifacts = [
+    "src/weida_nats/_ffi.py",
+    "src/weida_nats/_load.py",
+    "src/weida_nats/_wait.py",
+    "src/weida_nats/_version.py",
+    "src/weida_nats/libweida_nats.so",
+    "src/weida_nats/libweida_nats.dylib",
+    "src/weida_nats/weida_nats.dll",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/weida_nats"]
+# An editable install is a `.pth` entry for `src`, which needs no
+# `editables` package in the environment.
+dev-mode-dirs = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers"
