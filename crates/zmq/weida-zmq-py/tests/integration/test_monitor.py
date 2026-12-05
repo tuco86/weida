@@ -207,8 +207,14 @@ def test_a_steerable_proxy_pauses_resumes_reports_and_terminates():
 
         # PAUSE stops reading; RESUME starts again and the paused message
         # arrives rather than being lost. Only STATISTICS answers — the other
-        # three commands are told, not asked, which is libzmq's shape.
+        # three commands are told, not asked, which is libzmq's shape. A
+        # command and a message on another socket have no order between them,
+        # so the test asks for the counters after PAUSE: their answer says the
+        # PAUSE before it was read, and only then does it send the message the
+        # pause must hold.
         await steering.send(weida_zmq.CONTROL_PAUSE)
+        await steering.send(weida_zmq.CONTROL_STATISTICS)
+        assert len(await steering.recv()) == 8, "a paused proxy still answers its control socket"
         await source.send(b"two")
         with pytest.raises(weida_zmq.EAGAIN):
             await sink.recv(timeout=0.2)
