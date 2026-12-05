@@ -14,7 +14,7 @@
 // combination (combine.mjs).
 //
 // Usage: node crates/js/shared/check.mjs <default|ci> <lib-dir> [<out-dir>]
-import { cpSync, existsSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 
@@ -63,8 +63,14 @@ for (const { dir, name } of packages()) {
     packageCheck(dir);
   }
   if (outDir) {
+    // File by file: cpSync's directory copy is refused (EACCES) in the
+    // js image's output directory on linux-arm64, which cp -R wrote into.
+    const from = join(dir, "prebuilds", target);
     const to = join(resolve(outDir), "prebuilds", name, target);
-    cpSync(join(dir, "prebuilds", target), to, { recursive: true });
+    mkdirSync(to, { recursive: true });
+    for (const file of readdirSync(from)) {
+      copyFileSync(join(from, file), join(to, file));
+    }
     console.log(`handed on ${to}`);
   }
 }
