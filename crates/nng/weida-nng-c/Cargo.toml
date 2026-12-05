@@ -1,0 +1,61 @@
+[package]
+name = "weida-nng-c"
+description = "The C ABI of weida-nng: libweida_nng and weida_nng.h, the nanomsg Scalability Protocols for every language"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Shipped as a library file and a header, not as a crate
+# (docs/decisions/0049, docs/c/implementing.md).
+publish = false
+
+# The library is `libweida_nng.so`, `libweida_nng.dylib` or `weida_nng.dll`,
+# linked with `-lweida_nng`. The `rlib` lets this crate's own tests call the
+# exports directly. The lib is named like the Rust crate it wraps
+# (`weida-nng` is `weida_nng` too), so `cargo doc --workspace` would write
+# both to one directory: docs are off here, as in `weida-c`. On Windows the
+# DLL's PDB would collide with another `weida_nng.pdb`, which is why build.rs
+# moves it into OUT_DIR. The static archive that Go and Swift link is
+# `libweida_full.a`, never this crate's (plans/protocol-libraries README
+# rule 4), so there is no `staticlib` here.
+[lib]
+name = "weida_nng"
+crate-type = ["cdylib", "rlib"]
+doc = false
+doctest = false
+
+[dependencies]
+# The Rust crate itself, renamed so that it does not collide with this lib
+# target's own name. Without `blocking`: R3 and R4 replace that facade.
+weida_nng_rs = { package = "weida-nng", path = "../weida-nng", default-features = false }
+# The protocol identities the sockets speak (`EndpointType`).
+weida-sp.workspace = true
+# The peer credentials a pipe event carries (`LocalPrincipal`).
+weida-core.workspace = true
+# The machinery every C library shares: handles, errors, readiness, tries,
+# ops, poll, request queues, TLS values (docs/c/implementing.md). Its `tls`
+# builders validate the PEM a `weida_nng_tls_config` is given.
+weida-c-core = { workspace = true, features = ["tls"] }
+# The queue of pipe events: a plain channel, and `block_in_place` for the
+# one event whose answer the connection waits for.
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync"] }
+# The private key of a TLS configuration is wiped when the handle is dropped.
+zeroize.workspace = true
+
+[dev-dependencies]
+# Waits that report instead of killing (B-389).
+weida-testkit.workspace = true
+# The paused clock of the unit tests that need a runtime.
+tokio = { workspace = true, features = ["test-util"] }
+# The certificate of the TLS round trip.
+rcgen.workspace = true
+
+[lints.rust]
+# An FFI crate: every export is an `unsafe extern "C" fn`, and every `unsafe`
+# block in it states what it relies on. `unsafe_op_in_unsafe_fn` keeps a block
+# from hiding inside an `unsafe fn`.
+unsafe_op_in_unsafe_fn = "forbid"

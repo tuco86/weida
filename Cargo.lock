@@ -3743,6 +3743,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "weida-nng-c"
+version = "0.1.0-alpha.18-dev"
+dependencies = [
+ "rcgen",
+ "tokio",
+ "weida-c-core",
+ "weida-core",
+ "weida-nng",
+ "weida-sp",
+ "weida-testkit",
+ "zeroize",
+]
+
+[[package]]
 name = "weida-nng-py"
 version = "0.1.0-alpha.18-dev"
 dependencies = [
