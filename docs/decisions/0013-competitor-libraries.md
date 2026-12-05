@@ -1,6 +1,6 @@
 # 0013 — Standalone foreign-protocol libraries beside weida
 
-- **Status:** accepted
+- **Status:** accepted; §4.2 amended by [0049](0049-protocol-libraries-in-every-language.md) (optional re-exports under `weida`)
 - **Date:** 2026-09-11
 - **Revised:** 2026-09-18
 - **Related:** [ARCHITECTURE.md](../ARCHITECTURE.md) §4;
