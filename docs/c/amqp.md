@@ -213,7 +213,10 @@ option, are `-WEIDA_AMQP_ECONFIGURATION` from the op's wait. `weida_amqp_remote_
 `RemoteOpen` (`container_id`, `hostname`, `max_frame_size`, `channel_max`, `idle_time_out_ms`,
 capabilities, `offers`, `outgoing_frame_size`); `weida_amqp_state_*` reads `State` (`kind`,
 `is_usable`, `condition`, `failure`, `refusal`, which records the error a call on the state
-would get and returns its code).
+would get and returns its code). A closed state's `condition` is the one the peer's `close`
+carried, or the one this end closed with when it refused the peer for a protocol violation; a
+condition the caller gave `weida_amqp_connection_close` is not kept (the caller knows it), so a
+plain `close` answering it leaves the state without one.
 
 ## Sessions and links
 
@@ -285,8 +288,9 @@ A link event has a `_kind` (`WEIDA_AMQP_LINK_EVENT_*`) and the accessor of its k
 `_delivery(&d)`, `_outcome(&id, &outcome, &settled)`, `_credit(&c)`, `_condition(&c)`. Each returns
 1 for its own kind and 0 for another. The final outcome of a delivery this end sent is taken by
 reading the event (or by `_settled`), which frees its place in the unsettled map. A session has
-one event, `WEIDA_AMQP_SESSION_EVENT_ENDED`, with `_condition`. After the last event the take
-returns 0 and NULL.
+one event, `WEIDA_AMQP_SESSION_EVENT_ENDED`, with `_condition`: the one the peer's `end` carried,
+or for a session that ended with its connection the connection's; a condition the caller gave
+`weida_amqp_session_end` is not kept. After the last event the take returns 0 and NULL.
 
 ## Readiness
 
