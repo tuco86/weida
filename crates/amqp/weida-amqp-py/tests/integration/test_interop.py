@@ -23,11 +23,7 @@ import pytest
 import weida_amqp
 from weida_amqp import sync
 
-from broker import wait_exit, within
-
-# Marked per test rather than for the file: the synchronous surface's test is
-# an ordinary function and pytest-asyncio warns about a coroutine mark on one.
-asyncio_test = pytest.mark.asyncio
+from waits import wait_exit, within
 
 BUILD = "cargo build -p weida-amqp --example fe2o3_peer"
 
@@ -36,7 +32,7 @@ def peer_binary():
     """The built example, or `None`."""
     target = os.environ.get("CARGO_TARGET_DIR")
     roots = [Path(target)] if target else []
-    roots.append(Path(__file__).resolve().parents[4] / "target")
+    roots.append(Path(__file__).resolve().parents[5] / "target")
     for root in roots:
         for profile in ("debug", "release"):
             candidate = root / profile / "examples" / "fe2o3_peer"
@@ -86,7 +82,6 @@ class Peer:
         self.process.stderr.close()
 
 
-@asyncio_test
 @needs_peer
 async def test_a_send_is_accepted_by_a_fe2o3_receiver():
     # A foreign implementation's disposition, as a Python outcome object.
@@ -103,7 +98,6 @@ async def test_a_send_is_accepted_by_a_fe2o3_receiver():
         peer.finish()
 
 
-@asyncio_test
 @needs_peer
 async def test_a_delivery_from_a_fe2o3_sender_is_settled_from_python():
     # The other direction: credit granted from Python, the peer's message

@@ -17,63 +17,7 @@ need. It is not a codec and must never grow into one — the codec is
 """
 
 import asyncio
-import queue
 import struct
-import subprocess
-import sys
-import time
-
-# How long one step of a test is expected to take at most. Past it a wait
-# says so on stderr and goes on: a slow run is still a run, and a limit that
-# fires on a loaded machine turns a healthy test red. The hang guard is the
-# CI job's own budget. (The Rust side's `weida_testkit::within`, same rule.)
-EXPECTED = 5.0
-
-
-def _still_waiting(what, waited, expected):
-    print(
-        f"still waiting for {what}: {waited:.1f}s, past its expected {expected}s",
-        file=sys.stderr,
-        flush=True,
-    )
-
-
-async def within(what, awaitable, expected=EXPECTED):
-    """Awaits `awaitable`, reporting at every multiple of `expected`, never failing."""
-    task = asyncio.ensure_future(awaitable)
-    started = time.monotonic()
-    while True:
-        done, _ = await asyncio.wait({task}, timeout=expected)
-        if done:
-            return task.result()
-        _still_waiting(what, time.monotonic() - started, expected)
-
-
-def wait_set(event, what, expected=EXPECTED):
-    """Waits for a `threading.Event`, reporting at every multiple of `expected`."""
-    started = time.monotonic()
-    while not event.wait(expected):
-        _still_waiting(what, time.monotonic() - started, expected)
-
-
-def wait_get(source, what, expected=EXPECTED):
-    """Takes from a `queue.Queue`, reporting at every multiple of `expected`."""
-    started = time.monotonic()
-    while True:
-        try:
-            return source.get(timeout=expected)
-        except queue.Empty:
-            _still_waiting(what, time.monotonic() - started, expected)
-
-
-def wait_exit(process, what, expected=EXPECTED):
-    """Waits for a `subprocess.Popen` to exit and returns its code."""
-    started = time.monotonic()
-    while True:
-        try:
-            return process.wait(timeout=expected)
-        except subprocess.TimeoutExpired:
-            _still_waiting(what, time.monotonic() - started, expected)
 
 
 # Part 2 §2.7's descriptors, as the performatives the peer sends and reads.
@@ -94,6 +38,13 @@ DATA = 0x75
 AMQP_VALUE = 0x77
 
 HEADER = b"AMQP\x00\x01\x00\x00"
+SASL_HEADER = b"AMQP\x03\x01\x00\x00"
+TLS_HEADER = b"AMQP\x02\x01\x00\x00"
+
+# Part 5 section 5.3.3's performatives.
+SASL_MECHANISMS = 0x40
+SASL_INIT = 0x41
+SASL_OUTCOME = 0x44
 
 
 def _u32(value):
@@ -150,9 +101,10 @@ def described(code, items):
     return b"\x00\x53" + bytes([code]) + encode_list_full(items)
 
 
-def frame(channel, body, payload=b""):
+def frame(channel, body, payload=b"", kind=0):
+    """One frame: `kind` 0 is AMQP, 1 is SASL (Part 2 section 2.3.1)."""
     size = 8 + len(body) + len(payload)
-    return _u32(size) + b"\x02\x00" + struct.pack(">H", channel) + body + payload
+    return _u32(size) + bytes([2, kind]) + struct.pack(">H", channel) + body + payload
 
 
 def read_u32(data, at):
@@ -195,6 +147,22 @@ class Peer:
     async def write(self, data):
         self.writer.write(data)
         await self.writer.drain()
+
+    async def sasl(self, mechanism):
+        """The SASL layer of a server that offers `mechanism` and accepts the
+        client's `init`: returns what the client sent as `(mechanism,
+        initial_response)`. Call it before `handshake`."""
+        assert await self.reader.readexactly(8) == SASL_HEADER
+        await self.write(SASL_HEADER)
+        symbols = encode_symbol(mechanism)
+        element = symbols[1:]  # the length octet and the symbol: the array's constructor is shared
+        array = b"\xf0" + _u32(len(element) + 5) + _u32(1) + b"\xa3" + element
+        await self.write(frame(0, described(SASL_MECHANISMS, [array]), kind=1))
+        _, body = await self.read_frame()
+        assert body[2] == SASL_INIT, hex(body[2])
+        init = first_symbol(body), initial_response(body)
+        await self.write(frame(0, described(SASL_OUTCOME, [b"\x50\x00"]), kind=1))
+        return init
 
     async def handshake(self):
         assert await self.reader.readexactly(8) == HEADER
@@ -336,6 +304,22 @@ class Peer:
         await self.write(frame(0, described(CLOSE, [NULL])))
 
 
+async def with_peer(script):
+    """Runs `script(peer)` on a loopback listener and reports `(server,
+    port)`."""
+
+    async def accept(reader, writer):
+        peer = Peer(reader, writer)
+        try:
+            await script(peer)
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(accept, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    return server, port
+
+
 def first_string(body):
     """The first field of a described list, as a string.
 
@@ -364,6 +348,33 @@ def first_string(body):
         length = read_u32(body, at + 1)
         return body[at + 5 : at + 5 + length].decode("utf-8")
     raise AssertionError(f"the first field is not a string: {hex(field)}")
+
+
+def _list_items(body):
+    """The offset of the first element of a described list."""
+    kind = body[3]
+    if kind == 0xC0:
+        return 6
+    if kind == 0xD0:
+        return 12
+    raise AssertionError(f"not a described list: {hex(kind)}")
+
+
+def first_symbol(body):
+    """The first field of a described list, as a symbol."""
+    at = _list_items(body)
+    assert body[at] == 0xA3, hex(body[at])
+    return body[at + 2 : at + 2 + body[at + 1]].decode("ascii")
+
+
+def initial_response(body):
+    """The second field of a `sasl-init`: the initial response, or `None`."""
+    at = _list_items(body)
+    at += 2 + body[at + 1]  # past the mechanism symbol
+    if at >= len(body) or body[at] == 0x40:
+        return None
+    assert body[at] == 0xA0, hex(body[at])
+    return bytes(body[at + 2 : at + 2 + body[at + 1]])
 
 
 def data_section(payload):
