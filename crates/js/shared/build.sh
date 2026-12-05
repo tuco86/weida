@@ -2,15 +2,19 @@
 # The build of every package in crates/js (build.ps1 is the Windows twin):
 # fills the package's prebuilds/<platform>-<arch>/ with the native library
 # <library> from $WEIDA_LIB_DIR and, for a package with an addon, compiles
-# <library>.node beside it with the system C compiler, from the package's
-# sources and src/ of this directory, against the headers of the library's C
-# crate, and copies lib/ of this directory into the package's lib/shared/.
-# <platform>-<arch> is Node's process.platform-process.arch: linux-x64,
-# linux-arm64 or darwin-arm64.
+# <library>.node beside it with the system C compiler, and copies lib/ of
+# this directory into the package's lib/shared/. <platform>-<arch> is Node's
+# process.platform-process.arch: linux-x64, linux-arm64 or darwin-arm64.
+#
+# The addon is the package's sources, src/ of this directory and the loader
+# stub of the library's C crate (src/<library>_dyn.c, against its include/),
+# with <LIBRARY>_DYN_EXPECTED_VERSION the workspace version. It does not link
+# the library: lib/shared/load.js has it open one by path at run time.
 #
 # Usage: WEIDA_LIB_DIR=<dir> build.sh <package-dir> <library> [<c-crate> <source>...]
 #   <library>  cargo's lib name: weida, weida_<p> or weida_full
-#   <c-crate>  the library's C crate from the workspace root, e.g. crates/weida-c
+#   <c-crate>  the library's C crate, from the workspace root (crates/weida-c)
+#              or absolute
 #   <source>   the addon's C files, relative to <package-dir>
 set -eu
 
@@ -36,7 +40,7 @@ out="$package/prebuilds/$target"
 case $(uname -s) in
     Darwin)
         file=lib$library.dylib
-        link="-undefined dynamic_lookup -Wl,-rpath,@loader_path"
+        link="-undefined dynamic_lookup"
         # The macOS SDK of the selected developer directory, as rustc picks it:
         # without it cc takes xcrun's default SDK, which can be a newer
         # CommandLineTools SDK whose .tbd files that toolchain's ld cannot read.
@@ -47,7 +51,8 @@ case $(uname -s) in
         ;;
     *)
         file=lib$library.so
-        link="-Wl,-rpath,\$ORIGIN"
+        # dlopen is in libdl before glibc 2.34.
+        link="-lpthread -ldl"
         ;;
 esac
 
@@ -64,7 +69,10 @@ if [ $# -eq 0 ]; then
     exit 0
 fi
 
-crate="$root/$1"
+case $1 in
+    /*) crate=$1 ;;
+    *) crate="$root/$1" ;;
+esac
 shift
 # The sources, relative to the package.
 n=$#
@@ -74,12 +82,14 @@ while [ "$n" -gt 0 ]; do
     n=$((n - 1))
 done
 node_include=$(node -p "require('path').join(process.execPath, '..', '..', 'include', 'node')")
+version=$(node "$shared/tools.mjs" version)
+expected=$(printf '%s' "$library" | tr '[:lower:]' '[:upper:]')_DYN_EXPECTED_VERSION
 
 # shellcheck disable=SC2086 # $link is a list on purpose
 cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
     -I "$node_include" -I "$crate/include" -I "$package/src" -I "$shared/src" \
-    "$@" "$shared/src/waiter.c" \
-    -L "$WEIDA_LIB_DIR" "-l$library" -lpthread $link \
-    -o "$out/$library.node"
-node "$shared/copies.mjs" copy "$package"
-echo "built $out/$library.node against $WEIDA_LIB_DIR/$file"
+    "-D$expected=\"$version\"" \
+    "$@" "$shared/src/waiter.c" "$shared/src/load.c" "$crate/src/${library}_dyn.c" \
+    $link -o "$out/$library.node"
+node "$shared/tools.mjs" copy "$package"
+echo "built $out/$library.node, opening lib$library at $version, with $WEIDA_LIB_DIR/$file beside it"

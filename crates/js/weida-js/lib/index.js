@@ -6,7 +6,7 @@
 // A namespace import, so the module still loads on a runtime that lacks one
 // of the exports; the conversions that need it check at use.
 import * as nodeCrypto from "node:crypto";
-import native from "./native.js";
+import native, { libraryPath as LIBRARY_PATH } from "./native.js";
 import { WeidaError } from "./errors.js";
 import { HANDLE, Handle, adopt, consume, handleOf, init, noConstructor } from "./shared/handle.js";
 import { WAITS, call, op } from "./shared/wait.js";
@@ -18,6 +18,13 @@ const encoder = new TextEncoder();
 /** The library's version, e.g. "0.1.0-alpha.11-dev". */
 export function version() {
   return native.version();
+}
+
+/** The absolute path of the native library this package opened: the
+ * libweida_full of weida-native-full when that is installed at this
+ * package's version, else the libweida the package carries. */
+export function libraryPath() {
+  return LIBRARY_PATH;
 }
 
 /** The description of a status code, either sign; "unknown error" for one

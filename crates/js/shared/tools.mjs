@@ -1,6 +1,12 @@
-// What package.mjs, combine.mjs and copies.mjs share: the workspace, the
-// shared copies, packing, installing and running under node, bun and deno.
-// Plain Node, so one script serves every platform, Windows included.
+// What the scripts of crates/js/shared share: the workspace, the shared
+// copies, packing, installing and running under node, bun and deno. Plain
+// Node, so one script serves every platform, Windows included.
+//
+// As a script, for build.sh and build.ps1 and the CI:
+//   node tools.mjs version               the workspace version
+//   node tools.mjs copy <package-dir>    writes <package-dir>/lib/shared/
+//   node tools.mjs check <package-dir>   fails unless <package-dir>/lib/shared/
+//                                        equals crates/js/shared/lib
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -10,6 +16,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -50,13 +57,15 @@ export function npmOut() {
   return out;
 }
 
-/** Calls `body(dir)` with a fresh temporary directory, removed after. */
+/** Calls `body(dir)` with a fresh temporary directory, removed after (with
+ * retries: on Windows a file a finished process had open can stay busy for a
+ * moment). */
 export function withFresh(prefix, body) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   try {
     return body(dir);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -174,28 +183,37 @@ export function runEverywhere(script, args, cwd, env = {}) {
 
 // ---- packing and installing ----
 
+/** Whether the package in `dir` has an addon (its C sources in src/), and so
+ * imports the shared copies as lib/shared/. */
+export function hasAddon(dir) {
+  return existsSync(join(dir, "src"));
+}
+
 /**
  * Packs the package in `dir` at `version` into npmOut() and returns the
  * tarball's path. The packed package.json is `version`, with every peer
- * dependency (each a package of this workspace) pinned to it; a package that
- * carries lib/shared/ (one with an addon: build.sh writes it) gets a fresh
- * copy; every prebuild present is packed.
+ * dependency (each a package of this workspace) pinned to it; a package with
+ * an addon gets a fresh lib/shared/, whatever the directory holds (publish-npm
+ * packs a checkout that never ran build.sh); every prebuild present is
+ * packed. `name`, when given, replaces the package's name (combine.mjs's
+ * stand-in).
  */
-export function pack(dir, version) {
+export function pack(dir, version, name) {
   if (!existsSync(join(dir, "prebuilds"))) {
     throw new Error(`${join(dir, "prebuilds")} is missing; run the package's build.sh (build.ps1) first`);
   }
   return withFresh("weida-js-pack-", (staging) => {
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    manifest.name = name ?? manifest.name;
     manifest.version = version;
-    for (const name of Object.keys(manifest.peerDependencies ?? {})) {
-      manifest.peerDependencies[name] = version;
+    for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
+      manifest.peerDependencies[peer] = version;
     }
     writeFileSync(join(staging, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     for (const item of ["README.md", "lib", "prebuilds"]) {
       cpSync(join(dir, item), join(staging, item), { recursive: true });
     }
-    if (existsSync(join(dir, "lib", "shared"))) {
+    if (hasAddon(dir)) {
       copyShared(join(staging, "lib"));
     }
     const out = npmOut();
@@ -216,4 +234,19 @@ export function install(dir, tarballs) {
 /** The package.json of the package `name` installed in the project `dir`. */
 export function installed(dir, name) {
   return JSON.parse(readFileSync(join(dir, "node_modules", name, "package.json"), "utf8"));
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  const [command, dir] = process.argv.slice(2);
+  if (command === "version") {
+    console.log(workspaceVersion());
+  } else if (command === "copy" && dir) {
+    copyShared(join(resolve(dir), "lib"));
+  } else if (command === "check" && dir) {
+    checkShared(join(resolve(dir), "lib"));
+    console.log(`${join(resolve(dir), "lib", "shared")} equals ${sharedLib}`);
+  } else {
+    console.error("usage: node tools.mjs version | copy <package-dir> | check <package-dir>");
+    process.exit(2);
+  }
 }

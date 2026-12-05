@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds libweida and the addon against it, and runs the package's tests
-# under Node.
+# Builds libweida and the addon with libweida beside it (build.sh), and runs
+# the package's tests under Node.
 #
 # Usage: develop.sh [node --test args...]   (default: every test under test/)
 #

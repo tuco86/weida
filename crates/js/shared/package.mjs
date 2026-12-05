@@ -10,11 +10,20 @@
 // prebuild present. The tarball stays in $CARGO_TARGET_DIR/npm.
 //
 // Usage: node crates/js/shared/package.mjs <package-dir> [<smoke argument>...]
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 
-import { checkShared, install, installed, pack, runEverywhere, withFresh, workspaceVersion } from "./tools.mjs";
+import {
+  checkShared,
+  hasAddon,
+  install,
+  installed,
+  pack,
+  runEverywhere,
+  withFresh,
+  workspaceVersion,
+} from "./tools.mjs";
 
 const [dirArg, ...smokeArgs] = process.argv.slice(2);
 if (!dirArg) {
@@ -32,9 +41,8 @@ withFresh("weida-js-package-", (project) => {
   if (found !== version) {
     throw new Error(`the installed ${name} is ${found}, not the workspace version ${version}`);
   }
-  const lib = join(project, "node_modules", name, "lib");
-  if (existsSync(join(lib, "shared"))) {
-    checkShared(lib);
+  if (hasAddon(dir)) {
+    checkShared(join(project, "node_modules", name, "lib"));
   }
   copyFileSync(join(dir, "smoke.mjs"), join(project, "smoke.mjs"));
   const env = { WEIDA_WORKSPACE_VERSION: version };

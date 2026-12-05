@@ -905,61 +905,63 @@ static napi_value drained_value(napi_env env, void *ptr) {
     return ok ? obj : NULL;
 }
 
-/* A connection record's numbers, each read by one getter (R2). */
+/* A connection record's numbers, each read by one getter (R2). A getter is
+ * an entry of the loader stub's table (weida_dyn.h makes each function name
+ * one), filled by `load`: a field holds the entry's address, read at the call. */
 typedef int (*stat_fn)(const weida_connection_stats *, size_t, uint64_t *);
 
 struct stat_field {
     const char *key;
-    stat_fn get;
+    const stat_fn *get;
 };
 
 static const struct stat_field RECORD_FIELDS[] = {
-    {"ageUs", weida_connection_stats_age_us},
-    {"redials", weida_connection_stats_redials},
+    {"ageUs", &weida_connection_stats_age_us},
+    {"redials", &weida_connection_stats_redials},
 };
 
 static const struct stat_field PATH_FIELDS[] = {
-    {"rttUs", weida_connection_stats_transport_path_rtt_us},
-    {"minRttUs", weida_connection_stats_transport_path_min_rtt_us},
-    {"cwnd", weida_connection_stats_transport_path_cwnd},
-    {"congestionEvents", weida_connection_stats_transport_path_congestion_events},
-    {"lostPackets", weida_connection_stats_transport_path_lost_packets},
-    {"lostBytes", weida_connection_stats_transport_path_lost_bytes},
-    {"sentPackets", weida_connection_stats_transport_path_sent_packets},
-    {"currentMtu", weida_connection_stats_transport_path_current_mtu},
-    {"maxDatagramSize", weida_connection_stats_transport_path_max_datagram_size},
+    {"rttUs", &weida_connection_stats_transport_path_rtt_us},
+    {"minRttUs", &weida_connection_stats_transport_path_min_rtt_us},
+    {"cwnd", &weida_connection_stats_transport_path_cwnd},
+    {"congestionEvents", &weida_connection_stats_transport_path_congestion_events},
+    {"lostPackets", &weida_connection_stats_transport_path_lost_packets},
+    {"lostBytes", &weida_connection_stats_transport_path_lost_bytes},
+    {"sentPackets", &weida_connection_stats_transport_path_sent_packets},
+    {"currentMtu", &weida_connection_stats_transport_path_current_mtu},
+    {"maxDatagramSize", &weida_connection_stats_transport_path_max_datagram_size},
 };
 
 static const struct stat_field TRANSPORT_TX_FIELDS[] = {
-    {"datagrams", weida_connection_stats_transport_tx_datagrams},
-    {"bytes", weida_connection_stats_transport_tx_bytes},
+    {"datagrams", &weida_connection_stats_transport_tx_datagrams},
+    {"bytes", &weida_connection_stats_transport_tx_bytes},
 };
 
 static const struct stat_field TRANSPORT_RX_FIELDS[] = {
-    {"datagrams", weida_connection_stats_transport_rx_datagrams},
-    {"bytes", weida_connection_stats_transport_rx_bytes},
+    {"datagrams", &weida_connection_stats_transport_rx_datagrams},
+    {"bytes", &weida_connection_stats_transport_rx_bytes},
 };
 
 static const struct stat_field REMOTE_FIELDS[] = {
-    {"rttUs", weida_connection_stats_remote_rtt_us},
-    {"minRttUs", weida_connection_stats_remote_min_rtt_us},
-    {"cwnd", weida_connection_stats_remote_cwnd},
-    {"congestionEvents", weida_connection_stats_remote_congestion_events},
-    {"lostPackets", weida_connection_stats_remote_lost_packets},
-    {"lostBytes", weida_connection_stats_remote_lost_bytes},
-    {"sentPackets", weida_connection_stats_remote_sent_packets},
-    {"currentMtu", weida_connection_stats_remote_current_mtu},
-    {"ageUs", weida_connection_stats_remote_age_us},
+    {"rttUs", &weida_connection_stats_remote_rtt_us},
+    {"minRttUs", &weida_connection_stats_remote_min_rtt_us},
+    {"cwnd", &weida_connection_stats_remote_cwnd},
+    {"congestionEvents", &weida_connection_stats_remote_congestion_events},
+    {"lostPackets", &weida_connection_stats_remote_lost_packets},
+    {"lostBytes", &weida_connection_stats_remote_lost_bytes},
+    {"sentPackets", &weida_connection_stats_remote_sent_packets},
+    {"currentMtu", &weida_connection_stats_remote_current_mtu},
+    {"ageUs", &weida_connection_stats_remote_age_us},
 };
 
 static const struct stat_field REMOTE_TX_FIELDS[] = {
-    {"datagrams", weida_connection_stats_remote_tx_datagrams},
-    {"bytes", weida_connection_stats_remote_tx_bytes},
+    {"datagrams", &weida_connection_stats_remote_tx_datagrams},
+    {"bytes", &weida_connection_stats_remote_tx_bytes},
 };
 
 static const struct stat_field REMOTE_RX_FIELDS[] = {
-    {"datagrams", weida_connection_stats_remote_rx_datagrams},
-    {"bytes", weida_connection_stats_remote_rx_bytes},
+    {"datagrams", &weida_connection_stats_remote_rx_datagrams},
+    {"bytes", &weida_connection_stats_remote_rx_bytes},
 };
 
 #define FIELDS(t) t, sizeof t / sizeof t[0]
@@ -969,7 +971,7 @@ static bool set_stats(napi_env env, napi_value obj, const weida_connection_stats
                       const struct stat_field *fields, size_t count) {
     for (size_t f = 0; f < count; f++) {
         uint64_t n = 0;
-        int present = fields[f].get(s, i, &n);
+        int present = (*fields[f].get)(s, i, &n);
         if (!set(env, obj, fields[f].key, optional_u64(env, present, n)))
             return false;
     }
@@ -2759,20 +2761,21 @@ static napi_value puller_recv(napi_env env, napi_callback_info info) {
 
 /* pub/sub */
 
+/* The getters are entries of the loader stub's table, as for stat_field. */
 typedef int (*drops_fn)(const weida_topic_drops *, size_t, uint64_t *);
 
 static const struct {
     const char *key;
-    drops_fn get;
+    const drops_fn *get;
 } DROPS_FIELDS[] = {
-    {"subscriberBudget", weida_topic_drops_subscriber_budget},
-    {"subscriberQueue", weida_topic_drops_subscriber_queue},
-    {"noParkedConnection", weida_topic_drops_no_parked_connection},
-    {"superseded", weida_topic_drops_superseded},
-    {"expired", weida_topic_drops_expired},
-    {"tooLarge", weida_topic_drops_too_large},
-    {"noDatagrams", weida_topic_drops_no_datagrams},
-    {"layersCut", weida_topic_drops_layers_cut},
+    {"subscriberBudget", &weida_topic_drops_subscriber_budget},
+    {"subscriberQueue", &weida_topic_drops_subscriber_queue},
+    {"noParkedConnection", &weida_topic_drops_no_parked_connection},
+    {"superseded", &weida_topic_drops_superseded},
+    {"expired", &weida_topic_drops_expired},
+    {"tooLarge", &weida_topic_drops_too_large},
+    {"noDatagrams", &weida_topic_drops_no_datagrams},
+    {"layersCut", &weida_topic_drops_layers_cut},
 };
 
 /* `{ topic, subscriberBudget, ... }` of record `i`, the counts as BigInts. */
@@ -2786,7 +2789,7 @@ static napi_value drops_record(napi_env env, const weida_topic_drops *d, size_t 
         return NULL;
     for (size_t f = 0; f < sizeof DROPS_FIELDS / sizeof DROPS_FIELDS[0]; f++) {
         uint64_t n = 0;
-        int present = DROPS_FIELDS[f].get(d, i, &n);
+        int present = (*DROPS_FIELDS[f].get)(d, i, &n);
         if (!set(env, obj, DROPS_FIELDS[f].key, optional_u64(env, present, n)))
             return NULL;
     }
@@ -3349,19 +3352,20 @@ SET_U64(segment_terms_set_max_age_ms, segment_terms, max_age_ms, INT64_MAX)
 SET_INT(segment_terms_set_priority, segment_terms, priority)
 SET_FLAG(segment_terms_set_follows_upstream, segment_terms, follows_upstream)
 
+/* The getters are entries of the loader stub's table, as for stat_field. */
 typedef int (*dish_drops_fn)(const weida_dish_drops *, size_t, uint64_t *);
 
 static const struct {
     const char *key;
-    dish_drops_fn get;
+    const dish_drops_fn *get;
 } DISH_DROPS_FIELDS[] = {
-    {"subscriberBudget", weida_dish_drops_subscriber_budget},
-    {"subscriberQueue", weida_dish_drops_subscriber_queue},
-    {"superseded", weida_dish_drops_superseded},
-    {"expired", weida_dish_drops_expired},
-    {"tooLarge", weida_dish_drops_too_large},
-    {"noDatagrams", weida_dish_drops_no_datagrams},
-    {"layersCut", weida_dish_drops_layers_cut},
+    {"subscriberBudget", &weida_dish_drops_subscriber_budget},
+    {"subscriberQueue", &weida_dish_drops_subscriber_queue},
+    {"superseded", &weida_dish_drops_superseded},
+    {"expired", &weida_dish_drops_expired},
+    {"tooLarge", &weida_dish_drops_too_large},
+    {"noDatagrams", &weida_dish_drops_no_datagrams},
+    {"layersCut", &weida_dish_drops_layers_cut},
 };
 
 /* `{ peerFingerprint, subscriberBudget, ... }` of record `i`, the counts as
@@ -3376,7 +3380,7 @@ static napi_value dish_drops_record(napi_env env, const weida_dish_drops *d, siz
         return NULL;
     for (size_t f = 0; f < sizeof DISH_DROPS_FIELDS / sizeof DISH_DROPS_FIELDS[0]; f++) {
         uint64_t n = 0;
-        int present = DISH_DROPS_FIELDS[f].get(d, i, &n);
+        int present = (*DISH_DROPS_FIELDS[f].get)(d, i, &n);
         if (!set(env, obj, DISH_DROPS_FIELDS[f].key, optional_u64(env, present, n)))
             return NULL;
     }
@@ -4981,13 +4985,9 @@ static void finalize_addon(napi_env env, void *data, void *hint) {
 
 #define FN(js, c) {js, NULL, c, NULL, NULL, NULL, napi_enumerable, NULL}
 
+/* Loading the module calls nothing of libweida: lib/native.js calls `load`
+ * first (load.c). */
 NAPI_MODULE_INIT() {
-#ifdef _WIN32
-    if (!load_libweida()) {
-        napi_throw_error(env, NULL, "weida: weida.dll beside weida.node could not be loaded");
-        return NULL;
-    }
-#endif
     struct addon *a = calloc(1, sizeof *a);
     napi_value again_obj, constants_obj;
     if (!a) {
@@ -5549,7 +5549,8 @@ NAPI_MODULE_INIT() {
         FN("deliveryDeliveredOpFd", delivery_delivered_op_fd),
         FN("deliveryDeliveredOpWait", delivery_delivered_op_wait),
     };
-    if (napi_define_properties(env, exports, sizeof props / sizeof props[0], props) != napi_ok)
+    if (napi_define_properties(env, exports, sizeof props / sizeof props[0], props) != napi_ok ||
+        !loader_define(env, exports))
         return throw_napi(env);
     return exports;
 }

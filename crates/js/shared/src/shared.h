@@ -1,16 +1,22 @@
 /*
  * What every Node-API addon in crates/js shares (crates/js/shared/README.md):
- * the headers in the order they need, and the waiter (waiter.c), one thread
- * per napi_env that waits on the readiness descriptors (R11) of every pending
- * JS wait. build.sh (build.ps1) compiles the files of this directory into
- * each addon.
+ * the headers in the order they need; the waiter (waiter.c), one thread per
+ * napi_env that waits on the readiness descriptors (R11) of every pending JS
+ * wait; and the loader (load.c), which opens the addon's library by path at
+ * run time. build.sh (build.ps1) compiles the files of this directory into
+ * each addon, with the loader stub of the library's C crate
+ * (src/<library>_dyn.c), and on Windows win32.c.
  *
  * A package's src/addon.h includes this header first, then its library's
- * header, and provides what waiter.c uses (waiter.c includes "addon.h"):
+ * stub header (<library>_dyn.h, in place of <library>.h), and provides what
+ * waiter.c and load.c use (both include "addon.h"):
  *   WAITER_POLL       the library's poll function, e.g. weida_poll
  *   WAITER_POLL_ITEM  its poll item type, e.g. weida_poll_item
  *   WAITER_POLLIN     its readable flag, e.g. WEIDA_POLLIN
  *   WAITER_EINTR      its interrupted code, e.g. WEIDA_EINTR
+ *   LOADER_LOAD       the stub's load function, e.g. weida_dyn_load
+ *   LOADER_VERSION    the version the stub expects, e.g.
+ *                     WEIDA_DYN_EXPECTED_VERSION (build.sh defines it)
  *   struct addon      the instance data of one napi_env, holding an
  *                     `int owners` and the `struct waiter waiter`
  *   addon_of, addon_release, throw_napi, throw_type (declared below)
@@ -81,6 +87,10 @@ void waiter_free(struct waiter *w);
 /* `watch(fd, callback, weak?) -> id` and `unwatch(id) -> boolean`. */
 napi_value waiter_watch(napi_env env, napi_callback_info info);
 napi_value waiter_unwatch(napi_env env, napi_callback_info info);
+
+/* Defines `load(path)` and `VERSION` on `exports` (load.c); false with a
+ * Node-API failure pending. */
+bool loader_define(napi_env env, napi_value exports);
 
 /* Provided by the package's addon.c. */
 struct addon;
