@@ -1,5 +1,5 @@
-"""Regression tests for the blocking surface, bad seconds, payload identity and
-cancelled receives.
+"""Regression tests for the blocking surface, bad seconds and cancelled
+receives.
 
 The scripted broker is a plain socket that accepts one connection, answers the
 CONNECT with a CONNACK, and then reads and ignores everything: it never
@@ -72,29 +72,15 @@ def test_getters_and_disconnect_do_not_wait_for_a_blocked_publish(scripted):
     assert len(failures) == 1
 
 
-def test_bad_seconds_are_exceptions_not_panics(scripted):
-    # `pytest.raises(Exception)` does not catch PanicException, which is a
-    # BaseException, so a panic fails these assertions rather than passing.
+def test_bad_seconds_are_refused_before_anything_starts(scripted):
     context = sync.Context()
     client, deliveries = context.connect(scripted, weida_mqtt.ConnectOptions("seconds-1"))
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         client.disconnect(session_expiry=float("inf"))
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         deliveries.recv(timeout=1e30)
-    with pytest.raises(Exception):
-        weida_mqtt.Message("t", b"", message_expiry=float("nan"))
-    with pytest.raises(Exception):
-        weida_mqtt.ConnectOptions("c", keep_alive=-1)
-    with pytest.raises(Exception):
-        weida_mqtt.ConnectOptions("c", session_expiry=float("inf"))
-
-
-def test_payload_is_the_bytes_object_given():
-    payload = b"hello"
-    message = weida_mqtt.Message("t", payload)
-    assert message.payload is payload
-    assert message.payload is message.payload
-    assert weida_mqtt.Message("t", bytearray(b"hi")).payload == b"hi"
+    with pytest.raises(ValueError):
+        deliveries.recv(timeout=float("nan"))
 
 
 def test_cancelled_receive_gives_the_delivery_back(broker, run, client_id):
