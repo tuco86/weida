@@ -16,6 +16,7 @@ import asyncio
 import os
 import signal
 import threading
+import sys
 import time
 
 import pytest
@@ -199,6 +200,7 @@ def test_the_two_surfaces_raise_the_same_classes():
     assert issubclass(weida_amqp.Configuration, weida_amqp.AmqpError)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill(SIGINT) terminates the process on Windows: no Ctrl-C by signal")
 def test_ctrl_c_ends_next_delivery_and_the_next_delivery_is_not_lost():
     """Ctrl-C ends a wait with no deadline, and the delivery that arrives after
     it is the one the next call gets: the call polls its own future, so an
