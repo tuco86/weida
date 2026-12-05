@@ -105,8 +105,10 @@ A JNI library's `drop` and `fd` natives switch on a kind number the Java side pa
 library's header for each type's `void <lib>_<type>_drop(<lib>_<type> *)` and gives a type its
 `fd` entry where `int <lib>_<type>_fd(const <lib>_<type> *, int64_t *)` exists, else where
 `int <lib>_<type>_recv_fd(...)` does (libweida_nng's sockets and contexts, whose one descriptor
-is their receive's), so a list naming a type the header lacks, or a mapping that drifts, does not
-build.
+is their receive's), else where `int <lib>_<type>_events_fd(...)` does (libweida_amqp's links
+and sessions, whose one descriptor is their event take's; a function of that name whose first
+parameter is another type, as `weida_identity_events_fd` of `weida_identity_events`, is that
+type's), so a list naming a type the header lacks, or a mapping that drifts, does not build.
 
 ## A JNI library's C side
 
