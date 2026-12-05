@@ -390,22 +390,37 @@ pub(crate) fn distribution_mode_wire(mode: Option<DistributionMode>) -> c_int {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use weida_amqp_codec::{SaslCode, Value};
     use weida_amqp_codec::message::{Body, MessageId};
+    use weida_amqp_codec::{SaslCode, Value};
     use weida_amqp_rs::{Outcome, Settlement};
 
     #[test]
     fn codec_constants_are_the_wire_values() {
         assert_eq!(WEIDA_AMQP_SASL_CODE_OK, c_int::from(SaslCode::Ok.octet()));
-        assert_eq!(WEIDA_AMQP_SASL_CODE_AUTH, c_int::from(SaslCode::Auth.octet()));
+        assert_eq!(
+            WEIDA_AMQP_SASL_CODE_AUTH,
+            c_int::from(SaslCode::Auth.octet())
+        );
         assert_eq!(WEIDA_AMQP_SASL_CODE_SYS, c_int::from(SaslCode::Sys.octet()));
-        assert_eq!(WEIDA_AMQP_SASL_CODE_SYS_PERM, c_int::from(SaslCode::SysPerm.octet()));
-        assert_eq!(WEIDA_AMQP_SASL_CODE_SYS_TEMP, c_int::from(SaslCode::SysTemp.octet()));
+        assert_eq!(
+            WEIDA_AMQP_SASL_CODE_SYS_PERM,
+            c_int::from(SaslCode::SysPerm.octet())
+        );
+        assert_eq!(
+            WEIDA_AMQP_SASL_CODE_SYS_TEMP,
+            c_int::from(SaslCode::SysTemp.octet())
+        );
         assert!(SaslCode::from_octet(5).is_err(), "five codes, no more");
 
         for (constant, mode) in [
-            (WEIDA_AMQP_SND_SETTLE_MODE_UNSETTLED, SenderSettleMode::Unsettled),
-            (WEIDA_AMQP_SND_SETTLE_MODE_SETTLED, SenderSettleMode::Settled),
+            (
+                WEIDA_AMQP_SND_SETTLE_MODE_UNSETTLED,
+                SenderSettleMode::Unsettled,
+            ),
+            (
+                WEIDA_AMQP_SND_SETTLE_MODE_SETTLED,
+                SenderSettleMode::Settled,
+            ),
             (WEIDA_AMQP_SND_SETTLE_MODE_MIXED, SenderSettleMode::Mixed),
         ] {
             assert_eq!(snd_settle_mode(constant), Ok(mode));
@@ -414,7 +429,10 @@ mod tests {
         assert!(snd_settle_mode(3).is_err() && snd_settle_mode(-1).is_err());
         for (constant, mode) in [
             (WEIDA_AMQP_RCV_SETTLE_MODE_FIRST, ReceiverSettleMode::First),
-            (WEIDA_AMQP_RCV_SETTLE_MODE_SECOND, ReceiverSettleMode::Second),
+            (
+                WEIDA_AMQP_RCV_SETTLE_MODE_SECOND,
+                ReceiverSettleMode::Second,
+            ),
         ] {
             assert_eq!(rcv_settle_mode(constant), Ok(mode));
             assert_eq!(c_int::from(mode.octet()), constant);
@@ -430,8 +448,14 @@ mod tests {
     fn terminus_constants_are_their_wire_values_or_declaration_order() {
         for (constant, durability) in [
             (WEIDA_AMQP_DURABILITY_NONE, TerminusDurability::None),
-            (WEIDA_AMQP_DURABILITY_CONFIGURATION, TerminusDurability::Configuration),
-            (WEIDA_AMQP_DURABILITY_UNSETTLED_STATE, TerminusDurability::UnsettledState),
+            (
+                WEIDA_AMQP_DURABILITY_CONFIGURATION,
+                TerminusDurability::Configuration,
+            ),
+            (
+                WEIDA_AMQP_DURABILITY_UNSETTLED_STATE,
+                TerminusDurability::UnsettledState,
+            ),
         ] {
             assert_eq!(self::durability(constant), Ok(durability));
             assert_eq!(c_int::try_from(durability.code()), Ok(constant));
@@ -469,7 +493,10 @@ mod tests {
     fn outcome_constants_are_the_descriptor_bytes() {
         let names = [
             (WEIDA_AMQP_OUTCOME_ACCEPTED, Outcome::Accepted),
-            (WEIDA_AMQP_OUTCOME_REJECTED, Outcome::Rejected { error: None }),
+            (
+                WEIDA_AMQP_OUTCOME_REJECTED,
+                Outcome::Rejected { error: None },
+            ),
             (WEIDA_AMQP_OUTCOME_RELEASED, Outcome::Released),
             (
                 WEIDA_AMQP_OUTCOME_MODIFIED,
@@ -485,7 +512,10 @@ mod tests {
             weida_amqp_codec::encode::value(&outcome.to_state().to_value(), &mut bytes)
                 .expect("encodes");
             // Described type constructor, then the smallulong descriptor.
-            assert_eq!(bytes[..3], [0x00, 0x53, u8::try_from(constant).expect("a byte")]);
+            assert_eq!(
+                bytes[..3],
+                [0x00, 0x53, u8::try_from(constant).expect("a byte")]
+            );
         }
     }
 
@@ -527,7 +557,10 @@ mod tests {
             })),
         ];
         for (index, value) in kinds.iter().enumerate() {
-            assert_eq!(crate::message::value_kind(value), c_int::try_from(index).expect("small"));
+            assert_eq!(
+                crate::message::value_kind(value),
+                c_int::try_from(index).expect("small")
+            );
         }
         assert_eq!(kinds.len(), 25);
         assert_eq!(WEIDA_AMQP_VALUE_DESCRIBED, 24);
@@ -539,12 +572,25 @@ mod tests {
         ];
         assert_eq!(ids.len(), 4);
         for (index, id) in ids.iter().enumerate() {
-            assert_eq!(crate::message::message_id_kind(id), c_int::try_from(index).expect("small"));
+            assert_eq!(
+                crate::message::message_id_kind(id),
+                c_int::try_from(index).expect("small")
+            );
         }
-        let bodies = [Body::Empty, Body::Data(vec![]), Body::Sequence(vec![]), Body::Value(Value::Null)];
+        let bodies = [
+            Body::Empty,
+            Body::Data(vec![]),
+            Body::Sequence(vec![]),
+            Body::Value(Value::Null),
+        ];
         assert_eq!(bodies.len(), 4);
         assert_eq!(
-            [WEIDA_AMQP_BODY_EMPTY, WEIDA_AMQP_BODY_DATA, WEIDA_AMQP_BODY_SEQUENCE, WEIDA_AMQP_BODY_VALUE],
+            [
+                WEIDA_AMQP_BODY_EMPTY,
+                WEIDA_AMQP_BODY_DATA,
+                WEIDA_AMQP_BODY_SEQUENCE,
+                WEIDA_AMQP_BODY_VALUE
+            ],
             [0, 1, 2, 3]
         );
         let settlements = [
@@ -559,16 +605,28 @@ mod tests {
     #[test]
     fn the_bounds_are_the_rust_constants() {
         use weida_amqp_rs::{link, options, session, settlement};
-        assert_eq!(WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE, options::DEFAULT_MAX_FRAME_SIZE);
+        assert_eq!(
+            WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE,
+            options::DEFAULT_MAX_FRAME_SIZE
+        );
         assert_eq!(
             WEIDA_AMQP_DEFAULT_IDLE_TIME_OUT_MS,
             i64::try_from(options::DEFAULT_IDLE_TIME_OUT.as_millis()).expect("small")
         );
         assert_eq!(WEIDA_AMQP_DEFAULT_CHANNEL_MAX, options::DEFAULT_CHANNEL_MAX);
         let ms = |d: std::time::Duration| u64::try_from(d.as_millis()).expect("small");
-        assert_eq!(WEIDA_AMQP_DEFAULT_HANDSHAKE_TIMEOUT_MS, ms(options::DEFAULT_HANDSHAKE_TIMEOUT));
-        assert_eq!(WEIDA_AMQP_DEFAULT_CLOSE_BUDGET_MS, ms(options::DEFAULT_CLOSE_BUDGET));
-        assert_eq!(WEIDA_AMQP_DEFAULT_WRITE_TIMEOUT_MS, ms(options::DEFAULT_WRITE_TIMEOUT));
+        assert_eq!(
+            WEIDA_AMQP_DEFAULT_HANDSHAKE_TIMEOUT_MS,
+            ms(options::DEFAULT_HANDSHAKE_TIMEOUT)
+        );
+        assert_eq!(
+            WEIDA_AMQP_DEFAULT_CLOSE_BUDGET_MS,
+            ms(options::DEFAULT_CLOSE_BUDGET)
+        );
+        assert_eq!(
+            WEIDA_AMQP_DEFAULT_WRITE_TIMEOUT_MS,
+            ms(options::DEFAULT_WRITE_TIMEOUT)
+        );
         assert_eq!(
             WEIDA_AMQP_DEFAULT_MAX_RESOLVED_ADDRESSES,
             options::DEFAULT_MAX_RESOLVED_ADDRESSES as u64
@@ -577,12 +635,33 @@ mod tests {
         assert_eq!(WEIDA_AMQP_PORT, options::PORT);
         assert_eq!(WEIDA_AMQP_SECURE_PORT, options::SECURE_PORT);
         assert_eq!(WEIDA_AMQP_DEFAULT_HANDLE_MAX, session::DEFAULT_HANDLE_MAX);
-        assert_eq!(WEIDA_AMQP_DEFAULT_WINDOW, weida_amqp_rs::window::DEFAULT_WINDOW);
-        assert_eq!(WEIDA_AMQP_DEFAULT_MAX_MESSAGE_SIZE, link::DEFAULT_MAX_MESSAGE_SIZE);
-        assert_eq!(WEIDA_AMQP_MAX_QUEUED_REPORTS, link::MAX_QUEUED_REPORTS as u64);
-        assert_eq!(WEIDA_AMQP_DEFAULT_MAX_UNSETTLED, settlement::DEFAULT_MAX_UNSETTLED as u64);
-        assert_eq!(WEIDA_AMQP_OUTGOING_QUEUE, weida_amqp_rs::connection::OUTGOING_QUEUE as u64);
-        assert_eq!(WEIDA_AMQP_MIN_KEEPALIVE_MS, ms(weida_amqp_rs::connection::MIN_KEEPALIVE));
-        assert_eq!(WEIDA_AMQP_SASL_MAX_ROUNDS, weida_amqp_rs::sasl::MAX_ROUNDS as u64);
+        assert_eq!(
+            WEIDA_AMQP_DEFAULT_WINDOW,
+            weida_amqp_rs::window::DEFAULT_WINDOW
+        );
+        assert_eq!(
+            WEIDA_AMQP_DEFAULT_MAX_MESSAGE_SIZE,
+            link::DEFAULT_MAX_MESSAGE_SIZE
+        );
+        assert_eq!(
+            WEIDA_AMQP_MAX_QUEUED_REPORTS,
+            link::MAX_QUEUED_REPORTS as u64
+        );
+        assert_eq!(
+            WEIDA_AMQP_DEFAULT_MAX_UNSETTLED,
+            settlement::DEFAULT_MAX_UNSETTLED as u64
+        );
+        assert_eq!(
+            WEIDA_AMQP_OUTGOING_QUEUE,
+            weida_amqp_rs::connection::OUTGOING_QUEUE as u64
+        );
+        assert_eq!(
+            WEIDA_AMQP_MIN_KEEPALIVE_MS,
+            ms(weida_amqp_rs::connection::MIN_KEEPALIVE)
+        );
+        assert_eq!(
+            WEIDA_AMQP_SASL_MAX_ROUNDS,
+            weida_amqp_rs::sasl::MAX_ROUNDS as u64
+        );
     }
 }

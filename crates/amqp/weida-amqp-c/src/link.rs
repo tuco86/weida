@@ -30,9 +30,8 @@ use crate::settlement::{weida_amqp_outcome, weida_amqp_unsettled};
 use crate::terminus::{weida_amqp_source, weida_amqp_target};
 use crate::values::{
     WEIDA_AMQP_LINK_EVENT_DELIVERY, WEIDA_AMQP_LINK_EVENT_DETACHED, WEIDA_AMQP_LINK_EVENT_FLOW,
-    WEIDA_AMQP_LINK_EVENT_OUTCOME, WEIDA_AMQP_LINK_STATE_ATTACHED,
-    WEIDA_AMQP_LINK_STATE_ATTACHING, WEIDA_AMQP_LINK_STATE_DETACHED,
-    WEIDA_AMQP_LINK_STATE_DETACHING, role_wire,
+    WEIDA_AMQP_LINK_EVENT_OUTCOME, WEIDA_AMQP_LINK_STATE_ATTACHED, WEIDA_AMQP_LINK_STATE_ATTACHING,
+    WEIDA_AMQP_LINK_STATE_DETACHED, WEIDA_AMQP_LINK_STATE_DETACHING, role_wire,
 };
 
 fn start_event(mut holder: Holder<Link>) -> Flight<Option<LinkEvent>> {
@@ -104,9 +103,17 @@ impl weida_amqp_link_event {
                 out.kind = WEIDA_AMQP_LINK_EVENT_DELIVERY;
                 out.delivery = Some(Arc::new(weida_amqp_delivery::new(delivery)));
             }
-            LinkEvent::Outcome { delivery_id, outcome, settled } => {
+            LinkEvent::Outcome {
+                delivery_id,
+                outcome,
+                settled,
+            } => {
                 out.kind = WEIDA_AMQP_LINK_EVENT_OUTCOME;
-                out.outcome = Some((delivery_id, Arc::new(weida_amqp_outcome::new(outcome)), settled));
+                out.outcome = Some((
+                    delivery_id,
+                    Arc::new(weida_amqp_outcome::new(outcome)),
+                    settled,
+                ));
             }
             LinkEvent::Flow(credit) => {
                 out.kind = WEIDA_AMQP_LINK_EVENT_FLOW;
@@ -120,7 +127,6 @@ impl weida_amqp_link_event {
         out
     }
 }
-
 
 /// The pending operation of `weida_amqp_link_grant_credit`.
 pub struct weida_amqp_link_grant_credit_op {
@@ -163,7 +169,12 @@ pub unsafe extern "C" fn weida_amqp_link_grant_credit(
             lease.grant_credit(credit).await
         });
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_link_grant_credit_op { op, reactor })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_link_grant_credit_op { op, reactor }),
+            )
+        };
         Ok(0)
     })
 }
@@ -174,7 +185,10 @@ pub unsafe extern "C" fn weida_amqp_link_grant_credit(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_grant_credit_op_fd(op: *const weida_amqp_link_grant_credit_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_grant_credit_op_fd(
+    op: *const weida_amqp_link_grant_credit_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -187,7 +201,10 @@ pub unsafe extern "C" fn weida_amqp_link_grant_credit_op_fd(op: *const weida_amq
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_grant_credit_op_wait(op: *const weida_amqp_link_grant_credit_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_grant_credit_op_wait(
+    op: *const weida_amqp_link_grant_credit_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -202,7 +219,9 @@ pub unsafe extern "C" fn weida_amqp_link_grant_credit_op_wait(op: *const weida_a
 ///
 /// `op` is NULL or a live op, dropped at most once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_grant_credit_op_drop(op: *mut weida_amqp_link_grant_credit_op) {
+pub unsafe extern "C" fn weida_amqp_link_grant_credit_op_drop(
+    op: *mut weida_amqp_link_grant_credit_op,
+) {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_drop(op) }
 }
@@ -257,7 +276,10 @@ pub unsafe extern "C" fn weida_amqp_link_drain(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_drain_op_fd(op: *const weida_amqp_link_drain_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_drain_op_fd(
+    op: *const weida_amqp_link_drain_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -270,7 +292,10 @@ pub unsafe extern "C" fn weida_amqp_link_drain_op_fd(op: *const weida_amqp_link_
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_drain_op_wait(op: *const weida_amqp_link_drain_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_drain_op_wait(
+    op: *const weida_amqp_link_drain_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -339,7 +364,10 @@ pub unsafe extern "C" fn weida_amqp_link_stop(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_stop_op_fd(op: *const weida_amqp_link_stop_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_stop_op_fd(
+    op: *const weida_amqp_link_stop_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -352,7 +380,10 @@ pub unsafe extern "C" fn weida_amqp_link_stop_op_fd(op: *const weida_amqp_link_s
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_stop_op_wait(op: *const weida_amqp_link_stop_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_stop_op_wait(
+    op: *const weida_amqp_link_stop_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -412,7 +443,12 @@ pub unsafe extern "C" fn weida_amqp_link_replenish_session_window(
             lease.replenish_session_window().await
         });
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_link_replenish_session_window_op { op, reactor })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_link_replenish_session_window_op { op, reactor }),
+            )
+        };
         Ok(0)
     })
 }
@@ -423,7 +459,10 @@ pub unsafe extern "C" fn weida_amqp_link_replenish_session_window(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_replenish_session_window_op_fd(op: *const weida_amqp_link_replenish_session_window_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_replenish_session_window_op_fd(
+    op: *const weida_amqp_link_replenish_session_window_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -436,7 +475,10 @@ pub unsafe extern "C" fn weida_amqp_link_replenish_session_window_op_fd(op: *con
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_replenish_session_window_op_wait(op: *const weida_amqp_link_replenish_session_window_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_replenish_session_window_op_wait(
+    op: *const weida_amqp_link_replenish_session_window_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -451,7 +493,9 @@ pub unsafe extern "C" fn weida_amqp_link_replenish_session_window_op_wait(op: *c
 ///
 /// `op` is NULL or a live op, dropped at most once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_replenish_session_window_op_drop(op: *mut weida_amqp_link_replenish_session_window_op) {
+pub unsafe extern "C" fn weida_amqp_link_replenish_session_window_op_drop(
+    op: *mut weida_amqp_link_replenish_session_window_op,
+) {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_drop(op) }
 }
@@ -506,7 +550,10 @@ pub unsafe extern "C" fn weida_amqp_link_accept(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_accept_op_fd(op: *const weida_amqp_link_accept_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_accept_op_fd(
+    op: *const weida_amqp_link_accept_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -519,7 +566,10 @@ pub unsafe extern "C" fn weida_amqp_link_accept_op_fd(op: *const weida_amqp_link
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_accept_op_wait(op: *const weida_amqp_link_accept_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_accept_op_wait(
+    op: *const weida_amqp_link_accept_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -595,7 +645,10 @@ pub unsafe extern "C" fn weida_amqp_link_reject(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_reject_op_fd(op: *const weida_amqp_link_reject_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_reject_op_fd(
+    op: *const weida_amqp_link_reject_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -608,7 +661,10 @@ pub unsafe extern "C" fn weida_amqp_link_reject_op_fd(op: *const weida_amqp_link
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_reject_op_wait(op: *const weida_amqp_link_reject_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_reject_op_wait(
+    op: *const weida_amqp_link_reject_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -678,7 +734,10 @@ pub unsafe extern "C" fn weida_amqp_link_release(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_release_op_fd(op: *const weida_amqp_link_release_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_release_op_fd(
+    op: *const weida_amqp_link_release_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -691,7 +750,10 @@ pub unsafe extern "C" fn weida_amqp_link_release_op_fd(op: *const weida_amqp_lin
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_release_op_wait(op: *const weida_amqp_link_release_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_release_op_wait(
+    op: *const weida_amqp_link_release_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -748,11 +810,14 @@ pub unsafe extern "C" fn weida_amqp_link_modify(
         // SAFETY: forwarded from this function's contract.
         let link = unsafe { borrow(link) }?;
         let flag = |v: c_int| (v >= 0).then_some(v != 0);
-        let (delivery_failed, undeliverable_here) = (flag(delivery_failed), flag(undeliverable_here));
+        let (delivery_failed, undeliverable_here) =
+            (flag(delivery_failed), flag(undeliverable_here));
         let reactor = link.reactor.clone();
         let op = Op::start(reactor.exec(), async move {
             let lease = link.held.lease().await.ok_or(Error::ConnectionGone)?;
-            lease.modify(delivery_id, delivery_failed, undeliverable_here).await
+            lease
+                .modify(delivery_id, delivery_failed, undeliverable_here)
+                .await
         });
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, into_handle(weida_amqp_link_modify_op { op, reactor })) };
@@ -766,7 +831,10 @@ pub unsafe extern "C" fn weida_amqp_link_modify(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_modify_op_fd(op: *const weida_amqp_link_modify_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_modify_op_fd(
+    op: *const weida_amqp_link_modify_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -779,7 +847,10 @@ pub unsafe extern "C" fn weida_amqp_link_modify_op_fd(op: *const weida_amqp_link
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_modify_op_wait(op: *const weida_amqp_link_modify_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_modify_op_wait(
+    op: *const weida_amqp_link_modify_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -852,7 +923,10 @@ pub unsafe extern "C" fn weida_amqp_link_settle(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_settle_op_fd(op: *const weida_amqp_link_settle_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_settle_op_fd(
+    op: *const weida_amqp_link_settle_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -865,7 +939,10 @@ pub unsafe extern "C" fn weida_amqp_link_settle_op_fd(op: *const weida_amqp_link
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_settle_op_wait(op: *const weida_amqp_link_settle_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_settle_op_wait(
+    op: *const weida_amqp_link_settle_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -939,7 +1016,10 @@ pub unsafe extern "C" fn weida_amqp_link_settled(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_settled_op_fd(op: *const weida_amqp_link_settled_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_settled_op_fd(
+    op: *const weida_amqp_link_settled_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -1032,7 +1112,10 @@ pub unsafe extern "C" fn weida_amqp_link_send(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_send_op_fd(op: *const weida_amqp_link_send_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_send_op_fd(
+    op: *const weida_amqp_link_send_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -1113,7 +1196,12 @@ pub unsafe extern "C" fn weida_amqp_link_send_payload(
             lease.send_payload(&payload).await
         });
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_link_send_payload_op { op, reactor })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_link_send_payload_op { op, reactor }),
+            )
+        };
         Ok(0)
     })
 }
@@ -1124,7 +1212,10 @@ pub unsafe extern "C" fn weida_amqp_link_send_payload(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_send_payload_op_fd(op: *const weida_amqp_link_send_payload_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_send_payload_op_fd(
+    op: *const weida_amqp_link_send_payload_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -1158,7 +1249,9 @@ pub unsafe extern "C" fn weida_amqp_link_send_payload_op_wait(
 ///
 /// `op` is NULL or a live op, dropped at most once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_send_payload_op_drop(op: *mut weida_amqp_link_send_payload_op) {
+pub unsafe extern "C" fn weida_amqp_link_send_payload_op_drop(
+    op: *mut weida_amqp_link_send_payload_op,
+) {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_drop(op) }
 }
@@ -1222,7 +1315,10 @@ pub unsafe extern "C" fn weida_amqp_link_detach(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_detach_op_fd(op: *const weida_amqp_link_detach_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_detach_op_fd(
+    op: *const weida_amqp_link_detach_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -1235,7 +1331,10 @@ pub unsafe extern "C" fn weida_amqp_link_detach_op_fd(op: *const weida_amqp_link
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_detach_op_wait(op: *const weida_amqp_link_detach_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_detach_op_wait(
+    op: *const weida_amqp_link_detach_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -1286,7 +1385,9 @@ pub unsafe extern "C" fn weida_amqp_link_name(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_link_role(h: *const weida_amqp_link) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(-1, || unsafe { borrow(h) }.map_or(-1, |h| role_wire(h.role)))
+    guard_or(-1, || {
+        unsafe { borrow(h) }.map_or(-1, |h| role_wire(h.role))
+    })
 }
 
 /// `Link::output_handle`: the number this end writes into every frame it sends; 0 for NULL.
@@ -1308,7 +1409,10 @@ pub unsafe extern "C" fn weida_amqp_link_output_handle(h: *const weida_amqp_link
 ///
 /// `h` is NULL or a live link; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_input_handle(h: *const weida_amqp_link, out: *mut u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_input_handle(
+    h: *const weida_amqp_link,
+    out: *mut u32,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
@@ -1370,7 +1474,15 @@ pub unsafe extern "C" fn weida_amqp_link_negotiated(
         match h.held.now(Link::negotiated)? {
             Some(value) => {
                 // SAFETY: `out` passed `out_ptr`.
-                unsafe { write_out(out, into_handle(weida_amqp_negotiated { value, texts: crate::texts::Texts::default() })) };
+                unsafe {
+                    write_out(
+                        out,
+                        into_handle(weida_amqp_negotiated {
+                            value,
+                            texts: crate::texts::Texts::default(),
+                        }),
+                    )
+                };
                 Ok(1)
             }
             None => Ok(0),
@@ -1507,7 +1619,10 @@ pub unsafe extern "C" fn weida_amqp_link_unsettled(
 ///
 /// `h` is NULL or a live link; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_events_fd(h: *const weida_amqp_link, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_events_fd(
+    h: *const weida_amqp_link,
+    out: *mut i64,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
@@ -1542,7 +1657,9 @@ pub unsafe extern "C" fn weida_amqp_link_next_event(
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(h) }?;
         let event = h.held.take(timeout_ms)?;
-        let event = event.map_or(std::ptr::null_mut(), |e| into_handle(weida_amqp_link_event::new(e)));
+        let event = event.map_or(std::ptr::null_mut(), |e| {
+            into_handle(weida_amqp_link_event::new(e))
+        });
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, event) };
         Ok(0)
@@ -1572,7 +1689,9 @@ pub unsafe extern "C" fn weida_amqp_link_next_delivery(
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(h) }?;
         let delivery = next_delivery(&h, timeout_ms)?;
-        let delivery = delivery.map_or(std::ptr::null_mut(), |d| into_handle(weida_amqp_delivery::new(d)));
+        let delivery = delivery.map_or(std::ptr::null_mut(), |d| {
+            into_handle(weida_amqp_delivery::new(d))
+        });
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, delivery) };
         Ok(0)
@@ -1649,7 +1768,9 @@ pub unsafe extern "C" fn weida_amqp_link_state_kind(h: *const weida_amqp_link_st
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_link_state_is_usable(h: *const weida_amqp_link_state) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.is_usable())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.is_usable()))
+    })
 }
 
 /// The condition either end gave when the link detached, as a new
@@ -1697,14 +1818,18 @@ pub unsafe extern "C" fn weida_amqp_link_state_drop(h: *mut weida_amqp_link_stat
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_negotiated_snd_settle_mode(h: *const weida_amqp_negotiated) -> c_int {
+pub unsafe extern "C" fn weida_amqp_negotiated_snd_settle_mode(
+    h: *const weida_amqp_negotiated,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
-        unsafe { borrow(h) }.map_or(-1, |h| c_int::from(match h.value.snd_settle_mode {
-            SenderSettleMode::Unsettled => 0u8,
-            SenderSettleMode::Settled => 1,
-            SenderSettleMode::Mixed => 2,
-        }))
+        unsafe { borrow(h) }.map_or(-1, |h| {
+            c_int::from(match h.value.snd_settle_mode {
+                SenderSettleMode::Unsettled => 0u8,
+                SenderSettleMode::Settled => 1,
+                SenderSettleMode::Mixed => 2,
+            })
+        })
     })
 }
 
@@ -1717,13 +1842,17 @@ pub unsafe extern "C" fn weida_amqp_negotiated_snd_settle_mode(h: *const weida_a
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_negotiated_rcv_settle_mode(h: *const weida_amqp_negotiated) -> c_int {
+pub unsafe extern "C" fn weida_amqp_negotiated_rcv_settle_mode(
+    h: *const weida_amqp_negotiated,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
-        unsafe { borrow(h) }.map_or(-1, |h| c_int::from(match h.value.rcv_settle_mode {
-            ReceiverSettleMode::First => 0u8,
-            ReceiverSettleMode::Second => 1,
-        }))
+        unsafe { borrow(h) }.map_or(-1, |h| {
+            c_int::from(match h.value.rcv_settle_mode {
+                ReceiverSettleMode::First => 0u8,
+                ReceiverSettleMode::Second => 1,
+            })
+        })
     })
 }
 
@@ -1909,8 +2038,11 @@ pub unsafe extern "C" fn weida_amqp_link_event_outcome(
     settled_out: *mut c_int,
 ) -> c_int {
     guard(|| {
-        let (delivery_id_out, outcome_out, settled_out) =
-            (out_ptr(delivery_id_out)?, out_ptr(outcome_out)?, out_ptr(settled_out)?);
+        let (delivery_id_out, outcome_out, settled_out) = (
+            out_ptr(delivery_id_out)?,
+            out_ptr(outcome_out)?,
+            out_ptr(settled_out)?,
+        );
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(h) }?;
         match &h.outcome {

@@ -30,7 +30,9 @@ impl weida_amqp_credit {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_credit_role(h: *const weida_amqp_credit) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(-1, || unsafe { borrow(h) }.map_or(-1, |h| role_wire(h.value.role())))
+    guard_or(-1, || {
+        unsafe { borrow(h) }.map_or(-1, |h| role_wire(h.value.role()))
+    })
 }
 
 /// `Credit::delivery_count`: where the sequence has reached; 0 for NULL.
@@ -41,7 +43,9 @@ pub unsafe extern "C" fn weida_amqp_credit_role(h: *const weida_amqp_credit) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_credit_delivery_count(h: *const weida_amqp_credit) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.delivery_count()))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.delivery_count())
+    })
 }
 
 /// `Credit::link_credit`: how many more messages may be sent; 0 for NULL.
@@ -52,7 +56,9 @@ pub unsafe extern "C" fn weida_amqp_credit_delivery_count(h: *const weida_amqp_c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_credit_link_credit(h: *const weida_amqp_credit) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.link_credit()))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.link_credit())
+    })
 }
 
 /// `Credit::available`: the sender's backlog; 0 for NULL.
@@ -63,7 +69,9 @@ pub unsafe extern "C" fn weida_amqp_credit_link_credit(h: *const weida_amqp_cred
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_credit_available(h: *const weida_amqp_credit) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.available()))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.available())
+    })
 }
 
 /// `Credit::drain`: whether the receiver has asked the sender to drain (1 or 0); 0 for NULL.
@@ -74,7 +82,9 @@ pub unsafe extern "C" fn weida_amqp_credit_available(h: *const weida_amqp_credit
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_credit_drain(h: *const weida_amqp_credit) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.drain())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.drain()))
+    })
 }
 
 /// `Credit::delivery_limit`: the absolute limit the two ends agree on (`delivery-count + link-credit`, in serial arithmetic); 0 for NULL.
@@ -85,7 +95,9 @@ pub unsafe extern "C" fn weida_amqp_credit_drain(h: *const weida_amqp_credit) ->
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_credit_delivery_limit(h: *const weida_amqp_credit) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.delivery_limit()))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.delivery_limit())
+    })
 }
 
 /// `Credit::may_send`: whether one more message may be sent (1 or 0); the session window has to permit the frame as well; 0 for NULL.
@@ -96,7 +108,9 @@ pub unsafe extern "C" fn weida_amqp_credit_delivery_limit(h: *const weida_amqp_c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_credit_may_send(h: *const weida_amqp_credit) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.may_send())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.may_send()))
+    })
 }
 
 /// Releases a credit state. NULL does nothing.
@@ -120,7 +134,10 @@ mod tests {
         let sender = into_handle(weida_amqp_credit::new(Credit::sender(7)));
         // SAFETY: a live handle, dropped once.
         unsafe {
-            assert_eq!(weida_amqp_credit_role(sender), crate::values::WEIDA_AMQP_ROLE_SENDER);
+            assert_eq!(
+                weida_amqp_credit_role(sender),
+                crate::values::WEIDA_AMQP_ROLE_SENDER
+            );
             assert_eq!(weida_amqp_credit_delivery_count(sender), 7);
             assert_eq!(weida_amqp_credit_link_credit(sender), 0);
             assert_eq!(weida_amqp_credit_may_send(sender), 0, "no credit, no send");

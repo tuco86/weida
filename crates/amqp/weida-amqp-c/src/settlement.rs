@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use weida_amqp_rs::{Outcome, Pending};
 use weida_c_core::value::{Builder, optional_bytes};
 use weida_c_core::{
-    EINVAL, borrow, fail_abi, guard, guard_or, guard_ptr, guard_void, into_handle, out_ptr, release, share,
-    write_out,
+    EINVAL, borrow, fail_abi, guard, guard_or, guard_ptr, guard_void, into_handle, out_ptr,
+    release, share, write_out,
 };
 
 use crate::condition::{condition_arg, weida_amqp_condition};
@@ -51,7 +51,10 @@ impl weida_amqp_outcome {
 }
 
 fn wrong_kind() -> c_int {
-    fail_abi(EINVAL, c"the outcome is not of the kind that has this field")
+    fail_abi(
+        EINVAL,
+        c"the outcome is not of the kind that has this field",
+    )
 }
 
 fn kind_of(outcome: &Outcome) -> c_int {
@@ -141,7 +144,9 @@ pub unsafe extern "C" fn weida_amqp_outcome_increments_delivery_count(
 ) -> c_int {
     // SAFETY: forwarded from this function's contract.
     guard_or(0, || {
-        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| c_int::from(x.increments_delivery_count())))
+        unsafe { borrow(h) }.map_or(0, |h| {
+            h.read(|x| c_int::from(x.increments_delivery_count()))
+        })
     })
 }
 
@@ -152,7 +157,9 @@ pub unsafe extern "C" fn weida_amqp_outcome_increments_delivery_count(
 ///
 /// `h` is NULL or a live outcome.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_outcome_may_be_redelivered(h: *const weida_amqp_outcome) -> c_int {
+pub unsafe extern "C" fn weida_amqp_outcome_may_be_redelivered(
+    h: *const weida_amqp_outcome,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     guard_or(0, || {
         unsafe { borrow(h) }.map_or(0, |h| h.read(|x| c_int::from(x.may_be_redelivered())))
@@ -232,7 +239,9 @@ pub unsafe extern "C" fn weida_amqp_outcome_set_delivery_failed(
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(h) }?;
         match &mut *h.value.lock().unwrap_or_else(|e| e.into_inner()) {
-            Outcome::Modified { delivery_failed, .. } => {
+            Outcome::Modified {
+                delivery_failed, ..
+            } => {
                 *delivery_failed = (v >= 0).then_some(v != 0);
             }
             _ => return Err(wrong_kind()),
@@ -256,7 +265,9 @@ pub unsafe extern "C" fn weida_amqp_outcome_set_undeliverable_here(
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(h) }?;
         match &mut *h.value.lock().unwrap_or_else(|e| e.into_inner()) {
-            Outcome::Modified { undeliverable_here, .. } => {
+            Outcome::Modified {
+                undeliverable_here, ..
+            } => {
                 *undeliverable_here = (v >= 0).then_some(v != 0);
             }
             _ => return Err(wrong_kind()),
@@ -300,7 +311,10 @@ pub unsafe extern "C" fn weida_amqp_outcome_set_message_annotations(
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(h) }?;
         match &mut *h.value.lock().unwrap_or_else(|e| e.into_inner()) {
-            Outcome::Modified { message_annotations, .. } => *message_annotations = value,
+            Outcome::Modified {
+                message_annotations,
+                ..
+            } => *message_annotations = value,
             _ => return Err(wrong_kind()),
         }
         Ok(0)
@@ -323,7 +337,9 @@ pub unsafe extern "C" fn weida_amqp_outcome_delivery_failed(h: *const weida_amqp
     guard_or(-1, || {
         unsafe { borrow(h) }.map_or(-1, |h| {
             h.read(|x| match x {
-                Outcome::Modified { delivery_failed, .. } => flag(*delivery_failed),
+                Outcome::Modified {
+                    delivery_failed, ..
+                } => flag(*delivery_failed),
                 _ => -1,
             })
         })
@@ -337,12 +353,16 @@ pub unsafe extern "C" fn weida_amqp_outcome_delivery_failed(h: *const weida_amqp
 ///
 /// `h` is NULL or a live outcome.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_outcome_undeliverable_here(h: *const weida_amqp_outcome) -> c_int {
+pub unsafe extern "C" fn weida_amqp_outcome_undeliverable_here(
+    h: *const weida_amqp_outcome,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
         unsafe { borrow(h) }.map_or(-1, |h| {
             h.read(|x| match x {
-                Outcome::Modified { undeliverable_here, .. } => flag(*undeliverable_here),
+                Outcome::Modified {
+                    undeliverable_here, ..
+                } => flag(*undeliverable_here),
                 _ => -1,
             })
         })
@@ -369,9 +389,10 @@ pub unsafe extern "C" fn weida_amqp_outcome_message_annotations(
             return unsafe { Texts::none(len_out) }.cast();
         };
         let picked = h.read(|x| match x {
-            Outcome::Modified { message_annotations, .. } => {
-                message_annotations.as_ref().map(|v| v.as_bytes().to_vec())
-            }
+            Outcome::Modified {
+                message_annotations,
+                ..
+            } => message_annotations.as_ref().map(|v| v.as_bytes().to_vec()),
             _ => None,
         });
         // SAFETY: forwarded from this function's contract.
@@ -421,8 +442,14 @@ pub struct weida_amqp_pending {
 impl weida_amqp_pending {
     fn new(value: Pending) -> weida_amqp_pending {
         weida_amqp_pending {
-            ours: value.ours.clone().map(|o| Arc::new(weida_amqp_outcome::new(o))),
-            theirs: value.theirs.clone().map(|o| Arc::new(weida_amqp_outcome::new(o))),
+            ours: value
+                .ours
+                .clone()
+                .map(|o| Arc::new(weida_amqp_outcome::new(o))),
+            theirs: value
+                .theirs
+                .clone()
+                .map(|o| Arc::new(weida_amqp_outcome::new(o))),
             value,
         }
     }
@@ -436,7 +463,9 @@ impl weida_amqp_pending {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_pending_delivery_id(h: *const weida_amqp_pending) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.delivery_id))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.delivery_id)
+    })
 }
 
 /// `Pending::delivery_tag`: the sender's tag, which is what survives a link
@@ -527,7 +556,9 @@ pub unsafe extern "C" fn weida_amqp_pending_theirs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_pending_settled_here(h: *const weida_amqp_pending) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.settled_here)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.settled_here))
+    })
 }
 
 /// `Pending::settled_there`: whether the peer has settled, which makes its outcome final (1 or 0); 0 for NULL.
@@ -538,7 +569,9 @@ pub unsafe extern "C" fn weida_amqp_pending_settled_here(h: *const weida_amqp_pe
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_pending_settled_there(h: *const weida_amqp_pending) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.settled_there)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.settled_there))
+    })
 }
 
 /// Releases a pending delivery. NULL does nothing.
@@ -561,7 +594,10 @@ pub struct weida_amqp_unsettled {
 impl weida_amqp_unsettled {
     pub(crate) fn new(pending: Vec<Pending>) -> weida_amqp_unsettled {
         weida_amqp_unsettled {
-            items: pending.into_iter().map(|p| Arc::new(weida_amqp_pending::new(p))).collect(),
+            items: pending
+                .into_iter()
+                .map(|p| Arc::new(weida_amqp_pending::new(p)))
+                .collect(),
         }
     }
 }
@@ -631,14 +667,27 @@ mod tests {
         // SAFETY: live handles and NUL-terminated strings.
         unsafe {
             let rejected = outcome(WEIDA_AMQP_OUTCOME_REJECTED);
-            assert_eq!(weida_amqp_outcome_kind(rejected), WEIDA_AMQP_OUTCOME_REJECTED);
-            assert_eq!(weida_amqp_outcome_set_error(rejected, c"amqp:not-allowed".as_ptr(), c"no".as_ptr()), 0);
+            assert_eq!(
+                weida_amqp_outcome_kind(rejected),
+                WEIDA_AMQP_OUTCOME_REJECTED
+            );
+            assert_eq!(
+                weida_amqp_outcome_set_error(
+                    rejected,
+                    c"amqp:not-allowed".as_ptr(),
+                    c"no".as_ptr()
+                ),
+                0
+            );
             let mut error = std::ptr::null_mut();
             assert_eq!(weida_amqp_outcome_error(rejected, &mut error), 1);
             assert_eq!(
-                std::ffi::CStr::from_ptr(crate::condition::weida_amqp_condition_name(error, std::ptr::null_mut()))
-                    .to_str()
-                    .expect("UTF-8"),
+                std::ffi::CStr::from_ptr(crate::condition::weida_amqp_condition_name(
+                    error,
+                    std::ptr::null_mut()
+                ))
+                .to_str()
+                .expect("UTF-8"),
                 "amqp:not-allowed"
             );
             crate::condition::weida_amqp_condition_drop(error);
@@ -649,7 +698,10 @@ mod tests {
                 -crate::machinery::WEIDA_AMQP_EINVAL,
                 "rejected has no flags"
             );
-            assert_eq!(weida_amqp_outcome_set_error(rejected, std::ptr::null(), std::ptr::null()), 0);
+            assert_eq!(
+                weida_amqp_outcome_set_error(rejected, std::ptr::null(), std::ptr::null()),
+                0
+            );
             assert_eq!(weida_amqp_outcome_error(rejected, &mut error), 0);
 
             let modified = outcome(WEIDA_AMQP_OUTCOME_MODIFIED);
@@ -665,7 +717,12 @@ mod tests {
                 weida_amqp_outcome_set_error(modified, c"x".as_ptr(), std::ptr::null()),
                 -crate::machinery::WEIDA_AMQP_EINVAL
             );
-            assert_eq!(std::ffi::CStr::from_ptr(weida_amqp_outcome_name(modified)).to_str().expect("UTF-8"), "modified");
+            assert_eq!(
+                std::ffi::CStr::from_ptr(weida_amqp_outcome_name(modified))
+                    .to_str()
+                    .expect("UTF-8"),
+                "modified"
+            );
 
             // Annotations are an encoded map and nothing else.
             let map = weida_amqp_codec::encode::to_vec(&Value::Map(vec![(
@@ -673,13 +730,20 @@ mod tests {
                 Value::Uint(1),
             )]))
             .expect("encodes");
-            assert_eq!(weida_amqp_outcome_set_message_annotations(modified, map.as_ptr(), map.len()), 0);
+            assert_eq!(
+                weida_amqp_outcome_set_message_annotations(modified, map.as_ptr(), map.len()),
+                0
+            );
             let mut len = 0;
             let kept = weida_amqp_outcome_message_annotations(modified, &mut len);
             assert_eq!(std::slice::from_raw_parts(kept, len), map.as_slice());
             let not_a_map = weida_amqp_codec::encode::to_vec(&Value::Uint(1)).expect("encodes");
             assert_eq!(
-                weida_amqp_outcome_set_message_annotations(modified, not_a_map.as_ptr(), not_a_map.len()),
+                weida_amqp_outcome_set_message_annotations(
+                    modified,
+                    not_a_map.as_ptr(),
+                    not_a_map.len()
+                ),
                 -crate::error::WEIDA_AMQP_ECONFIGURATION
             );
             assert_eq!(
@@ -693,7 +757,10 @@ mod tests {
                 weida_amqp_outcome_drop(plain);
             }
             let mut bad = std::ptr::null_mut();
-            assert_eq!(weida_amqp_outcome_new(0x23, &mut bad), -crate::machinery::WEIDA_AMQP_EINVAL);
+            assert_eq!(
+                weida_amqp_outcome_new(0x23, &mut bad),
+                -crate::machinery::WEIDA_AMQP_EINVAL
+            );
             weida_amqp_outcome_drop(rejected);
             weida_amqp_outcome_drop(modified);
         }
@@ -737,7 +804,10 @@ mod tests {
             assert_eq!(weida_amqp_pending_settled_here(p), 1);
             assert_eq!(weida_amqp_pending_settled_there(p), 0);
             weida_amqp_pending_drop(p);
-            assert_eq!(weida_amqp_unsettled_at(h, 2, &mut p), -crate::machinery::WEIDA_AMQP_EINVAL);
+            assert_eq!(
+                weida_amqp_unsettled_at(h, 2, &mut p),
+                -crate::machinery::WEIDA_AMQP_EINVAL
+            );
             weida_amqp_unsettled_drop(h);
         }
     }

@@ -138,11 +138,7 @@ pub(crate) struct Takes<T, E> {
 }
 
 impl<T, E> Takes<T, E> {
-    fn poll(
-        &mut self,
-        cx: &mut Context<'_>,
-        start: fn(Holder<T>) -> Flight<E>,
-    ) -> Poll<E> {
+    fn poll(&mut self, cx: &mut Context<'_>, start: fn(Holder<T>) -> Flight<E>) -> Poll<E> {
         if let Some(done) = self.done.take() {
             return Poll::Ready(done);
         }
@@ -357,7 +353,11 @@ mod tests {
         assert_eq!(held.take(0), Err(-EAGAIN));
 
         drop(lease);
-        assert_eq!(held.take(0), Ok(Some(9)), "the value came home with the event");
+        assert_eq!(
+            held.take(0),
+            Ok(Some(9)),
+            "the value came home with the event"
+        );
     }
 
     #[tokio::test]
@@ -370,9 +370,11 @@ mod tests {
                 std::future::pending::<()>().await;
             }
         });
-        weida_testkit::until("the operation holds the value", std::time::Duration::from_secs(10), || {
-            held.now(|s| s.id).is_err()
-        })
+        weida_testkit::until(
+            "the operation holds the value",
+            std::time::Duration::from_secs(10),
+            || held.now(|s| s.id).is_err(),
+        )
         .await;
         op.abort();
         let _ = op.await;

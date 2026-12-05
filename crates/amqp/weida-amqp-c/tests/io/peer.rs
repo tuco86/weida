@@ -11,7 +11,10 @@
 //! peer runs on a thread of its own with its own runtime, so the test thread
 //! is free to block in the C exports.
 
-#![allow(dead_code, reason = "the smoke example uses a subset of what the tests do")]
+#![allow(
+    dead_code,
+    reason = "the smoke example uses a subset of what the tests do"
+)]
 
 use std::net::TcpListener as StdListener;
 use std::sync::{Arc, Mutex};
@@ -193,9 +196,14 @@ async fn serve(
     }
     let mut tasks = Vec::new();
     for _ in 0..plan.links {
-        let endpoint = acceptor.accept(&mut session).await.expect("the answering attach");
+        let endpoint = acceptor
+            .accept(&mut session)
+            .await
+            .expect("the answering attach");
         let (plan, record) = (plan.clone(), Arc::clone(&record));
-        tasks.push(tokio::spawn(async move { serve_link(endpoint, plan, record).await }));
+        tasks.push(tokio::spawn(async move {
+            serve_link(endpoint, plan, record).await
+        }));
     }
     // The client ends the connection; or the test is over.
     let _ = ended.await;
@@ -219,7 +227,10 @@ async fn serve_link(endpoint: LinkEndpoint, plan: Plan, record: Arc<Record>) {
                 let received = Received {
                     body: format!("{:?}", delivery.body()),
                     subject: message.properties.as_ref().and_then(|p| p.subject.clone()),
-                    to: message.properties.as_ref().and_then(|p| p.to.as_ref().map(|t| format!("{t:?}"))),
+                    to: message
+                        .properties
+                        .as_ref()
+                        .and_then(|p| p.to.as_ref().map(|t| format!("{t:?}"))),
                     message_id: message
                         .properties
                         .as_ref()
@@ -235,7 +246,8 @@ async fn serve_link(endpoint: LinkEndpoint, plan: Plan, record: Arc<Record>) {
                 let answered = match &plan.answer {
                     Answer::Accept => receiver.accept(&delivery).await,
                     Answer::Reject(why) => {
-                        let error = AmqpFailure::new(AmqpError::NotAllowed, Some((*why).to_owned()), None);
+                        let error =
+                            AmqpFailure::new(AmqpError::NotAllowed, Some((*why).to_owned()), None);
                         receiver.reject(&delivery, error).await
                     }
                     Answer::Release => receiver.release(&delivery).await,

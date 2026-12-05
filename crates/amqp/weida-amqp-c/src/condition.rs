@@ -13,11 +13,11 @@
 use std::ffi::{c_char, c_int};
 
 use weida_amqp_rs::Condition;
+use weida_c_core::value::optional_str;
 use weida_c_core::{
     CText, borrow, cstr, guard, guard_or, guard_ptr, guard_void, into_handle, out_ptr, release,
     text_out, write_out,
 };
-use weida_c_core::value::optional_str;
 
 /// An error condition (`Condition`): read only.
 pub struct weida_amqp_condition {
@@ -141,7 +141,9 @@ pub unsafe extern "C" fn weida_amqp_condition_has_description(
     h: *const weida_amqp_condition,
 ) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.description.is_some())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.description.is_some()))
+    })
 }
 
 /// Releases a condition. NULL does nothing.
@@ -164,16 +166,28 @@ mod tests {
         let mut h = std::ptr::null_mut();
         // SAFETY: NUL-terminated strings and a writable out-parameter.
         unsafe {
-            assert_eq!(weida_amqp_condition_new(c"amqp:not-found".as_ptr(), c"no node".as_ptr(), &mut h), 0);
+            assert_eq!(
+                weida_amqp_condition_new(c"amqp:not-found".as_ptr(), c"no node".as_ptr(), &mut h),
+                0
+            );
             let mut len = 0;
             let name = weida_amqp_condition_name(h, &mut len);
-            assert_eq!(std::slice::from_raw_parts(name.cast::<u8>(), len), b"amqp:not-found");
+            assert_eq!(
+                std::slice::from_raw_parts(name.cast::<u8>(), len),
+                b"amqp:not-found"
+            );
             assert_eq!(weida_amqp_condition_has_description(h), 1);
             let text = weida_amqp_condition_description(h, std::ptr::null_mut());
-            assert_eq!(std::ffi::CStr::from_ptr(text).to_str().expect("UTF-8"), "no node");
+            assert_eq!(
+                std::ffi::CStr::from_ptr(text).to_str().expect("UTF-8"),
+                "no node"
+            );
             weida_amqp_condition_drop(h);
 
-            assert_eq!(weida_amqp_condition_new(c"x".as_ptr(), std::ptr::null(), &mut h), 0);
+            assert_eq!(
+                weida_amqp_condition_new(c"x".as_ptr(), std::ptr::null(), &mut h),
+                0
+            );
             assert_eq!(weida_amqp_condition_has_description(h), 0);
             assert!(weida_amqp_condition_description(h, std::ptr::null_mut()).is_null());
             weida_amqp_condition_drop(h);
@@ -184,7 +198,10 @@ mod tests {
     fn two_strings_make_the_condition_a_function_takes() {
         // SAFETY: NULL and NUL-terminated strings.
         unsafe {
-            assert_eq!(condition_arg(std::ptr::null(), c"ignored".as_ptr()), Ok(None));
+            assert_eq!(
+                condition_arg(std::ptr::null(), c"ignored".as_ptr()),
+                Ok(None)
+            );
             assert_eq!(
                 condition_arg(c"a".as_ptr(), std::ptr::null()),
                 Ok(Some(Condition::new("a")))

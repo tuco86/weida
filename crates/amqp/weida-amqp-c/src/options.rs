@@ -11,13 +11,9 @@
 use std::ffi::{c_char, c_int};
 use std::sync::Mutex;
 
-use weida_amqp_rs::{
-    ConnectionOptions, LinkOptions, Sasl, SessionOptions,
-};
+use weida_amqp_rs::{ConnectionOptions, LinkOptions, Sasl, SessionOptions};
 use weida_c_core::tls::ClientTlsBuilder;
-use weida_c_core::value::{
-    Builder, count, create, ms, optional, optional_str, try_update, update,
-};
+use weida_c_core::value::{Builder, count, create, ms, optional, optional_str, try_update, update};
 use weida_c_core::{
     borrow, cstr, guard, guard_or, guard_ptr, guard_void, out_ptr, release, write_out,
 };
@@ -37,7 +33,6 @@ pub struct ConnectSpec {
     pub(crate) options: ConnectionOptions,
     pub(crate) tls: Option<ClientTlsBuilder>,
 }
-
 
 /// What a client says in `open` and every bound it applies
 /// (`ConnectionOptions`), with the TLS terms of a TLS connection, under
@@ -154,7 +149,8 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_sasl_plain(
 ) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
-        let (username, password) = unsafe { (cstr(username)?.to_owned(), cstr(password)?.to_owned()) };
+        let (username, password) =
+            unsafe { (cstr(username)?.to_owned(), cstr(password)?.to_owned()) };
         // SAFETY: forwarded from this function's contract.
         match unsafe { update(h, |x| x.options.sasl = Sasl::Plain { username, password }) } {
             0 => Ok(0),
@@ -311,7 +307,9 @@ pub unsafe extern "C" fn weida_amqp_connection_options_has_tls(
     h: *const weida_amqp_connection_options,
 ) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| c_int::from(x.tls.is_some()))))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| c_int::from(x.tls.is_some())))
+    })
 }
 
 /// Refuses an unusable configuration where it was configured
@@ -373,7 +371,9 @@ pub unsafe extern "C" fn weida_amqp_connection_options_max_sessions(
     h: *const weida_amqp_connection_options,
 ) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.max_sessions())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.max_sessions()))
+    })
 }
 
 /// Sets `ConnectionOptions::container_id (`open.container-id`, mandatory, stable across reconnects)`.
@@ -382,7 +382,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_max_sessions(
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_container_id(h: *const weida_amqp_connection_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_container_id(
+    h: *const weida_amqp_connection_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { cstr(v) }?.to_owned();
@@ -401,12 +404,19 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_container_id(h: *cons
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_container_id(h: *const weida_amqp_connection_options, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_connection_options_container_id(
+    h: *const weida_amqp_connection_options,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| Some(x.options.container_id.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    Some(x.options.container_id.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -419,7 +429,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_container_id(h: *const we
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_hostname(h: *const weida_amqp_connection_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_hostname(
+    h: *const weida_amqp_connection_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { optional_str(v) }?;
@@ -438,12 +451,19 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_hostname(h: *const we
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_hostname(h: *const weida_amqp_connection_options, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_connection_options_hostname(
+    h: *const weida_amqp_connection_options,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| x.options.hostname.as_deref().map(|s| s.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    x.options.hostname.as_deref().map(|s| s.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -456,7 +476,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_hostname(h: *const weida_
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_max_frame_size(h: *const weida_amqp_connection_options, v: u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_max_frame_size(
+    h: *const weida_amqp_connection_options,
+    v: u32,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.max_frame_size = v) }
 }
@@ -467,9 +490,13 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_max_frame_size(h: *co
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_max_frame_size(h: *const weida_amqp_connection_options) -> u32 {
+pub unsafe extern "C" fn weida_amqp_connection_options_max_frame_size(
+    h: *const weida_amqp_connection_options,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.max_frame_size)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.max_frame_size))
+    })
 }
 
 /// Sets `ConnectionOptions::channel_max: the highest channel number this client accepts, one less than the sessions`.
@@ -478,7 +505,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_max_frame_size(h: *const 
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_channel_max(h: *const weida_amqp_connection_options, v: u16) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_channel_max(
+    h: *const weida_amqp_connection_options,
+    v: u16,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.channel_max = v) }
 }
@@ -489,9 +519,13 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_channel_max(h: *const
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_channel_max(h: *const weida_amqp_connection_options) -> u16 {
+pub unsafe extern "C" fn weida_amqp_connection_options_channel_max(
+    h: *const weida_amqp_connection_options,
+) -> u16 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.channel_max)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.channel_max))
+    })
 }
 
 /// Sets `ConnectionOptions::idle_time_out: the local idle threshold (half of it goes on the wire); none turns expiry off` in milliseconds, or none for a negative value (R7).
@@ -500,7 +534,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_channel_max(h: *const wei
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_idle_time_out_ms(h: *const weida_amqp_connection_options, v: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_idle_time_out_ms(
+    h: *const weida_amqp_connection_options,
+    v: i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.idle_time_out = optional(v).map(ms)) }
 }
@@ -511,11 +548,17 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_idle_time_out_ms(h: *
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_idle_time_out_ms(h: *const weida_amqp_connection_options) -> i64 {
+pub unsafe extern "C" fn weida_amqp_connection_options_idle_time_out_ms(
+    h: *const weida_amqp_connection_options,
+) -> i64 {
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
         unsafe { borrow(h) }.map_or(-1, |h| {
-            h.read(|x| x.options.idle_time_out.map_or(-1, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)))
+            h.read(|x| {
+                x.options
+                    .idle_time_out
+                    .map_or(-1, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            })
         })
     })
 }
@@ -526,7 +569,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_idle_time_out_ms(h: *cons
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_add_offered_capability(h: *const weida_amqp_connection_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_add_offered_capability(
+    h: *const weida_amqp_connection_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { cstr(v) }?.to_owned();
@@ -544,7 +590,9 @@ pub unsafe extern "C" fn weida_amqp_connection_options_add_offered_capability(h:
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_clear_offered_capabilities(h: *const weida_amqp_connection_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_clear_offered_capabilities(
+    h: *const weida_amqp_connection_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.offered_capabilities.clear()) }
 }
@@ -555,9 +603,13 @@ pub unsafe extern "C" fn weida_amqp_connection_options_clear_offered_capabilitie
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_offered_capability_count(h: *const weida_amqp_connection_options) -> usize {
+pub unsafe extern "C" fn weida_amqp_connection_options_offered_capability_count(
+    h: *const weida_amqp_connection_options,
+) -> usize {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.offered_capabilities.len())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.offered_capabilities.len()))
+    })
 }
 
 /// The `index`th `open.offered-capabilities` entry (R7 string getter); NULL past the end. Valid until the
@@ -567,12 +619,23 @@ pub unsafe extern "C" fn weida_amqp_connection_options_offered_capability_count(
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_offered_capability_at(h: *const weida_amqp_connection_options, index: usize, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_connection_options_offered_capability_at(
+    h: *const weida_amqp_connection_options,
+    index: usize,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| x.options.offered_capabilities.get(index).map(|s| s.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    x.options
+                        .offered_capabilities
+                        .get(index)
+                        .map(|s| s.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -585,7 +648,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_offered_capability_at(h: 
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_add_desired_capability(h: *const weida_amqp_connection_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_add_desired_capability(
+    h: *const weida_amqp_connection_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { cstr(v) }?.to_owned();
@@ -603,7 +669,9 @@ pub unsafe extern "C" fn weida_amqp_connection_options_add_desired_capability(h:
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_clear_desired_capabilities(h: *const weida_amqp_connection_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_clear_desired_capabilities(
+    h: *const weida_amqp_connection_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.desired_capabilities.clear()) }
 }
@@ -614,9 +682,13 @@ pub unsafe extern "C" fn weida_amqp_connection_options_clear_desired_capabilitie
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_desired_capability_count(h: *const weida_amqp_connection_options) -> usize {
+pub unsafe extern "C" fn weida_amqp_connection_options_desired_capability_count(
+    h: *const weida_amqp_connection_options,
+) -> usize {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.desired_capabilities.len())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.desired_capabilities.len()))
+    })
 }
 
 /// The `index`th `open.desired-capabilities` entry (R7 string getter); NULL past the end. Valid until the
@@ -626,12 +698,23 @@ pub unsafe extern "C" fn weida_amqp_connection_options_desired_capability_count(
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_desired_capability_at(h: *const weida_amqp_connection_options, index: usize, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_connection_options_desired_capability_at(
+    h: *const weida_amqp_connection_options,
+    index: usize,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| x.options.desired_capabilities.get(index).map(|s| s.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    x.options
+                        .desired_capabilities
+                        .get(index)
+                        .map(|s| s.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -644,7 +727,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_desired_capability_at(h: 
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_tls_mode(h: *const weida_amqp_connection_options, v: c_int) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_tls_mode(
+    h: *const weida_amqp_connection_options,
+    v: c_int,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { try_update(h, |x| conv::tls_mode(v).map(|v| x.options.tls = v)) }
 }
@@ -655,9 +741,13 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_tls_mode(h: *const we
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_tls_mode(h: *const weida_amqp_connection_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_tls_mode(
+    h: *const weida_amqp_connection_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| conv::tls_mode_wire(x.options.tls))))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| conv::tls_mode_wire(x.options.tls)))
+    })
 }
 
 /// Sets `ConnectionOptions::tls_server_name: the name the server certificate is validated against (defaults to the host dialled)`; NULL clears it.
@@ -666,7 +756,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_tls_mode(h: *const weida_
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_tls_server_name(h: *const weida_amqp_connection_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_tls_server_name(
+    h: *const weida_amqp_connection_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { optional_str(v) }?;
@@ -685,12 +778,22 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_tls_server_name(h: *c
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_tls_server_name(h: *const weida_amqp_connection_options, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_connection_options_tls_server_name(
+    h: *const weida_amqp_connection_options,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| x.options.tls_server_name.as_deref().map(|s| s.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    x.options
+                        .tls_server_name
+                        .as_deref()
+                        .map(|s| s.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -703,7 +806,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_tls_server_name(h: *const
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_handshake_timeout_ms(h: *const weida_amqp_connection_options, v: u64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_handshake_timeout_ms(
+    h: *const weida_amqp_connection_options,
+    v: u64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.handshake_timeout = ms(v)) }
 }
@@ -714,7 +820,9 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_handshake_timeout_ms(
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_handshake_timeout_ms(h: *const weida_amqp_connection_options) -> u64 {
+pub unsafe extern "C" fn weida_amqp_connection_options_handshake_timeout_ms(
+    h: *const weida_amqp_connection_options,
+) -> u64 {
     // SAFETY: forwarded from this function's contract.
     guard_or(0, || {
         unsafe { borrow(h) }.map_or(0, |h| {
@@ -729,7 +837,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_handshake_timeout_ms(h: *
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_close_budget_ms(h: *const weida_amqp_connection_options, v: u64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_close_budget_ms(
+    h: *const weida_amqp_connection_options,
+    v: u64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.close_budget = ms(v)) }
 }
@@ -740,7 +851,9 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_close_budget_ms(h: *c
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_close_budget_ms(h: *const weida_amqp_connection_options) -> u64 {
+pub unsafe extern "C" fn weida_amqp_connection_options_close_budget_ms(
+    h: *const weida_amqp_connection_options,
+) -> u64 {
     // SAFETY: forwarded from this function's contract.
     guard_or(0, || {
         unsafe { borrow(h) }.map_or(0, |h| {
@@ -755,7 +868,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_close_budget_ms(h: *const
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_write_timeout_ms(h: *const weida_amqp_connection_options, v: u64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_write_timeout_ms(
+    h: *const weida_amqp_connection_options,
+    v: u64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.write_timeout = ms(v)) }
 }
@@ -766,7 +882,9 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_write_timeout_ms(h: *
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_write_timeout_ms(h: *const weida_amqp_connection_options) -> u64 {
+pub unsafe extern "C" fn weida_amqp_connection_options_write_timeout_ms(
+    h: *const weida_amqp_connection_options,
+) -> u64 {
     // SAFETY: forwarded from this function's contract.
     guard_or(0, || {
         unsafe { borrow(h) }.map_or(0, |h| {
@@ -781,7 +899,10 @@ pub unsafe extern "C" fn weida_amqp_connection_options_write_timeout_ms(h: *cons
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_set_max_resolved_addresses(h: *const weida_amqp_connection_options, v: u64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_options_set_max_resolved_addresses(
+    h: *const weida_amqp_connection_options,
+    v: u64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.options.max_resolved_addresses = count(v)) }
 }
@@ -792,9 +913,13 @@ pub unsafe extern "C" fn weida_amqp_connection_options_set_max_resolved_addresse
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options_max_resolved_addresses(h: *const weida_amqp_connection_options) -> u64 {
+pub unsafe extern "C" fn weida_amqp_connection_options_max_resolved_addresses(
+    h: *const weida_amqp_connection_options,
+) -> u64 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.max_resolved_addresses as u64)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.options.max_resolved_addresses as u64))
+    })
 }
 
 /// Releases connection options. NULL does nothing.
@@ -854,7 +979,10 @@ impl weida_amqp_session_options {
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_set_incoming_window(h: *const weida_amqp_session_options, v: u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_options_set_incoming_window(
+    h: *const weida_amqp_session_options,
+    v: u32,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.incoming_window = v) }
 }
@@ -865,9 +993,13 @@ pub unsafe extern "C" fn weida_amqp_session_options_set_incoming_window(h: *cons
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_incoming_window(h: *const weida_amqp_session_options) -> u32 {
+pub unsafe extern "C" fn weida_amqp_session_options_incoming_window(
+    h: *const weida_amqp_session_options,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.incoming_window)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.incoming_window))
+    })
 }
 
 /// Sets `SessionOptions::outgoing_window (`begin.outgoing-window`, in `transfer` frames)`.
@@ -876,7 +1008,10 @@ pub unsafe extern "C" fn weida_amqp_session_options_incoming_window(h: *const we
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_set_outgoing_window(h: *const weida_amqp_session_options, v: u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_options_set_outgoing_window(
+    h: *const weida_amqp_session_options,
+    v: u32,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.outgoing_window = v) }
 }
@@ -887,9 +1022,13 @@ pub unsafe extern "C" fn weida_amqp_session_options_set_outgoing_window(h: *cons
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_outgoing_window(h: *const weida_amqp_session_options) -> u32 {
+pub unsafe extern "C" fn weida_amqp_session_options_outgoing_window(
+    h: *const weida_amqp_session_options,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.outgoing_window)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.outgoing_window))
+    })
 }
 
 /// Sets `SessionOptions::handle_max (`begin.handle-max`, the highest link handle this end accepts)`.
@@ -898,7 +1037,10 @@ pub unsafe extern "C" fn weida_amqp_session_options_outgoing_window(h: *const we
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_set_handle_max(h: *const weida_amqp_session_options, v: u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_options_set_handle_max(
+    h: *const weida_amqp_session_options,
+    v: u32,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.handle_max = v) }
 }
@@ -909,9 +1051,13 @@ pub unsafe extern "C" fn weida_amqp_session_options_set_handle_max(h: *const wei
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_handle_max(h: *const weida_amqp_session_options) -> u32 {
+pub unsafe extern "C" fn weida_amqp_session_options_handle_max(
+    h: *const weida_amqp_session_options,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.handle_max)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.handle_max))
+    })
 }
 
 /// Adds one `begin.offered-capabilities` entry (a symbol: ASCII).
@@ -920,7 +1066,10 @@ pub unsafe extern "C" fn weida_amqp_session_options_handle_max(h: *const weida_a
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_add_offered_capability(h: *const weida_amqp_session_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_options_add_offered_capability(
+    h: *const weida_amqp_session_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { cstr(v) }?.to_owned();
@@ -938,7 +1087,9 @@ pub unsafe extern "C" fn weida_amqp_session_options_add_offered_capability(h: *c
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_clear_offered_capabilities(h: *const weida_amqp_session_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_options_clear_offered_capabilities(
+    h: *const weida_amqp_session_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.offered_capabilities.clear()) }
 }
@@ -949,9 +1100,13 @@ pub unsafe extern "C" fn weida_amqp_session_options_clear_offered_capabilities(h
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_offered_capability_count(h: *const weida_amqp_session_options) -> usize {
+pub unsafe extern "C" fn weida_amqp_session_options_offered_capability_count(
+    h: *const weida_amqp_session_options,
+) -> usize {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.offered_capabilities.len())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.offered_capabilities.len()))
+    })
 }
 
 /// The `index`th `begin.offered-capabilities` entry (R7 string getter); NULL past the end. Valid until the
@@ -961,12 +1116,22 @@ pub unsafe extern "C" fn weida_amqp_session_options_offered_capability_count(h: 
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_offered_capability_at(h: *const weida_amqp_session_options, index: usize, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_session_options_offered_capability_at(
+    h: *const weida_amqp_session_options,
+    index: usize,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| x.offered_capabilities.get(index).map(|s| s.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    x.offered_capabilities
+                        .get(index)
+                        .map(|s| s.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -979,7 +1144,10 @@ pub unsafe extern "C" fn weida_amqp_session_options_offered_capability_at(h: *co
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_add_desired_capability(h: *const weida_amqp_session_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_options_add_desired_capability(
+    h: *const weida_amqp_session_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { cstr(v) }?.to_owned();
@@ -997,7 +1165,9 @@ pub unsafe extern "C" fn weida_amqp_session_options_add_desired_capability(h: *c
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_clear_desired_capabilities(h: *const weida_amqp_session_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_options_clear_desired_capabilities(
+    h: *const weida_amqp_session_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.desired_capabilities.clear()) }
 }
@@ -1008,9 +1178,13 @@ pub unsafe extern "C" fn weida_amqp_session_options_clear_desired_capabilities(h
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_desired_capability_count(h: *const weida_amqp_session_options) -> usize {
+pub unsafe extern "C" fn weida_amqp_session_options_desired_capability_count(
+    h: *const weida_amqp_session_options,
+) -> usize {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.desired_capabilities.len())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.desired_capabilities.len()))
+    })
 }
 
 /// The `index`th `begin.desired-capabilities` entry (R7 string getter); NULL past the end. Valid until the
@@ -1020,12 +1194,22 @@ pub unsafe extern "C" fn weida_amqp_session_options_desired_capability_count(h: 
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_desired_capability_at(h: *const weida_amqp_session_options, index: usize, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_session_options_desired_capability_at(
+    h: *const weida_amqp_session_options,
+    index: usize,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| x.desired_capabilities.get(index).map(|s| s.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    x.desired_capabilities
+                        .get(index)
+                        .map(|s| s.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -1041,8 +1225,13 @@ pub unsafe extern "C" fn weida_amqp_session_options_desired_capability_at(h: *co
 ///
 /// `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_options_new(out: *mut *mut weida_amqp_session_options) -> c_int {
-    create(out, weida_amqp_session_options::new(SessionOptions::default()))
+pub unsafe extern "C" fn weida_amqp_session_options_new(
+    out: *mut *mut weida_amqp_session_options,
+) -> c_int {
+    create(
+        out,
+        weida_amqp_session_options::new(SessionOptions::default()),
+    )
 }
 
 /// Releases session options. NULL does nothing.
@@ -1104,7 +1293,10 @@ impl weida_amqp_link_options {
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_set_name(h: *const weida_amqp_link_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_set_name(
+    h: *const weida_amqp_link_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { cstr(v) }?.to_owned();
@@ -1123,7 +1315,10 @@ pub unsafe extern "C" fn weida_amqp_link_options_set_name(h: *const weida_amqp_l
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_name(h: *const weida_amqp_link_options, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_link_options_name(
+    h: *const weida_amqp_link_options,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
@@ -1141,7 +1336,10 @@ pub unsafe extern "C" fn weida_amqp_link_options_name(h: *const weida_amqp_link_
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_set_role(h: *const weida_amqp_link_options, v: c_int) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_set_role(
+    h: *const weida_amqp_link_options,
+    v: c_int,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { try_update(h, |x| conv::role(v).map(|v| x.role = v)) }
 }
@@ -1154,7 +1352,9 @@ pub unsafe extern "C" fn weida_amqp_link_options_set_role(h: *const weida_amqp_l
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_link_options_role(h: *const weida_amqp_link_options) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| conv::role_wire(x.role))))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| conv::role_wire(x.role)))
+    })
 }
 
 /// Sets `LinkOptions::snd_settle_mode` to a ``WEIDA_AMQP_SND_SETTLE_MODE_*`` constant; any other value is `-WEIDA_AMQP_EINVAL`.
@@ -1163,9 +1363,16 @@ pub unsafe extern "C" fn weida_amqp_link_options_role(h: *const weida_amqp_link_
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_set_snd_settle_mode(h: *const weida_amqp_link_options, v: c_int) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_set_snd_settle_mode(
+    h: *const weida_amqp_link_options,
+    v: c_int,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    unsafe { try_update(h, |x| conv::snd_settle_mode(v).map(|v| x.snd_settle_mode = v)) }
+    unsafe {
+        try_update(h, |x| {
+            conv::snd_settle_mode(v).map(|v| x.snd_settle_mode = v)
+        })
+    }
 }
 
 /// `LinkOptions::snd_settle_mode`, a ``WEIDA_AMQP_SND_SETTLE_MODE_*`` constant; 2 for NULL.
@@ -1174,9 +1381,15 @@ pub unsafe extern "C" fn weida_amqp_link_options_set_snd_settle_mode(h: *const w
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_snd_settle_mode(h: *const weida_amqp_link_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_snd_settle_mode(
+    h: *const weida_amqp_link_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(2, || unsafe { borrow(h) }.map_or(2, |h| h.read(|x| conv::snd_settle_mode_wire(x.snd_settle_mode))))
+    guard_or(2, || {
+        unsafe { borrow(h) }.map_or(2, |h| {
+            h.read(|x| conv::snd_settle_mode_wire(x.snd_settle_mode))
+        })
+    })
 }
 
 /// Sets `LinkOptions::rcv_settle_mode` to a ``WEIDA_AMQP_RCV_SETTLE_MODE_*`` constant; any other value is `-WEIDA_AMQP_EINVAL`.
@@ -1185,9 +1398,16 @@ pub unsafe extern "C" fn weida_amqp_link_options_snd_settle_mode(h: *const weida
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_set_rcv_settle_mode(h: *const weida_amqp_link_options, v: c_int) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_set_rcv_settle_mode(
+    h: *const weida_amqp_link_options,
+    v: c_int,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    unsafe { try_update(h, |x| conv::rcv_settle_mode(v).map(|v| x.rcv_settle_mode = v)) }
+    unsafe {
+        try_update(h, |x| {
+            conv::rcv_settle_mode(v).map(|v| x.rcv_settle_mode = v)
+        })
+    }
 }
 
 /// `LinkOptions::rcv_settle_mode`, a ``WEIDA_AMQP_RCV_SETTLE_MODE_*`` constant; 0 for NULL.
@@ -1196,9 +1416,15 @@ pub unsafe extern "C" fn weida_amqp_link_options_set_rcv_settle_mode(h: *const w
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_rcv_settle_mode(h: *const weida_amqp_link_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_rcv_settle_mode(
+    h: *const weida_amqp_link_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| conv::rcv_settle_mode_wire(x.rcv_settle_mode))))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| {
+            h.read(|x| conv::rcv_settle_mode_wire(x.rcv_settle_mode))
+        })
+    })
 }
 
 /// Sets `LinkOptions::initial_delivery_count: where a sender starts its `delivery-count``.
@@ -1207,7 +1433,10 @@ pub unsafe extern "C" fn weida_amqp_link_options_rcv_settle_mode(h: *const weida
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_set_initial_delivery_count(h: *const weida_amqp_link_options, v: u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_set_initial_delivery_count(
+    h: *const weida_amqp_link_options,
+    v: u32,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.initial_delivery_count = v) }
 }
@@ -1218,9 +1447,13 @@ pub unsafe extern "C" fn weida_amqp_link_options_set_initial_delivery_count(h: *
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_initial_delivery_count(h: *const weida_amqp_link_options) -> u32 {
+pub unsafe extern "C" fn weida_amqp_link_options_initial_delivery_count(
+    h: *const weida_amqp_link_options,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.initial_delivery_count)))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.initial_delivery_count))
+    })
 }
 
 /// Adds one `attach.offered-capabilities` entry (a symbol: ASCII).
@@ -1229,7 +1462,10 @@ pub unsafe extern "C" fn weida_amqp_link_options_initial_delivery_count(h: *cons
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_add_offered_capability(h: *const weida_amqp_link_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_add_offered_capability(
+    h: *const weida_amqp_link_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { cstr(v) }?.to_owned();
@@ -1247,7 +1483,9 @@ pub unsafe extern "C" fn weida_amqp_link_options_add_offered_capability(h: *cons
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_clear_offered_capabilities(h: *const weida_amqp_link_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_clear_offered_capabilities(
+    h: *const weida_amqp_link_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.offered_capabilities.clear()) }
 }
@@ -1258,9 +1496,13 @@ pub unsafe extern "C" fn weida_amqp_link_options_clear_offered_capabilities(h: *
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_offered_capability_count(h: *const weida_amqp_link_options) -> usize {
+pub unsafe extern "C" fn weida_amqp_link_options_offered_capability_count(
+    h: *const weida_amqp_link_options,
+) -> usize {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.offered_capabilities.len())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.offered_capabilities.len()))
+    })
 }
 
 /// The `index`th `attach.offered-capabilities` entry (R7 string getter); NULL past the end. Valid until the
@@ -1270,12 +1512,22 @@ pub unsafe extern "C" fn weida_amqp_link_options_offered_capability_count(h: *co
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_offered_capability_at(h: *const weida_amqp_link_options, index: usize, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_link_options_offered_capability_at(
+    h: *const weida_amqp_link_options,
+    index: usize,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| x.offered_capabilities.get(index).map(|s| s.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    x.offered_capabilities
+                        .get(index)
+                        .map(|s| s.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -1288,7 +1540,10 @@ pub unsafe extern "C" fn weida_amqp_link_options_offered_capability_at(h: *const
 ///
 /// `h` is NULL or a live handle; `v` is NULL or a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_add_desired_capability(h: *const weida_amqp_link_options, v: *const c_char) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_add_desired_capability(
+    h: *const weida_amqp_link_options,
+    v: *const c_char,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v = unsafe { cstr(v) }?.to_owned();
@@ -1306,7 +1561,9 @@ pub unsafe extern "C" fn weida_amqp_link_options_add_desired_capability(h: *cons
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_clear_desired_capabilities(h: *const weida_amqp_link_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_clear_desired_capabilities(
+    h: *const weida_amqp_link_options,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(h, |x| x.desired_capabilities.clear()) }
 }
@@ -1317,9 +1574,13 @@ pub unsafe extern "C" fn weida_amqp_link_options_clear_desired_capabilities(h: *
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_desired_capability_count(h: *const weida_amqp_link_options) -> usize {
+pub unsafe extern "C" fn weida_amqp_link_options_desired_capability_count(
+    h: *const weida_amqp_link_options,
+) -> usize {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.desired_capabilities.len())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.read(|x| x.desired_capabilities.len()))
+    })
 }
 
 /// The `index`th `attach.desired-capabilities` entry (R7 string getter); NULL past the end. Valid until the
@@ -1329,12 +1590,22 @@ pub unsafe extern "C" fn weida_amqp_link_options_desired_capability_count(h: *co
 ///
 /// `h` is NULL or a live handle; `len_out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_desired_capability_at(h: *const weida_amqp_link_options, index: usize, len_out: *mut usize) -> *const c_char {
+pub unsafe extern "C" fn weida_amqp_link_options_desired_capability_at(
+    h: *const weida_amqp_link_options,
+    index: usize,
+    len_out: *mut usize,
+) -> *const c_char {
     guard_ptr(|| {
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, |x| x.desired_capabilities.get(index).map(|s| s.as_bytes().to_vec())) },
+            Ok(h) => unsafe {
+                h.text(len_out, |x| {
+                    x.desired_capabilities
+                        .get(index)
+                        .map(|s| s.as_bytes().to_vec())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -1344,7 +1615,12 @@ pub unsafe extern "C" fn weida_amqp_link_options_desired_capability_at(h: *const
 /// The Rust constructors' own value: the terminus the caller names, and a
 /// default one for the other end (`Source::default`, `Target::default`), so a
 /// peer is never sent a null terminus it must refuse.
-fn new_link(name: &str, source: Option<weida_amqp_rs::Source>, target: Option<weida_amqp_rs::Target>, receiver: bool) -> LinkOptions {
+fn new_link(
+    name: &str,
+    source: Option<weida_amqp_rs::Source>,
+    target: Option<weida_amqp_rs::Target>,
+    receiver: bool,
+) -> LinkOptions {
     if receiver {
         LinkOptions::receiver(name, source.unwrap_or_default())
     } else {
@@ -1489,7 +1765,12 @@ pub unsafe extern "C" fn weida_amqp_link_options_source(
         match h.read(|x| x.source.clone()) {
             Some(source) => {
                 // SAFETY: `out` passed `out_ptr`.
-                unsafe { write_out(out, weida_c_core::into_handle(weida_amqp_source::new(source))) };
+                unsafe {
+                    write_out(
+                        out,
+                        weida_c_core::into_handle(weida_amqp_source::new(source)),
+                    )
+                };
                 Ok(1)
             }
             None => Ok(0),
@@ -1515,7 +1796,12 @@ pub unsafe extern "C" fn weida_amqp_link_options_target(
         match h.read(|x| x.target.clone()) {
             Some(target) => {
                 // SAFETY: `out` passed `out_ptr`.
-                unsafe { write_out(out, weida_c_core::into_handle(weida_amqp_target::new(target))) };
+                unsafe {
+                    write_out(
+                        out,
+                        weida_c_core::into_handle(weida_amqp_target::new(target)),
+                    )
+                };
                 Ok(1)
             }
             None => Ok(0),
@@ -1552,7 +1838,10 @@ pub unsafe extern "C" fn weida_amqp_link_options_max_message_size(
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
         unsafe { borrow(h) }.map_or(-1, |h| {
-            h.read(|x| x.max_message_size.map_or(-1, |n| i64::try_from(n).unwrap_or(-1)))
+            h.read(|x| {
+                x.max_message_size
+                    .map_or(-1, |n| i64::try_from(n).unwrap_or(-1))
+            })
         })
     })
 }
@@ -1565,7 +1854,9 @@ pub unsafe extern "C" fn weida_amqp_link_options_max_message_size(
 ///
 /// `h` is NULL or live options.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_options_validate(h: *const weida_amqp_link_options) -> c_int {
+pub unsafe extern "C" fn weida_amqp_link_options_validate(
+    h: *const weida_amqp_link_options,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(h) }?;
@@ -1590,14 +1881,21 @@ mod tests {
     use super::*;
     use crate::error::WEIDA_AMQP_ECONFIGURATION;
     use crate::machinery::WEIDA_AMQP_EINVAL;
-    use crate::terminus::{weida_amqp_source_address, weida_amqp_source_drop, weida_amqp_target_drop};
+    use crate::terminus::{
+        weida_amqp_source_address, weida_amqp_source_drop, weida_amqp_target_drop,
+    };
     use crate::values::*;
     use std::ffi::CStr;
     use std::ptr::{null, null_mut};
 
     fn text(ptr: *const c_char) -> Option<String> {
         // SAFETY: a getter's non-NULL result is a NUL-terminated string.
-        (!ptr.is_null()).then(|| unsafe { CStr::from_ptr(ptr) }.to_str().expect("UTF-8").to_owned())
+        (!ptr.is_null()).then(|| {
+            unsafe { CStr::from_ptr(ptr) }
+                .to_str()
+                .expect("UTF-8")
+                .to_owned()
+        })
     }
 
     #[test]
@@ -1606,67 +1904,144 @@ mod tests {
         // SAFETY: live handles, C strings and writable out-parameters.
         unsafe {
             assert_eq!(weida_amqp_connection_options_new(c"me".as_ptr(), &mut h), 0);
-            assert_eq!(text(weida_amqp_connection_options_container_id(h, null_mut())).as_deref(), Some("me"));
-            assert_eq!(weida_amqp_connection_options_max_frame_size(h), WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE);
-            assert_eq!(weida_amqp_connection_options_idle_time_out_ms(h), WEIDA_AMQP_DEFAULT_IDLE_TIME_OUT_MS);
+            assert_eq!(
+                text(weida_amqp_connection_options_container_id(h, null_mut())).as_deref(),
+                Some("me")
+            );
+            assert_eq!(
+                weida_amqp_connection_options_max_frame_size(h),
+                WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE
+            );
+            assert_eq!(
+                weida_amqp_connection_options_idle_time_out_ms(h),
+                WEIDA_AMQP_DEFAULT_IDLE_TIME_OUT_MS
+            );
             assert_eq!(weida_amqp_connection_options_set_max_frame_size(h, 4096), 0);
             assert_eq!(weida_amqp_connection_options_set_channel_max(h, 9), 0);
             assert_eq!(weida_amqp_connection_options_max_sessions(h), 10);
-            assert_eq!(weida_amqp_connection_options_set_hostname(h, c"vhost:a".as_ptr()), 0);
-            assert_eq!(text(weida_amqp_connection_options_hostname(h, null_mut())).as_deref(), Some("vhost:a"));
+            assert_eq!(
+                weida_amqp_connection_options_set_hostname(h, c"vhost:a".as_ptr()),
+                0
+            );
+            assert_eq!(
+                text(weida_amqp_connection_options_hostname(h, null_mut())).as_deref(),
+                Some("vhost:a")
+            );
             assert_eq!(weida_amqp_connection_options_set_hostname(h, null()), 0);
             assert!(weida_amqp_connection_options_hostname(h, null_mut()).is_null());
-            assert_eq!(weida_amqp_connection_options_add_offered_capability(h, c"a".as_ptr()), 0);
-            assert_eq!(weida_amqp_connection_options_add_desired_capability(h, c"b".as_ptr()), 0);
+            assert_eq!(
+                weida_amqp_connection_options_add_offered_capability(h, c"a".as_ptr()),
+                0
+            );
+            assert_eq!(
+                weida_amqp_connection_options_add_desired_capability(h, c"b".as_ptr()),
+                0
+            );
             assert_eq!(weida_amqp_connection_options_offered_capability_count(h), 1);
             assert_eq!(
-                text(weida_amqp_connection_options_desired_capability_at(h, 0, null_mut())).as_deref(),
+                text(weida_amqp_connection_options_desired_capability_at(
+                    h,
+                    0,
+                    null_mut()
+                ))
+                .as_deref(),
                 Some("b")
             );
-            assert!(weida_amqp_connection_options_desired_capability_at(h, 1, null_mut()).is_null());
-            assert_eq!(weida_amqp_connection_options_set_handshake_timeout_ms(h, 1500), 0);
+            assert!(
+                weida_amqp_connection_options_desired_capability_at(h, 1, null_mut()).is_null()
+            );
+            assert_eq!(
+                weida_amqp_connection_options_set_handshake_timeout_ms(h, 1500),
+                0
+            );
             assert_eq!(weida_amqp_connection_options_handshake_timeout_ms(h), 1500);
-            assert_eq!(weida_amqp_connection_options_set_max_resolved_addresses(h, 3), 0);
+            assert_eq!(
+                weida_amqp_connection_options_set_max_resolved_addresses(h, 3),
+                0
+            );
             assert_eq!(weida_amqp_connection_options_max_resolved_addresses(h), 3);
 
             // Half the threshold is advertised, and none turns it off.
-            assert_eq!(weida_amqp_connection_options_set_idle_time_out_ms(h, 1000), 0);
+            assert_eq!(
+                weida_amqp_connection_options_set_idle_time_out_ms(h, 1000),
+                0
+            );
             let mut advertised = 0;
-            assert_eq!(weida_amqp_connection_options_advertised_idle_time_out_ms(h, &mut advertised), 1);
+            assert_eq!(
+                weida_amqp_connection_options_advertised_idle_time_out_ms(h, &mut advertised),
+                1
+            );
             assert_eq!(advertised, 500);
             assert_eq!(weida_amqp_connection_options_set_idle_time_out_ms(h, -1), 0);
-            assert_eq!(weida_amqp_connection_options_advertised_idle_time_out_ms(h, &mut advertised), 0);
+            assert_eq!(
+                weida_amqp_connection_options_advertised_idle_time_out_ms(h, &mut advertised),
+                0
+            );
             assert_eq!(weida_amqp_connection_options_idle_time_out_ms(h), -1);
 
             // The four SASL choices, and a password that is not read back.
             assert!(weida_amqp_connection_options_sasl_mechanism(h).is_null());
             assert_eq!(weida_amqp_connection_options_set_sasl_anonymous(h), 0);
-            assert_eq!(text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(), Some("ANONYMOUS"));
             assert_eq!(
-                weida_amqp_connection_options_set_sasl_plain(h, c"user".as_ptr(), c"secret".as_ptr()),
+                text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(),
+                Some("ANONYMOUS")
+            );
+            assert_eq!(
+                weida_amqp_connection_options_set_sasl_plain(
+                    h,
+                    c"user".as_ptr(),
+                    c"secret".as_ptr()
+                ),
                 0
             );
-            assert_eq!(text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(), Some("PLAIN"));
-            assert_eq!(text(weida_amqp_connection_options_sasl_username(h, null_mut())).as_deref(), Some("user"));
-            assert_eq!(weida_amqp_connection_options_set_sasl_external(h, null()), 0);
-            assert_eq!(text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(), Some("EXTERNAL"));
-            assert_eq!(text(weida_amqp_connection_options_sasl_authzid(h, null_mut())).as_deref(), Some(""));
+            assert_eq!(
+                text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(),
+                Some("PLAIN")
+            );
+            assert_eq!(
+                text(weida_amqp_connection_options_sasl_username(h, null_mut())).as_deref(),
+                Some("user")
+            );
+            assert_eq!(
+                weida_amqp_connection_options_set_sasl_external(h, null()),
+                0
+            );
+            assert_eq!(
+                text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(),
+                Some("EXTERNAL")
+            );
+            assert_eq!(
+                text(weida_amqp_connection_options_sasl_authzid(h, null_mut())).as_deref(),
+                Some("")
+            );
             assert_eq!(weida_amqp_connection_options_set_sasl_none(h), 0);
             assert!(weida_amqp_connection_options_sasl_mechanism(h).is_null());
 
             // Refusals are at configuration time.
             assert_eq!(weida_amqp_connection_options_validate(h), 0);
             assert_eq!(weida_amqp_connection_options_set_max_frame_size(h, 100), 0);
-            assert_eq!(weida_amqp_connection_options_validate(h), -WEIDA_AMQP_ECONFIGURATION);
+            assert_eq!(
+                weida_amqp_connection_options_validate(h),
+                -WEIDA_AMQP_ECONFIGURATION
+            );
             assert_eq!(weida_amqp_connection_options_set_max_frame_size(h, 4096), 0);
-            assert_eq!(weida_amqp_connection_options_set_tls_server_name(h, c"x".as_ptr()), 0);
+            assert_eq!(
+                weida_amqp_connection_options_set_tls_server_name(h, c"x".as_ptr()),
+                0
+            );
             assert_eq!(
                 weida_amqp_connection_options_validate(h),
                 -WEIDA_AMQP_ECONFIGURATION,
                 "a server name without TLS"
             );
-            assert_eq!(weida_amqp_connection_options_set_tls_mode(h, 7), -WEIDA_AMQP_EINVAL);
-            assert_eq!(weida_amqp_connection_options_set_container_id(h, null()), -WEIDA_AMQP_EINVAL);
+            assert_eq!(
+                weida_amqp_connection_options_set_tls_mode(h, 7),
+                -WEIDA_AMQP_EINVAL
+            );
+            assert_eq!(
+                weida_amqp_connection_options_set_container_id(h, null()),
+                -WEIDA_AMQP_EINVAL
+            );
             weida_amqp_connection_options_drop(h);
         }
     }
@@ -1677,12 +2052,24 @@ mod tests {
         // SAFETY: live handles and writable out-parameters.
         unsafe {
             assert_eq!(weida_amqp_session_options_new(&mut h), 0);
-            assert_eq!(weida_amqp_session_options_incoming_window(h), WEIDA_AMQP_DEFAULT_WINDOW);
-            assert_eq!(weida_amqp_session_options_outgoing_window(h), WEIDA_AMQP_DEFAULT_WINDOW);
-            assert_eq!(weida_amqp_session_options_handle_max(h), WEIDA_AMQP_DEFAULT_HANDLE_MAX);
+            assert_eq!(
+                weida_amqp_session_options_incoming_window(h),
+                WEIDA_AMQP_DEFAULT_WINDOW
+            );
+            assert_eq!(
+                weida_amqp_session_options_outgoing_window(h),
+                WEIDA_AMQP_DEFAULT_WINDOW
+            );
+            assert_eq!(
+                weida_amqp_session_options_handle_max(h),
+                WEIDA_AMQP_DEFAULT_HANDLE_MAX
+            );
             assert_eq!(weida_amqp_session_options_set_handle_max(h, 7), 0);
             assert_eq!(weida_amqp_session_options_handle_max(h), 7);
-            assert_eq!(weida_amqp_session_options_add_desired_capability(h, c"c".as_ptr()), 0);
+            assert_eq!(
+                weida_amqp_session_options_add_desired_capability(h, c"c".as_ptr()),
+                0
+            );
             assert_eq!(weida_amqp_session_options_desired_capability_count(h), 1);
             assert_eq!(weida_amqp_session_options_clear_desired_capabilities(h), 0);
             assert_eq!(weida_amqp_session_options_desired_capability_count(h), 0);
@@ -1696,7 +2083,10 @@ mod tests {
         let (mut source, mut target) = (null_mut(), null_mut());
         // SAFETY: live handles, C strings and writable out-parameters.
         unsafe {
-            assert_eq!(weida_amqp_link_options_sender(c"s".as_ptr(), null(), &mut sender), 0);
+            assert_eq!(
+                weida_amqp_link_options_sender(c"s".as_ptr(), null(), &mut sender),
+                0
+            );
             assert_eq!(weida_amqp_link_options_role(sender), WEIDA_AMQP_ROLE_SENDER);
             // `LinkOptions::sender` gives the sender a default source and the
             // named (here: anonymous) target.
@@ -1705,25 +2095,56 @@ mod tests {
             assert!(weida_amqp_source_address(source, null_mut()).is_null());
             weida_amqp_source_drop(source);
             weida_amqp_target_drop(target);
-            assert_eq!(weida_amqp_link_options_snd_settle_mode(sender), WEIDA_AMQP_SND_SETTLE_MODE_MIXED);
-            assert_eq!(weida_amqp_link_options_max_message_size(sender), 16 * 1024 * 1024);
+            assert_eq!(
+                weida_amqp_link_options_snd_settle_mode(sender),
+                WEIDA_AMQP_SND_SETTLE_MODE_MIXED
+            );
+            assert_eq!(
+                weida_amqp_link_options_max_message_size(sender),
+                16 * 1024 * 1024
+            );
             assert_eq!(weida_amqp_link_options_set_max_message_size(sender, -1), 0);
             assert_eq!(weida_amqp_link_options_max_message_size(sender), -1);
-            assert_eq!(weida_amqp_link_options_set_rcv_settle_mode(sender, WEIDA_AMQP_RCV_SETTLE_MODE_SECOND), 0);
-            assert_eq!(weida_amqp_link_options_rcv_settle_mode(sender), WEIDA_AMQP_RCV_SETTLE_MODE_SECOND);
-            assert_eq!(weida_amqp_link_options_set_role(sender, 5), -WEIDA_AMQP_EINVAL);
+            assert_eq!(
+                weida_amqp_link_options_set_rcv_settle_mode(
+                    sender,
+                    WEIDA_AMQP_RCV_SETTLE_MODE_SECOND
+                ),
+                0
+            );
+            assert_eq!(
+                weida_amqp_link_options_rcv_settle_mode(sender),
+                WEIDA_AMQP_RCV_SETTLE_MODE_SECOND
+            );
+            assert_eq!(
+                weida_amqp_link_options_set_role(sender, 5),
+                -WEIDA_AMQP_EINVAL
+            );
             assert_eq!(weida_amqp_link_options_set_target(sender, null()), 0);
-            assert_eq!(weida_amqp_link_options_target(sender, &mut target), 0, "NULL removes it");
+            assert_eq!(
+                weida_amqp_link_options_target(sender, &mut target),
+                0,
+                "NULL removes it"
+            );
             assert_eq!(weida_amqp_link_options_validate(sender), 0);
 
-            assert_eq!(weida_amqp_link_options_receiver(c"r".as_ptr(), null(), &mut receiver), 0);
-            assert_eq!(weida_amqp_link_options_role(receiver), WEIDA_AMQP_ROLE_RECEIVER);
+            assert_eq!(
+                weida_amqp_link_options_receiver(c"r".as_ptr(), null(), &mut receiver),
+                0
+            );
+            assert_eq!(
+                weida_amqp_link_options_role(receiver),
+                WEIDA_AMQP_ROLE_RECEIVER
+            );
             assert_eq!(weida_amqp_link_options_source(receiver, &mut source), 1);
             assert_eq!(weida_amqp_link_options_target(receiver, &mut target), 1);
             weida_amqp_source_drop(source);
             weida_amqp_target_drop(target);
             assert_eq!(weida_amqp_link_options_set_name(receiver, c"".as_ptr()), 0);
-            assert_eq!(weida_amqp_link_options_validate(receiver), -WEIDA_AMQP_ECONFIGURATION);
+            assert_eq!(
+                weida_amqp_link_options_validate(receiver),
+                -WEIDA_AMQP_ECONFIGURATION
+            );
             weida_amqp_link_options_drop(sender);
             weida_amqp_link_options_drop(receiver);
         }

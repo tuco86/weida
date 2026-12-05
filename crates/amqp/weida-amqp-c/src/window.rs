@@ -26,7 +26,9 @@ impl weida_amqp_windows {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_windows_next_incoming_id(h: *const weida_amqp_windows) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.next_incoming_id))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.next_incoming_id)
+    })
 }
 
 /// `Windows::incoming_window`: how many transfer frames can be received now; 0 for NULL.
@@ -37,7 +39,9 @@ pub unsafe extern "C" fn weida_amqp_windows_next_incoming_id(h: *const weida_amq
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_windows_incoming_window(h: *const weida_amqp_windows) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.incoming_window))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.incoming_window)
+    })
 }
 
 /// `Windows::next_outgoing_id`: the transfer-id of the next outgoing frame; 0 for NULL.
@@ -48,7 +52,9 @@ pub unsafe extern "C" fn weida_amqp_windows_incoming_window(h: *const weida_amqp
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_windows_next_outgoing_id(h: *const weida_amqp_windows) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.next_outgoing_id))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.next_outgoing_id)
+    })
 }
 
 /// `Windows::outgoing_window`: how many frames this end is willing to send; 0 for NULL.
@@ -59,7 +65,9 @@ pub unsafe extern "C" fn weida_amqp_windows_next_outgoing_id(h: *const weida_amq
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_windows_outgoing_window(h: *const weida_amqp_windows) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.outgoing_window))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.outgoing_window)
+    })
 }
 
 /// `Windows::remote_incoming_window`: how many frames may be sent without exceeding the peer's incoming window; 0 for NULL.
@@ -68,9 +76,13 @@ pub unsafe extern "C" fn weida_amqp_windows_outgoing_window(h: *const weida_amqp
 ///
 /// `h` is NULL or a live snapshot.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_windows_remote_incoming_window(h: *const weida_amqp_windows) -> u32 {
+pub unsafe extern "C" fn weida_amqp_windows_remote_incoming_window(
+    h: *const weida_amqp_windows,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.remote_incoming_window))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.remote_incoming_window)
+    })
 }
 
 /// `Windows::remote_outgoing_window`: how many may arrive without exceeding the peer's outgoing window; 0 for NULL.
@@ -79,9 +91,13 @@ pub unsafe extern "C" fn weida_amqp_windows_remote_incoming_window(h: *const wei
 ///
 /// `h` is NULL or a live snapshot.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_windows_remote_outgoing_window(h: *const weida_amqp_windows) -> u32 {
+pub unsafe extern "C" fn weida_amqp_windows_remote_outgoing_window(
+    h: *const weida_amqp_windows,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.remote_outgoing_window))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.remote_outgoing_window)
+    })
 }
 
 /// `Windows::seen_remote_begin`: whether the peer's `begin` has been seen (1 or 0); 0 for NULL.
@@ -90,9 +106,13 @@ pub unsafe extern "C" fn weida_amqp_windows_remote_outgoing_window(h: *const wei
 ///
 /// `h` is NULL or a live snapshot.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_windows_seen_remote_begin(h: *const weida_amqp_windows) -> c_int {
+pub unsafe extern "C" fn weida_amqp_windows_seen_remote_begin(
+    h: *const weida_amqp_windows,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.seen_remote_begin())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.seen_remote_begin()))
+    })
 }
 
 /// `Windows::may_send`: whether one more `transfer` frame may be sent without exceeding the peer's incoming window (1 or 0); 0 for NULL.
@@ -103,7 +123,9 @@ pub unsafe extern "C" fn weida_amqp_windows_seen_remote_begin(h: *const weida_am
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_windows_may_send(h: *const weida_amqp_windows) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.may_send())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.may_send()))
+    })
 }
 
 /// `Windows::wire_next_incoming_id`: the `next-incoming-id` a `flow` may

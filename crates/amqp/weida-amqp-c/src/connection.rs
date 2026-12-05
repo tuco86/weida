@@ -131,7 +131,8 @@ pub unsafe extern "C" fn weida_amqp_connection_connect(
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
-        let (ctx, host, spec) = unsafe { (borrow(ctx)?, cstr(host)?.to_owned(), borrow(options)?.get()) };
+        let (ctx, host, spec) =
+            unsafe { (borrow(ctx)?, cstr(host)?.to_owned(), borrow(options)?.get()) };
         let reactor = ctx.reactor.clone();
         let exec = reactor.exec().clone();
         let op = Op::start(reactor.exec(), async move {
@@ -142,15 +143,23 @@ pub unsafe extern "C" fn weida_amqp_connection_connect(
                     let built = tls
                         .build()
                         .map_err(|e| Error::Configuration(format!("TLS: {e}")))?;
-                    if options.tls != weida_amqp_rs::TlsMode::None && options.tls_server_name.is_none() {
-                        options.tls_server_name = built.server_name.as_ref().map(|n| n.to_str().into_owned());
+                    if options.tls != weida_amqp_rs::TlsMode::None
+                        && options.tls_server_name.is_none()
+                    {
+                        options.tls_server_name =
+                            built.server_name.as_ref().map(|n| n.to_str().into_owned());
                     }
                     Connection::connect_tls(&exec, &host, port, options, built.config).await
                 }
             }
         });
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_connection_connect_op { op, reactor })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_connection_connect_op { op, reactor }),
+            )
+        };
         Ok(0)
     })
 }
@@ -161,7 +170,10 @@ pub unsafe extern "C" fn weida_amqp_connection_connect(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_connect_op_fd(op: *const weida_amqp_connection_connect_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_connect_op_fd(
+    op: *const weida_amqp_connection_connect_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -186,7 +198,12 @@ pub unsafe extern "C" fn weida_amqp_connection_connect_op_wait(
         let h = unsafe { borrow(op) }?;
         let v = h.op.wait(timeout_ms)?;
         // SAFETY: `out_connection` passed `out_ptr`.
-        unsafe { write_out(out_connection, into_handle(weida_amqp_connection::new(v, h.reactor.clone()))) };
+        unsafe {
+            write_out(
+                out_connection,
+                into_handle(weida_amqp_connection::new(v, h.reactor.clone())),
+            )
+        };
         Ok(0)
     })
 }
@@ -197,7 +214,9 @@ pub unsafe extern "C" fn weida_amqp_connection_connect_op_wait(
 ///
 /// `op` is NULL or a live op, dropped at most once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_connect_op_drop(op: *mut weida_amqp_connection_connect_op) {
+pub unsafe extern "C" fn weida_amqp_connection_connect_op_drop(
+    op: *mut weida_amqp_connection_connect_op,
+) {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_drop(op) }
 }
@@ -239,11 +258,17 @@ pub unsafe extern "C" fn weida_amqp_connection_begin(
         // SAFETY: forwarded from this function's contract.
         let options = unsafe { value_or_default(options) }?;
         let reactor = conn.reactor.clone();
-        let op = Op::start(reactor.exec(), async move {
-            conn.conn.begin(options).await
-        });
+        let op = Op::start(
+            reactor.exec(),
+            async move { conn.conn.begin(options).await },
+        );
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_connection_begin_op { op, reactor })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_connection_begin_op { op, reactor }),
+            )
+        };
         Ok(0)
     })
 }
@@ -254,7 +279,10 @@ pub unsafe extern "C" fn weida_amqp_connection_begin(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_begin_op_fd(op: *const weida_amqp_connection_begin_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_begin_op_fd(
+    op: *const weida_amqp_connection_begin_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -277,7 +305,12 @@ pub unsafe extern "C" fn weida_amqp_connection_begin_op_wait(
         let h = unsafe { borrow(op) }?;
         let v = h.op.wait(timeout_ms)?;
         // SAFETY: `out_session` passed `out_ptr`.
-        unsafe { write_out(out_session, into_handle(weida_amqp_session::new(v, h.reactor.clone()))) };
+        unsafe {
+            write_out(
+                out_session,
+                into_handle(weida_amqp_session::new(v, h.reactor.clone())),
+            )
+        };
         Ok(0)
     })
 }
@@ -288,7 +321,9 @@ pub unsafe extern "C" fn weida_amqp_connection_begin_op_wait(
 ///
 /// `op` is NULL or a live op, dropped at most once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_begin_op_drop(op: *mut weida_amqp_connection_begin_op) {
+pub unsafe extern "C" fn weida_amqp_connection_begin_op_drop(
+    op: *mut weida_amqp_connection_begin_op,
+) {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_drop(op) }
 }
@@ -337,7 +372,12 @@ pub unsafe extern "C" fn weida_amqp_connection_close(
             conn.conn.close_with(condition).await
         });
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_connection_close_op { op, reactor })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_connection_close_op { op, reactor }),
+            )
+        };
         Ok(0)
     })
 }
@@ -348,7 +388,10 @@ pub unsafe extern "C" fn weida_amqp_connection_close(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_close_op_fd(op: *const weida_amqp_connection_close_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_close_op_fd(
+    op: *const weida_amqp_connection_close_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -361,7 +404,10 @@ pub unsafe extern "C" fn weida_amqp_connection_close_op_fd(op: *const weida_amqp
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_close_op_wait(op: *const weida_amqp_connection_close_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_close_op_wait(
+    op: *const weida_amqp_connection_close_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -376,7 +422,9 @@ pub unsafe extern "C" fn weida_amqp_connection_close_op_wait(op: *const weida_am
 ///
 /// `op` is NULL or a live op, dropped at most once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_close_op_drop(op: *mut weida_amqp_connection_close_op) {
+pub unsafe extern "C" fn weida_amqp_connection_close_op_drop(
+    op: *mut weida_amqp_connection_close_op,
+) {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_drop(op) }
 }
@@ -414,11 +462,14 @@ pub unsafe extern "C" fn weida_amqp_connection_closed(
         // SAFETY: forwarded from this function's contract.
         let conn = unsafe { borrow(conn) }?;
         let reactor = conn.reactor.clone();
-        let op = Op::start(reactor.exec(), async move {
-            Ok(conn.conn.closed().await)
-        });
+        let op = Op::start(reactor.exec(), async move { Ok(conn.conn.closed().await) });
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_connection_closed_op { op, reactor })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_connection_closed_op { op, reactor }),
+            )
+        };
         Ok(0)
     })
 }
@@ -429,7 +480,10 @@ pub unsafe extern "C" fn weida_amqp_connection_closed(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_closed_op_fd(op: *const weida_amqp_connection_closed_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_connection_closed_op_fd(
+    op: *const weida_amqp_connection_closed_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -463,7 +517,9 @@ pub unsafe extern "C" fn weida_amqp_connection_closed_op_wait(
 ///
 /// `op` is NULL or a live op, dropped at most once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_closed_op_drop(op: *mut weida_amqp_connection_closed_op) {
+pub unsafe extern "C" fn weida_amqp_connection_closed_op_drop(
+    op: *mut weida_amqp_connection_closed_op,
+) {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_drop(op) }
 }
@@ -505,7 +561,12 @@ pub unsafe extern "C" fn weida_amqp_connection_remote(
         // SAFETY: forwarded from this function's contract.
         let c = unsafe { borrow(c) }?;
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_remote_open::new(c.conn.remote().clone()))) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_remote_open::new(c.conn.remote().clone())),
+            )
+        };
         Ok(0)
     })
 }
@@ -602,9 +663,13 @@ pub unsafe extern "C" fn weida_amqp_remote_open_hostname(
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_remote_open_max_frame_size(h: *const weida_amqp_remote_open) -> u32 {
+pub unsafe extern "C" fn weida_amqp_remote_open_max_frame_size(
+    h: *const weida_amqp_remote_open,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.max_frame_size))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.max_frame_size)
+    })
 }
 
 /// `RemoteOpen::channel_max`: the highest channel number the peer accepts; 0 for NULL.
@@ -613,9 +678,13 @@ pub unsafe extern "C" fn weida_amqp_remote_open_max_frame_size(h: *const weida_a
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_remote_open_channel_max(h: *const weida_amqp_remote_open) -> u16 {
+pub unsafe extern "C" fn weida_amqp_remote_open_channel_max(
+    h: *const weida_amqp_remote_open,
+) -> u16 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.channel_max))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.channel_max)
+    })
 }
 
 /// `RemoteOpen::idle_time_out`: the milliseconds the peer wants between frames from us; -1 when it asked for none; -1 for NULL.
@@ -624,9 +693,13 @@ pub unsafe extern "C" fn weida_amqp_remote_open_channel_max(h: *const weida_amqp
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_remote_open_idle_time_out_ms(h: *const weida_amqp_remote_open) -> i64 {
+pub unsafe extern "C" fn weida_amqp_remote_open_idle_time_out_ms(
+    h: *const weida_amqp_remote_open,
+) -> i64 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(-1, || unsafe { borrow(h) }.map_or(-1, |h| h.value.idle_time_out.map_or(-1, i64::from)))
+    guard_or(-1, || {
+        unsafe { borrow(h) }.map_or(-1, |h| h.value.idle_time_out.map_or(-1, i64::from))
+    })
 }
 
 /// `RemoteOpen::outgoing_frame_size`: the largest frame this client writes (the peer's, never below 512); 0 for NULL.
@@ -635,9 +708,13 @@ pub unsafe extern "C" fn weida_amqp_remote_open_idle_time_out_ms(h: *const weida
 ///
 /// `h` is NULL or a live handle.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_remote_open_outgoing_frame_size(h: *const weida_amqp_remote_open) -> u32 {
+pub unsafe extern "C" fn weida_amqp_remote_open_outgoing_frame_size(
+    h: *const weida_amqp_remote_open,
+) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.outgoing_frame_size()))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.outgoing_frame_size())
+    })
 }
 
 /// How many capabilities the peer offered (`RemoteOpen::offered_capabilities`);
@@ -651,7 +728,9 @@ pub unsafe extern "C" fn weida_amqp_remote_open_offered_capability_count(
     h: *const weida_amqp_remote_open,
 ) -> usize {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.offered_capabilities.len()))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.offered_capabilities.len())
+    })
 }
 
 /// The `index`th capability the peer offered (R7 string getter); NULL past
@@ -670,7 +749,12 @@ pub unsafe extern "C" fn weida_amqp_remote_open_offered_capability_at(
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, h.value.offered_capabilities.get(index).map(String::as_str)) },
+            Ok(h) => unsafe {
+                h.text(
+                    len_out,
+                    h.value.offered_capabilities.get(index).map(String::as_str),
+                )
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -688,7 +772,9 @@ pub unsafe extern "C" fn weida_amqp_remote_open_desired_capability_count(
     h: *const weida_amqp_remote_open,
 ) -> usize {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| h.value.desired_capabilities.len()))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| h.value.desired_capabilities.len())
+    })
 }
 
 /// The `index`th capability the peer wants (R7 string getter); NULL past
@@ -707,7 +793,12 @@ pub unsafe extern "C" fn weida_amqp_remote_open_desired_capability_at(
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(h) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(h) => unsafe { h.text(len_out, h.value.desired_capabilities.get(index).map(String::as_str)) },
+            Ok(h) => unsafe {
+                h.text(
+                    len_out,
+                    h.value.desired_capabilities.get(index).map(String::as_str),
+                )
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -772,7 +863,9 @@ pub unsafe extern "C" fn weida_amqp_state_kind(h: *const weida_amqp_state) -> c_
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_state_is_usable(h: *const weida_amqp_state) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.is_usable())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.is_usable()))
+    })
 }
 
 /// The condition a `WEIDA_AMQP_CONNECTION_STATE_CLOSED` state carries, as a

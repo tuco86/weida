@@ -13,7 +13,8 @@ use weida_amqp_rs::session::{SessionEvent, SessionState};
 use weida_amqp_rs::{Error, Session};
 use weida_c_core::value::Builder;
 use weida_c_core::{
-    AsOp, Reactor, borrow, guard, guard_or, guard_void, into_handle, out_ptr, release, share, write_out,
+    AsOp, Reactor, borrow, guard, guard_or, guard_void, into_handle, out_ptr, release, share,
+    write_out,
 };
 
 use crate::condition::{condition_arg, weida_amqp_condition};
@@ -74,7 +75,6 @@ pub struct weida_amqp_session_event {
     condition: Option<Arc<weida_amqp_condition>>,
 }
 
-
 /// The pending operation of `weida_amqp_session_attach`.
 pub struct weida_amqp_session_attach_op {
     op: Arc<Op<weida_amqp_rs::Link>>,
@@ -119,7 +119,12 @@ pub unsafe extern "C" fn weida_amqp_session_attach(
             lease.attach(options).await
         });
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_session_attach_op { op, reactor })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_session_attach_op { op, reactor }),
+            )
+        };
         Ok(0)
     })
 }
@@ -130,7 +135,10 @@ pub unsafe extern "C" fn weida_amqp_session_attach(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_attach_op_fd(op: *const weida_amqp_session_attach_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_attach_op_fd(
+    op: *const weida_amqp_session_attach_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -155,7 +163,12 @@ pub unsafe extern "C" fn weida_amqp_session_attach_op_wait(
         let h = unsafe { borrow(op) }?;
         let v = h.op.wait(timeout_ms)?;
         // SAFETY: `out_link` passed `out_ptr`.
-        unsafe { write_out(out_link, into_handle(weida_amqp_link::new(v, h.reactor.clone()))) };
+        unsafe {
+            write_out(
+                out_link,
+                into_handle(weida_amqp_link::new(v, h.reactor.clone())),
+            )
+        };
         Ok(0)
     })
 }
@@ -222,7 +235,10 @@ pub unsafe extern "C" fn weida_amqp_session_flow(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_flow_op_fd(op: *const weida_amqp_session_flow_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_flow_op_fd(
+    op: *const weida_amqp_session_flow_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -235,7 +251,10 @@ pub unsafe extern "C" fn weida_amqp_session_flow_op_fd(op: *const weida_amqp_ses
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_flow_op_wait(op: *const weida_amqp_session_flow_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_flow_op_wait(
+    op: *const weida_amqp_session_flow_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -310,7 +329,10 @@ pub unsafe extern "C" fn weida_amqp_session_end(
 ///
 /// `op` is NULL or a live op; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_end_op_fd(op: *const weida_amqp_session_end_op, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_end_op_fd(
+    op: *const weida_amqp_session_end_op,
+    out: *mut i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { op_fd(op, out) }
 }
@@ -323,7 +345,10 @@ pub unsafe extern "C" fn weida_amqp_session_end_op_fd(op: *const weida_amqp_sess
 ///
 /// `op` is NULL or a live op.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_end_op_wait(op: *const weida_amqp_session_end_op, timeout_ms: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_end_op_wait(
+    op: *const weida_amqp_session_end_op,
+    timeout_ms: i64,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let h = unsafe { borrow(op) }?;
@@ -453,7 +478,10 @@ pub unsafe extern "C" fn weida_amqp_session_may_send(h: *const weida_amqp_sessio
 ///
 /// `h` is NULL or a live session; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_events_fd(h: *const weida_amqp_session, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_events_fd(
+    h: *const weida_amqp_session,
+    out: *mut i64,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
@@ -506,9 +534,13 @@ pub unsafe extern "C" fn weida_amqp_session_next_event(
 ///
 /// `h` is NULL or a live state.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_state_is_usable(h: *const weida_amqp_session_state) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_state_is_usable(
+    h: *const weida_amqp_session_state,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.is_usable())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.is_usable()))
+    })
 }
 
 /// `SessionState::is_discarding`: incoming frames are discarded rather than
@@ -518,9 +550,13 @@ pub unsafe extern "C" fn weida_amqp_session_state_is_usable(h: *const weida_amqp
 ///
 /// `h` is NULL or a live state.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_state_is_discarding(h: *const weida_amqp_session_state) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_state_is_discarding(
+    h: *const weida_amqp_session_state,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.is_discarding())))
+    guard_or(0, || {
+        unsafe { borrow(h) }.map_or(0, |h| c_int::from(h.value.is_discarding()))
+    })
 }
 
 /// The state's kind, a `WEIDA_AMQP_SESSION_STATE_*` constant; -1 for NULL.
@@ -529,7 +565,9 @@ pub unsafe extern "C" fn weida_amqp_session_state_is_discarding(h: *const weida_
 ///
 /// `h` is NULL or a live state.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_state_kind(h: *const weida_amqp_session_state) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_state_kind(
+    h: *const weida_amqp_session_state,
+) -> c_int {
     use crate::values::{
         WEIDA_AMQP_SESSION_STATE_BEGINNING, WEIDA_AMQP_SESSION_STATE_BEGUN,
         WEIDA_AMQP_SESSION_STATE_DISCARDING, WEIDA_AMQP_SESSION_STATE_ENDED,
@@ -593,7 +631,9 @@ pub unsafe extern "C" fn weida_amqp_session_state_drop(h: *mut weida_amqp_sessio
 ///
 /// `h` is NULL or a live event.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_event_kind(h: *const weida_amqp_session_event) -> c_int {
+pub unsafe extern "C" fn weida_amqp_session_event_kind(
+    h: *const weida_amqp_session_event,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
         unsafe { borrow(h) }.map_or(-1, |_| crate::values::WEIDA_AMQP_SESSION_EVENT_ENDED)

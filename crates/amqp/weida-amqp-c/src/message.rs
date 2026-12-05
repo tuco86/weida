@@ -206,8 +206,16 @@ impl OwnedMessage {
         };
         Ok(OwnedMessage {
             header: message.header,
-            delivery_annotations: message.delivery_annotations.as_ref().map(keep_map).transpose()?,
-            message_annotations: message.message_annotations.as_ref().map(keep_map).transpose()?,
+            delivery_annotations: message
+                .delivery_annotations
+                .as_ref()
+                .map(keep_map)
+                .transpose()?,
+            message_annotations: message
+                .message_annotations
+                .as_ref()
+                .map(keep_map)
+                .transpose()?,
             properties,
             application_properties,
             body: match &message.body {
@@ -255,7 +263,9 @@ impl OwnedMessage {
             }),
             body: match &self.body {
                 OwnedBody::Empty => Body::Empty,
-                OwnedBody::Data(sections) => Body::Data(sections.iter().map(Vec::as_slice).collect()),
+                OwnedBody::Data(sections) => {
+                    Body::Data(sections.iter().map(Vec::as_slice).collect())
+                }
                 OwnedBody::Sequence(items) => {
                     Body::Sequence(items.iter().map(OwnedValue::value).collect())
                 }
@@ -540,7 +550,14 @@ pub unsafe extern "C" fn weida_amqp_message_encode(
         let m = unsafe { borrow(m) }?;
         let payload = m.get().encode().map_err(fail)?;
         // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(weida_amqp_bytes { data: payload.into() })) };
+        unsafe {
+            write_out(
+                out,
+                into_handle(weida_amqp_bytes {
+                    data: payload.into(),
+                }),
+            )
+        };
         Ok(0)
     })
 }
@@ -607,7 +624,9 @@ pub unsafe extern "C" fn weida_amqp_bytes_drop(b: *mut weida_amqp_bytes) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_message_has_header(m: *const weida_amqp_message) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(m) }.map_or(0, |m| c_int::from(m.read(|x| x.header.is_some()))))
+    guard_or(0, || {
+        unsafe { borrow(m) }.map_or(0, |m| c_int::from(m.read(|x| x.header.is_some())))
+    })
 }
 
 /// Removes the `header` section: every field is its default again.
@@ -627,7 +646,10 @@ pub unsafe extern "C" fn weida_amqp_message_clear_header(m: *const weida_amqp_me
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_durable(m: *const weida_amqp_message, v: c_int) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_durable(
+    m: *const weida_amqp_message,
+    v: c_int,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.header_mut().durable = v != 0) }
 }
@@ -640,7 +662,11 @@ pub unsafe extern "C" fn weida_amqp_message_set_durable(m: *const weida_amqp_mes
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_message_durable(m: *const weida_amqp_message) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(m) }.map_or(0, |m| m.read(|x| c_int::from(x.header.unwrap_or_default().durable))))
+    guard_or(0, || {
+        unsafe { borrow(m) }.map_or(0, |m| {
+            m.read(|x| c_int::from(x.header.unwrap_or_default().durable))
+        })
+    })
 }
 
 /// Sets `Header::priority: higher is higher; 4 is the default` (the header section is made if there was none).
@@ -649,7 +675,10 @@ pub unsafe extern "C" fn weida_amqp_message_durable(m: *const weida_amqp_message
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_priority(m: *const weida_amqp_message, v: u8) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_priority(
+    m: *const weida_amqp_message,
+    v: u8,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.header_mut().priority = v) }
 }
@@ -662,7 +691,11 @@ pub unsafe extern "C" fn weida_amqp_message_set_priority(m: *const weida_amqp_me
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_message_priority(m: *const weida_amqp_message) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(4, || unsafe { borrow(m) }.map_or(4, |m| m.read(|x| c_int::from(x.header.unwrap_or_default().priority))))
+    guard_or(4, || {
+        unsafe { borrow(m) }.map_or(4, |m| {
+            m.read(|x| c_int::from(x.header.unwrap_or_default().priority))
+        })
+    })
 }
 
 /// Sets `Header::first_acquirer: 0 is false, any other value true` (the header section is made if there was none).
@@ -671,7 +704,10 @@ pub unsafe extern "C" fn weida_amqp_message_priority(m: *const weida_amqp_messag
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_first_acquirer(m: *const weida_amqp_message, v: c_int) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_first_acquirer(
+    m: *const weida_amqp_message,
+    v: c_int,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.header_mut().first_acquirer = v != 0) }
 }
@@ -684,7 +720,11 @@ pub unsafe extern "C" fn weida_amqp_message_set_first_acquirer(m: *const weida_a
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_message_first_acquirer(m: *const weida_amqp_message) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(m) }.map_or(0, |m| m.read(|x| c_int::from(x.header.unwrap_or_default().first_acquirer))))
+    guard_or(0, || {
+        unsafe { borrow(m) }.map_or(0, |m| {
+            m.read(|x| c_int::from(x.header.unwrap_or_default().first_acquirer))
+        })
+    })
 }
 
 /// Sets `Header::delivery_count: prior unsuccessful attempts` (the header section is made if there was none).
@@ -693,7 +733,10 @@ pub unsafe extern "C" fn weida_amqp_message_first_acquirer(m: *const weida_amqp_
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_delivery_count(m: *const weida_amqp_message, v: u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_delivery_count(
+    m: *const weida_amqp_message,
+    v: u32,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.header_mut().delivery_count = v) }
 }
@@ -706,7 +749,11 @@ pub unsafe extern "C" fn weida_amqp_message_set_delivery_count(m: *const weida_a
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_message_delivery_count(m: *const weida_amqp_message) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(m) }.map_or(0, |m| m.read(|x| x.header.unwrap_or_default().delivery_count)))
+    guard_or(0, || {
+        unsafe { borrow(m) }.map_or(0, |m| {
+            m.read(|x| x.header.unwrap_or_default().delivery_count)
+        })
+    })
 }
 
 /// Sets `Header::ttl` in milliseconds, or none for a negative value (R7).
@@ -716,7 +763,10 @@ pub unsafe extern "C" fn weida_amqp_message_delivery_count(m: *const weida_amqp_
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_ttl_ms(m: *const weida_amqp_message, v: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_ttl_ms(
+    m: *const weida_amqp_message,
+    v: i64,
+) -> c_int {
     guard(|| {
         let ttl = match optional(v) {
             None => None,
@@ -783,7 +833,11 @@ pub unsafe extern "C" fn weida_amqp_message_to(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.props().and_then(|p| p.to.as_deref()).map(|s| s.as_bytes().to_vec()))
+                m.text(len_out, |x| {
+                    x.props()
+                        .and_then(|p| p.to.as_deref())
+                        .map(|s| s.as_bytes().to_vec())
+                })
             },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
@@ -829,7 +883,11 @@ pub unsafe extern "C" fn weida_amqp_message_subject(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.props().and_then(|p| p.subject.as_deref()).map(|s| s.as_bytes().to_vec()))
+                m.text(len_out, |x| {
+                    x.props()
+                        .and_then(|p| p.subject.as_deref())
+                        .map(|s| s.as_bytes().to_vec())
+                })
             },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
@@ -875,7 +933,11 @@ pub unsafe extern "C" fn weida_amqp_message_reply_to(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.props().and_then(|p| p.reply_to.as_deref()).map(|s| s.as_bytes().to_vec()))
+                m.text(len_out, |x| {
+                    x.props()
+                        .and_then(|p| p.reply_to.as_deref())
+                        .map(|s| s.as_bytes().to_vec())
+                })
             },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
@@ -921,7 +983,11 @@ pub unsafe extern "C" fn weida_amqp_message_content_type(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.props().and_then(|p| p.content_type.as_deref()).map(|s| s.as_bytes().to_vec()))
+                m.text(len_out, |x| {
+                    x.props()
+                        .and_then(|p| p.content_type.as_deref())
+                        .map(|s| s.as_bytes().to_vec())
+                })
             },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
@@ -967,7 +1033,11 @@ pub unsafe extern "C" fn weida_amqp_message_content_encoding(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.props().and_then(|p| p.content_encoding.as_deref()).map(|s| s.as_bytes().to_vec()))
+                m.text(len_out, |x| {
+                    x.props()
+                        .and_then(|p| p.content_encoding.as_deref())
+                        .map(|s| s.as_bytes().to_vec())
+                })
             },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
@@ -1013,7 +1083,11 @@ pub unsafe extern "C" fn weida_amqp_message_group_id(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.props().and_then(|p| p.group_id.as_deref()).map(|s| s.as_bytes().to_vec()))
+                m.text(len_out, |x| {
+                    x.props()
+                        .and_then(|p| p.group_id.as_deref())
+                        .map(|s| s.as_bytes().to_vec())
+                })
             },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
@@ -1059,7 +1133,11 @@ pub unsafe extern "C" fn weida_amqp_message_reply_to_group_id(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.props().and_then(|p| p.reply_to_group_id.as_deref()).map(|s| s.as_bytes().to_vec()))
+                m.text(len_out, |x| {
+                    x.props()
+                        .and_then(|p| p.reply_to_group_id.as_deref())
+                        .map(|s| s.as_bytes().to_vec())
+                })
             },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
@@ -1106,7 +1184,9 @@ pub unsafe extern "C" fn weida_amqp_message_user_id(
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(m) => unsafe { m.text(len_out, |x| x.props().and_then(|p| p.user_id.clone())) }.cast(),
+            Ok(m) => {
+                unsafe { m.text(len_out, |x| x.props().and_then(|p| p.user_id.clone())) }.cast()
+            }
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) }.cast(),
         }
@@ -1119,7 +1199,10 @@ pub unsafe extern "C" fn weida_amqp_message_user_id(
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_absolute_expiry_time(m: *const weida_amqp_message, v: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_absolute_expiry_time(
+    m: *const weida_amqp_message,
+    v: i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().absolute_expiry_time = Some(v)) }
 }
@@ -1130,7 +1213,9 @@ pub unsafe extern "C" fn weida_amqp_message_set_absolute_expiry_time(m: *const w
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_clear_absolute_expiry_time(m: *const weida_amqp_message) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_clear_absolute_expiry_time(
+    m: *const weida_amqp_message,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().absolute_expiry_time = None) }
 }
@@ -1141,7 +1226,10 @@ pub unsafe extern "C" fn weida_amqp_message_clear_absolute_expiry_time(m: *const
 ///
 /// `m` is NULL or a live message; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_absolute_expiry_time(m: *const weida_amqp_message, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_absolute_expiry_time(
+    m: *const weida_amqp_message,
+    out: *mut i64,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
@@ -1163,7 +1251,10 @@ pub unsafe extern "C" fn weida_amqp_message_absolute_expiry_time(m: *const weida
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_creation_time(m: *const weida_amqp_message, v: i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_creation_time(
+    m: *const weida_amqp_message,
+    v: i64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().creation_time = Some(v)) }
 }
@@ -1174,7 +1265,9 @@ pub unsafe extern "C" fn weida_amqp_message_set_creation_time(m: *const weida_am
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_clear_creation_time(m: *const weida_amqp_message) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_clear_creation_time(
+    m: *const weida_amqp_message,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().creation_time = None) }
 }
@@ -1185,7 +1278,10 @@ pub unsafe extern "C" fn weida_amqp_message_clear_creation_time(m: *const weida_
 ///
 /// `m` is NULL or a live message; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_creation_time(m: *const weida_amqp_message, out: *mut i64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_creation_time(
+    m: *const weida_amqp_message,
+    out: *mut i64,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
@@ -1207,7 +1303,10 @@ pub unsafe extern "C" fn weida_amqp_message_creation_time(m: *const weida_amqp_m
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_group_sequence(m: *const weida_amqp_message, v: u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_group_sequence(
+    m: *const weida_amqp_message,
+    v: u32,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().group_sequence = Some(v)) }
 }
@@ -1218,7 +1317,9 @@ pub unsafe extern "C" fn weida_amqp_message_set_group_sequence(m: *const weida_a
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_clear_group_sequence(m: *const weida_amqp_message) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_clear_group_sequence(
+    m: *const weida_amqp_message,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().group_sequence = None) }
 }
@@ -1229,7 +1330,10 @@ pub unsafe extern "C" fn weida_amqp_message_clear_group_sequence(m: *const weida
 ///
 /// `m` is NULL or a live message; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_group_sequence(m: *const weida_amqp_message, out: *mut u32) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_group_sequence(
+    m: *const weida_amqp_message,
+    out: *mut u32,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
@@ -1251,7 +1355,10 @@ pub unsafe extern "C" fn weida_amqp_message_group_sequence(m: *const weida_amqp_
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_message_id_ulong(m: *const weida_amqp_message, v: u64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_message_id_ulong(
+    m: *const weida_amqp_message,
+    v: u64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().message_id = Some(Id::Ulong(v))) }
 }
@@ -1262,7 +1369,10 @@ pub unsafe extern "C" fn weida_amqp_message_set_message_id_ulong(m: *const weida
 ///
 /// `m` is NULL or a live message; `v` is NULL or 16 readable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_message_id_uuid(m: *const weida_amqp_message, v: *const u8) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_message_id_uuid(
+    m: *const weida_amqp_message,
+    v: *const u8,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v: [u8; 16] = unsafe { bytes(v, 16) }?.try_into().expect("16 bytes");
@@ -1326,7 +1436,9 @@ pub unsafe extern "C" fn weida_amqp_message_set_message_id_string(
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_clear_message_id(m: *const weida_amqp_message) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_clear_message_id(
+    m: *const weida_amqp_message,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().message_id = None) }
 }
@@ -1342,7 +1454,11 @@ pub unsafe extern "C" fn weida_amqp_message_message_id_kind(m: *const weida_amqp
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
         unsafe { borrow(m) }.map_or(-1, |m| {
-            m.read(|x| x.props().and_then(|p| p.message_id.as_ref()).map_or(-1, |id| message_id_kind(&id.borrowed())))
+            m.read(|x| {
+                x.props()
+                    .and_then(|p| p.message_id.as_ref())
+                    .map_or(-1, |id| message_id_kind(&id.borrowed()))
+            })
         })
     })
 }
@@ -1354,7 +1470,10 @@ pub unsafe extern "C" fn weida_amqp_message_message_id_kind(m: *const weida_amqp
 ///
 /// `m` is NULL or a live message; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_message_id_ulong(m: *const weida_amqp_message, out: *mut u64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_message_id_ulong(
+    m: *const weida_amqp_message,
+    out: *mut u64,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
@@ -1380,7 +1499,10 @@ pub unsafe extern "C" fn weida_amqp_message_message_id_ulong(m: *const weida_amq
 ///
 /// `m` is NULL or a live message; `out` is NULL or 16 writable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_message_id_uuid(m: *const weida_amqp_message, out: *mut u8) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_message_id_uuid(
+    m: *const weida_amqp_message,
+    out: *mut u8,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
@@ -1416,9 +1538,11 @@ pub unsafe extern "C" fn weida_amqp_message_message_id_binary(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| match x.props().and_then(|p| p.message_id.as_ref()) {
-                    Some(Id::Binary(v)) => Some(v.clone()),
-                    _ => None,
+                m.text(len_out, |x| {
+                    match x.props().and_then(|p| p.message_id.as_ref()) {
+                        Some(Id::Binary(v)) => Some(v.clone()),
+                        _ => None,
+                    }
                 })
             }
             .cast(),
@@ -1444,9 +1568,11 @@ pub unsafe extern "C" fn weida_amqp_message_message_id_string(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| match x.props().and_then(|p| p.message_id.as_ref()) {
-                    Some(Id::String(v)) => Some(v.clone().into_bytes()),
-                    _ => None,
+                m.text(len_out, |x| {
+                    match x.props().and_then(|p| p.message_id.as_ref()) {
+                        Some(Id::String(v)) => Some(v.clone().into_bytes()),
+                        _ => None,
+                    }
                 })
             },
             // SAFETY: forwarded from this function's contract.
@@ -1461,7 +1587,10 @@ pub unsafe extern "C" fn weida_amqp_message_message_id_string(
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_correlation_id_ulong(m: *const weida_amqp_message, v: u64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_correlation_id_ulong(
+    m: *const weida_amqp_message,
+    v: u64,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().correlation_id = Some(Id::Ulong(v))) }
 }
@@ -1472,7 +1601,10 @@ pub unsafe extern "C" fn weida_amqp_message_set_correlation_id_ulong(m: *const w
 ///
 /// `m` is NULL or a live message; `v` is NULL or 16 readable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_set_correlation_id_uuid(m: *const weida_amqp_message, v: *const u8) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_set_correlation_id_uuid(
+    m: *const weida_amqp_message,
+    v: *const u8,
+) -> c_int {
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let v: [u8; 16] = unsafe { bytes(v, 16) }?.try_into().expect("16 bytes");
@@ -1536,7 +1668,9 @@ pub unsafe extern "C" fn weida_amqp_message_set_correlation_id_string(
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_clear_correlation_id(m: *const weida_amqp_message) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_clear_correlation_id(
+    m: *const weida_amqp_message,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     unsafe { update(m, |x| x.props_mut().correlation_id = None) }
 }
@@ -1548,11 +1682,17 @@ pub unsafe extern "C" fn weida_amqp_message_clear_correlation_id(m: *const weida
 ///
 /// `m` is NULL or a live message.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_correlation_id_kind(m: *const weida_amqp_message) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_correlation_id_kind(
+    m: *const weida_amqp_message,
+) -> c_int {
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
         unsafe { borrow(m) }.map_or(-1, |m| {
-            m.read(|x| x.props().and_then(|p| p.correlation_id.as_ref()).map_or(-1, |id| message_id_kind(&id.borrowed())))
+            m.read(|x| {
+                x.props()
+                    .and_then(|p| p.correlation_id.as_ref())
+                    .map_or(-1, |id| message_id_kind(&id.borrowed()))
+            })
         })
     })
 }
@@ -1564,15 +1704,20 @@ pub unsafe extern "C" fn weida_amqp_message_correlation_id_kind(m: *const weida_
 ///
 /// `m` is NULL or a live message; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_correlation_id_ulong(m: *const weida_amqp_message, out: *mut u64) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_correlation_id_ulong(
+    m: *const weida_amqp_message,
+    out: *mut u64,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let m = unsafe { borrow(m) }?;
-        match m.read(|x| match x.props().and_then(|p| p.correlation_id.as_ref()) {
-            Some(Id::Ulong(v)) => Some(*v),
-            _ => None,
-        }) {
+        match m.read(
+            |x| match x.props().and_then(|p| p.correlation_id.as_ref()) {
+                Some(Id::Ulong(v)) => Some(*v),
+                _ => None,
+            },
+        ) {
             Some(v) => {
                 // SAFETY: `out` passed `out_ptr`.
                 unsafe { write_out(out, v) };
@@ -1590,15 +1735,20 @@ pub unsafe extern "C" fn weida_amqp_message_correlation_id_ulong(m: *const weida
 ///
 /// `m` is NULL or a live message; `out` is NULL or 16 writable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_message_correlation_id_uuid(m: *const weida_amqp_message, out: *mut u8) -> c_int {
+pub unsafe extern "C" fn weida_amqp_message_correlation_id_uuid(
+    m: *const weida_amqp_message,
+    out: *mut u8,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let m = unsafe { borrow(m) }?;
-        match m.read(|x| match x.props().and_then(|p| p.correlation_id.as_ref()) {
-            Some(Id::Uuid(v)) => Some(*v),
-            _ => None,
-        }) {
+        match m.read(
+            |x| match x.props().and_then(|p| p.correlation_id.as_ref()) {
+                Some(Id::Uuid(v)) => Some(*v),
+                _ => None,
+            },
+        ) {
             Some(v) => {
                 // SAFETY: `out` passed `out_ptr` and is 16 writable bytes.
                 unsafe { out.copy_from_nonoverlapping(v.as_ptr(), 16) };
@@ -1626,9 +1776,11 @@ pub unsafe extern "C" fn weida_amqp_message_correlation_id_binary(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| match x.props().and_then(|p| p.correlation_id.as_ref()) {
-                    Some(Id::Binary(v)) => Some(v.clone()),
-                    _ => None,
+                m.text(len_out, |x| {
+                    match x.props().and_then(|p| p.correlation_id.as_ref()) {
+                        Some(Id::Binary(v)) => Some(v.clone()),
+                        _ => None,
+                    }
                 })
             }
             .cast(),
@@ -1654,9 +1806,11 @@ pub unsafe extern "C" fn weida_amqp_message_correlation_id_string(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| match x.props().and_then(|p| p.correlation_id.as_ref()) {
-                    Some(Id::String(v)) => Some(v.clone().into_bytes()),
-                    _ => None,
+                m.text(len_out, |x| {
+                    match x.props().and_then(|p| p.correlation_id.as_ref()) {
+                        Some(Id::String(v)) => Some(v.clone().into_bytes()),
+                        _ => None,
+                    }
                 })
             },
             // SAFETY: forwarded from this function's contract.
@@ -1709,7 +1863,14 @@ pub unsafe extern "C" fn weida_amqp_message_delivery_annotations(
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(m) => unsafe { m.text(len_out, |x| x.delivery_annotations.as_ref().map(|v| v.as_bytes().to_vec())) }.cast(),
+            Ok(m) => unsafe {
+                m.text(len_out, |x| {
+                    x.delivery_annotations
+                        .as_ref()
+                        .map(|v| v.as_bytes().to_vec())
+                })
+            }
+            .cast(),
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) }.cast(),
         }
@@ -1760,7 +1921,14 @@ pub unsafe extern "C" fn weida_amqp_message_message_annotations(
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(m) => unsafe { m.text(len_out, |x| x.message_annotations.as_ref().map(|v| v.as_bytes().to_vec())) }.cast(),
+            Ok(m) => unsafe {
+                m.text(len_out, |x| {
+                    x.message_annotations
+                        .as_ref()
+                        .map(|v| v.as_bytes().to_vec())
+                })
+            }
+            .cast(),
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) }.cast(),
         }
@@ -1811,7 +1979,12 @@ pub unsafe extern "C" fn weida_amqp_message_footer(
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(m) => unsafe { m.text(len_out, |x| x.footer.as_ref().map(|v| v.as_bytes().to_vec())) }.cast(),
+            Ok(m) => unsafe {
+                m.text(len_out, |x| {
+                    x.footer.as_ref().map(|v| v.as_bytes().to_vec())
+                })
+            }
+            .cast(),
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) }.cast(),
         }
@@ -1832,7 +2005,9 @@ impl OwnedMessage {
     }
 
     fn property(&self, index: usize) -> Option<&(String, OwnedValue)> {
-        self.application_properties.as_ref().and_then(|e| e.get(index))
+        self.application_properties
+            .as_ref()
+            .and_then(|e| e.get(index))
     }
 }
 
@@ -2102,7 +2277,9 @@ pub unsafe extern "C" fn weida_amqp_message_has_application_properties(
 ) -> c_int {
     // SAFETY: forwarded from this function's contract.
     guard_or(0, || {
-        unsafe { borrow(m) }.map_or(0, |m| c_int::from(m.read(|x| x.application_properties.is_some())))
+        unsafe { borrow(m) }.map_or(0, |m| {
+            c_int::from(m.read(|x| x.application_properties.is_some()))
+        })
     })
 }
 
@@ -2138,7 +2315,11 @@ pub unsafe extern "C" fn weida_amqp_message_property_key(
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(m) => unsafe { m.text(len_out, |x| x.property(index).map(|(k, _)| k.clone().into_bytes())) },
+            Ok(m) => unsafe {
+                m.text(len_out, |x| {
+                    x.property(index).map(|(k, _)| k.clone().into_bytes())
+                })
+            },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
         }
@@ -2159,7 +2340,10 @@ pub unsafe extern "C" fn weida_amqp_message_property_kind(
     // SAFETY: forwarded from this function's contract.
     guard_or(-1, || {
         unsafe { borrow(m) }.map_or(-1, |m| {
-            m.read(|x| x.property(index).map_or(-1, |(_, v)| value_kind(&v.value())))
+            m.read(|x| {
+                x.property(index)
+                    .map_or(-1, |(_, v)| value_kind(&v.value()))
+            })
         })
     })
 }
@@ -2180,7 +2364,12 @@ pub unsafe extern "C" fn weida_amqp_message_property_encoded(
         // SAFETY: forwarded from this function's contract.
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
-            Ok(m) => unsafe { m.text(len_out, |x| x.property(index).map(|(_, v)| v.as_bytes().to_vec())) }.cast(),
+            Ok(m) => unsafe {
+                m.text(len_out, |x| {
+                    x.property(index).map(|(_, v)| v.as_bytes().to_vec())
+                })
+            }
+            .cast(),
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) }.cast(),
         }
@@ -2203,10 +2392,12 @@ pub unsafe extern "C" fn weida_amqp_message_property_boolean(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let m = unsafe { borrow(m) }?;
-        match m.read(|x| x.property(index).and_then(|(_, v)| match v.value() {
-            Value::Boolean(b) => Some(c_int::from(b)),
-            _ => None,
-        })) {
+        match m.read(|x| {
+            x.property(index).and_then(|(_, v)| match v.value() {
+                Value::Boolean(b) => Some(c_int::from(b)),
+                _ => None,
+            })
+        }) {
             Some(v) => {
                 // SAFETY: `out` passed `out_ptr`.
                 unsafe { write_out(out, v) };
@@ -2233,13 +2424,15 @@ pub unsafe extern "C" fn weida_amqp_message_property_long(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let m = unsafe { borrow(m) }?;
-        match m.read(|x| x.property(index).and_then(|(_, v)| match v.value() {
-            Value::Byte(n) => Some(i64::from(n)),
-            Value::Short(n) => Some(i64::from(n)),
-            Value::Int(n) => Some(i64::from(n)),
-            Value::Long(n) | Value::Timestamp(n) => Some(n),
-            _ => None,
-        })) {
+        match m.read(|x| {
+            x.property(index).and_then(|(_, v)| match v.value() {
+                Value::Byte(n) => Some(i64::from(n)),
+                Value::Short(n) => Some(i64::from(n)),
+                Value::Int(n) => Some(i64::from(n)),
+                Value::Long(n) | Value::Timestamp(n) => Some(n),
+                _ => None,
+            })
+        }) {
             Some(v) => {
                 // SAFETY: `out` passed `out_ptr`.
                 unsafe { write_out(out, v) };
@@ -2266,13 +2459,15 @@ pub unsafe extern "C" fn weida_amqp_message_property_ulong(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let m = unsafe { borrow(m) }?;
-        match m.read(|x| x.property(index).and_then(|(_, v)| match v.value() {
-            Value::Ubyte(n) => Some(u64::from(n)),
-            Value::Ushort(n) => Some(u64::from(n)),
-            Value::Uint(n) => Some(u64::from(n)),
-            Value::Ulong(n) => Some(n),
-            _ => None,
-        })) {
+        match m.read(|x| {
+            x.property(index).and_then(|(_, v)| match v.value() {
+                Value::Ubyte(n) => Some(u64::from(n)),
+                Value::Ushort(n) => Some(u64::from(n)),
+                Value::Uint(n) => Some(u64::from(n)),
+                Value::Ulong(n) => Some(n),
+                _ => None,
+            })
+        }) {
             Some(v) => {
                 // SAFETY: `out` passed `out_ptr`.
                 unsafe { write_out(out, v) };
@@ -2299,11 +2494,13 @@ pub unsafe extern "C" fn weida_amqp_message_property_double(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let m = unsafe { borrow(m) }?;
-        match m.read(|x| x.property(index).and_then(|(_, v)| match v.value() {
-            Value::Float(n) => Some(f64::from(n)),
-            Value::Double(n) => Some(n),
-            _ => None,
-        })) {
+        match m.read(|x| {
+            x.property(index).and_then(|(_, v)| match v.value() {
+                Value::Float(n) => Some(f64::from(n)),
+                Value::Double(n) => Some(n),
+                _ => None,
+            })
+        }) {
             Some(v) => {
                 // SAFETY: `out` passed `out_ptr`.
                 unsafe { write_out(out, v) };
@@ -2332,10 +2529,12 @@ pub unsafe extern "C" fn weida_amqp_message_property_string(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.property(index).and_then(|(_, v)| match v.value() {
-                    Value::String(s) | Value::Symbol(s) => Some(s.as_bytes().to_vec()),
-                    _ => None,
-                }))
+                m.text(len_out, |x| {
+                    x.property(index).and_then(|(_, v)| match v.value() {
+                        Value::String(s) | Value::Symbol(s) => Some(s.as_bytes().to_vec()),
+                        _ => None,
+                    })
+                })
             },
             // SAFETY: forwarded from this function's contract.
             Err(_) => unsafe { Texts::none(len_out) },
@@ -2361,11 +2560,13 @@ pub unsafe extern "C" fn weida_amqp_message_property_binary(
         match unsafe { borrow(m) } {
             // SAFETY: forwarded from this function's contract.
             Ok(m) => unsafe {
-                m.text(len_out, |x| x.property(index).and_then(|(_, v)| match v.value() {
-                    Value::Binary(b) => Some(b.to_vec()),
-                    Value::Uuid(u) => Some(u.to_vec()),
-                    _ => None,
-                }))
+                m.text(len_out, |x| {
+                    x.property(index).and_then(|(_, v)| match v.value() {
+                        Value::Binary(b) => Some(b.to_vec()),
+                        Value::Uuid(u) => Some(u.to_vec()),
+                        _ => None,
+                    })
+                })
             }
             .cast(),
             // SAFETY: forwarded from this function's contract.
@@ -2679,10 +2880,12 @@ impl weida_amqp_delivery {
 macro_rules! delivery_getter {
     ($h:expr, $fallback:expr, |$d:ident| $body:expr) => {
         // SAFETY: forwarded from the contract of the function this expands in.
-        guard_or($fallback, || unsafe { borrow($h) }.map_or($fallback, |h| {
-            let $d = &h.value;
-            $body
-        }))
+        guard_or($fallback, || {
+            unsafe { borrow($h) }.map_or($fallback, |h| {
+                let $d = &h.value;
+                $body
+            })
+        })
     };
 }
 
@@ -2844,7 +3047,9 @@ impl weida_amqp_sent {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_sent_delivery_id(s: *const weida_amqp_sent) -> u32 {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(s) }.map_or(0, |s| s.value.delivery_id))
+    guard_or(0, || {
+        unsafe { borrow(s) }.map_or(0, |s| s.value.delivery_id)
+    })
 }
 
 /// `Sent::delivery_tag`: the tag this end chose. `len_out` (NULL allowed)
@@ -2893,7 +3098,9 @@ pub unsafe extern "C" fn weida_amqp_sent_frames(s: *const weida_amqp_sent) -> us
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_amqp_sent_settled(s: *const weida_amqp_sent) -> c_int {
     // SAFETY: forwarded from this function's contract.
-    guard_or(0, || unsafe { borrow(s) }.map_or(0, |s| c_int::from(s.value.settled)))
+    guard_or(0, || {
+        unsafe { borrow(s) }.map_or(0, |s| c_int::from(s.value.settled))
+    })
 }
 
 /// Releases a send result. NULL does nothing.
@@ -2945,20 +3152,39 @@ mod tests {
             assert_eq!(weida_amqp_message_set_delivery_count(m, 2), 0);
             assert_eq!(weida_amqp_message_set_reply_to(m, c"inbox".as_ptr()), 0);
             assert_eq!(weida_amqp_message_set_user_id(m, b"u".as_ptr(), 1), 0);
-            assert_eq!(weida_amqp_message_set_message_id_uuid(m, [7u8; 16].as_ptr()), 0);
+            assert_eq!(
+                weida_amqp_message_set_message_id_uuid(m, [7u8; 16].as_ptr()),
+                0
+            );
             assert_eq!(weida_amqp_message_set_correlation_id_ulong(m, 42), 0);
             assert_eq!(weida_amqp_message_set_creation_time(m, -86_400_000), 0);
             assert_eq!(weida_amqp_message_set_group_sequence(m, 3), 0);
             assert_eq!(
-                weida_amqp_message_set_message_annotations(m, annotations.as_ptr(), annotations.len()),
+                weida_amqp_message_set_message_annotations(
+                    m,
+                    annotations.as_ptr(),
+                    annotations.len()
+                ),
                 0
             );
-            assert_eq!(weida_amqp_message_set_footer(m, annotations.as_ptr(), annotations.len()), 0);
+            assert_eq!(
+                weida_amqp_message_set_footer(m, annotations.as_ptr(), annotations.len()),
+                0
+            );
             assert_eq!(weida_amqp_message_add_body_data(m, b"one".as_ptr(), 3), 0);
             assert_eq!(weida_amqp_message_add_body_data(m, b"two".as_ptr(), 3), 0);
-            assert_eq!(weida_amqp_message_set_property_boolean(m, c"flag".as_ptr(), 1), 0);
-            assert_eq!(weida_amqp_message_set_property_long(m, c"n".as_ptr(), -5), 0);
-            assert_eq!(weida_amqp_message_set_property_string(m, c"s".as_ptr(), c"v".as_ptr()), 0);
+            assert_eq!(
+                weida_amqp_message_set_property_boolean(m, c"flag".as_ptr(), 1),
+                0
+            );
+            assert_eq!(
+                weida_amqp_message_set_property_long(m, c"n".as_ptr(), -5),
+                0
+            );
+            assert_eq!(
+                weida_amqp_message_set_property_string(m, c"s".as_ptr(), c"v".as_ptr()),
+                0
+            );
             // Setting a key again replaces it.
             assert_eq!(weida_amqp_message_set_property_long(m, c"n".as_ptr(), 6), 0);
 
@@ -2969,7 +3195,14 @@ mod tests {
             let mut back = null_mut();
             let (mut offset, mut bare, mut used) = (0, 0, 0);
             assert_eq!(
-                weida_amqp_message_decode(wire.as_ptr(), wire.len(), &mut back, &mut offset, &mut bare, &mut used),
+                weida_amqp_message_decode(
+                    wire.as_ptr(),
+                    wire.len(),
+                    &mut back,
+                    &mut offset,
+                    &mut bare,
+                    &mut used
+                ),
                 0
             );
             assert_eq!(used, wire.len());
@@ -2983,12 +3216,21 @@ mod tests {
             assert_eq!(weida_amqp_message_delivery_count(back), 2);
             let mut n = 0;
             let reply_to = weida_amqp_message_reply_to(back, &mut n);
-            assert_eq!(std::ffi::CStr::from_ptr(reply_to).to_str().expect("UTF-8"), "inbox");
+            assert_eq!(
+                std::ffi::CStr::from_ptr(reply_to).to_str().expect("UTF-8"),
+                "inbox"
+            );
             assert_eq!(n, 5);
             assert_eq!(view(weida_amqp_message_user_id(back, &mut n), n), b"u");
-            assert_eq!(weida_amqp_message_message_id_kind(back), WEIDA_AMQP_MESSAGE_ID_UUID);
+            assert_eq!(
+                weida_amqp_message_message_id_kind(back),
+                WEIDA_AMQP_MESSAGE_ID_UUID
+            );
             let mut uuid = [0u8; 16];
-            assert_eq!(weida_amqp_message_message_id_uuid(back, uuid.as_mut_ptr()), 1);
+            assert_eq!(
+                weida_amqp_message_message_id_uuid(back, uuid.as_mut_ptr()),
+                1
+            );
             assert_eq!(uuid, [7u8; 16]);
             let mut id = 0;
             assert_eq!(weida_amqp_message_correlation_id_ulong(back, &mut id), 1);
@@ -2998,13 +3240,25 @@ mod tests {
             assert_eq!(weida_amqp_message_creation_time(back, &mut created), 1);
             assert_eq!(created, -86_400_000);
             let mut expiry = 0;
-            assert_eq!(weida_amqp_message_absolute_expiry_time(back, &mut expiry), 0);
-            assert_eq!(view(weida_amqp_message_message_annotations(back, &mut n), n), annotations);
-            assert_eq!(view(weida_amqp_message_footer(back, &mut n), n), annotations);
+            assert_eq!(
+                weida_amqp_message_absolute_expiry_time(back, &mut expiry),
+                0
+            );
+            assert_eq!(
+                view(weida_amqp_message_message_annotations(back, &mut n), n),
+                annotations
+            );
+            assert_eq!(
+                view(weida_amqp_message_footer(back, &mut n), n),
+                annotations
+            );
             assert!(weida_amqp_message_delivery_annotations(back, &mut n).is_null());
             assert_eq!(weida_amqp_message_body_kind(back), WEIDA_AMQP_BODY_DATA);
             assert_eq!(weida_amqp_message_body_count(back), 2);
-            assert_eq!(view(weida_amqp_message_body_data(back, 1, &mut n), n), b"two");
+            assert_eq!(
+                view(weida_amqp_message_body_data(back, 1, &mut n), n),
+                b"two"
+            );
             assert!(weida_amqp_message_body_data(back, 2, &mut n).is_null());
 
             assert_eq!(weida_amqp_message_property_count(back), 3);
@@ -3014,18 +3268,27 @@ mod tests {
             let mut long = 0;
             assert_eq!(weida_amqp_message_property_long(back, 1, &mut long), 1);
             assert_eq!(long, 6);
-            assert_eq!(weida_amqp_message_property_kind(back, 2), WEIDA_AMQP_VALUE_STRING);
+            assert_eq!(
+                weida_amqp_message_property_kind(back, 2),
+                WEIDA_AMQP_VALUE_STRING
+            );
             assert_eq!(weida_amqp_message_property_long(back, 2, &mut long), 0);
             let s = weida_amqp_message_property_string(back, 2, &mut n);
             assert_eq!(std::ffi::CStr::from_ptr(s).to_str().expect("UTF-8"), "v");
             assert_eq!(weida_amqp_message_property_kind(back, 3), -1);
-            assert_eq!(weida_amqp_message_remove_property(back, c"flag".as_ptr()), 1);
+            assert_eq!(
+                weida_amqp_message_remove_property(back, c"flag".as_ptr()),
+                1
+            );
             assert_eq!(weida_amqp_message_property_count(back), 2);
 
             // A getter's pointer outlives the next setter.
             let before = weida_amqp_message_reply_to(back, &mut n);
             assert_eq!(weida_amqp_message_set_reply_to(back, c"other".as_ptr()), 0);
-            assert_eq!(std::ffi::CStr::from_ptr(before).to_str().expect("UTF-8"), "inbox");
+            assert_eq!(
+                std::ffi::CStr::from_ptr(before).to_str().expect("UTF-8"),
+                "inbox"
+            );
 
             weida_amqp_message_drop(back);
             weida_amqp_bytes_drop(payload);
@@ -3040,7 +3303,10 @@ mod tests {
         let mut m = null_mut();
         // SAFETY: live handles and readable bytes; dropped once.
         unsafe {
-            assert_eq!(weida_amqp_message_new_value(map.as_ptr(), map.len(), &mut m), 0);
+            assert_eq!(
+                weida_amqp_message_new_value(map.as_ptr(), map.len(), &mut m),
+                0
+            );
             assert_eq!(weida_amqp_message_body_kind(m), WEIDA_AMQP_BODY_VALUE);
             assert_eq!(weida_amqp_message_body_value_kind(m), WEIDA_AMQP_VALUE_MAP);
             let mut n = 0;
@@ -3052,8 +3318,14 @@ mod tests {
                 "not a mix"
             );
             assert_eq!(weida_amqp_message_clear_body(m), 0);
-            assert_eq!(weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()), 0);
-            assert_eq!(weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()), 0);
+            assert_eq!(
+                weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()),
+                0
+            );
+            assert_eq!(
+                weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()),
+                0
+            );
             assert_eq!(weida_amqp_message_body_kind(m), WEIDA_AMQP_BODY_SEQUENCE);
             assert_eq!(weida_amqp_message_body_count(m), 2);
             let mut wire = null_mut();
@@ -3062,10 +3334,20 @@ mod tests {
             let bytes = view(weida_amqp_bytes_data(wire, &mut len), len);
             let mut back = null_mut();
             assert_eq!(
-                weida_amqp_message_decode(bytes.as_ptr(), bytes.len(), &mut back, null_mut(), null_mut(), null_mut()),
+                weida_amqp_message_decode(
+                    bytes.as_ptr(),
+                    bytes.len(),
+                    &mut back,
+                    null_mut(),
+                    null_mut(),
+                    null_mut()
+                ),
                 0
             );
-            assert_eq!(view(weida_amqp_message_body_encoded(back, 1, &mut n), n), list);
+            assert_eq!(
+                view(weida_amqp_message_body_encoded(back, 1, &mut n), n),
+                list
+            );
             weida_amqp_message_drop(back);
             weida_amqp_bytes_drop(wire);
             weida_amqp_message_drop(m);
@@ -3086,7 +3368,10 @@ mod tests {
                 weida_amqp_message_set_message_annotations,
                 weida_amqp_message_set_footer,
             ] {
-                assert_eq!(set(m, uint.as_ptr(), uint.len()), -WEIDA_AMQP_ECONFIGURATION);
+                assert_eq!(
+                    set(m, uint.as_ptr(), uint.len()),
+                    -WEIDA_AMQP_ECONFIGURATION
+                );
                 assert_eq!(set(m, [0xff].as_ptr(), 1), -WEIDA_AMQP_EDECODE);
                 assert_eq!(set(m, map.as_ptr(), map.len()), 0);
                 assert_eq!(set(m, null(), 0), 0, "NULL removes the section");
@@ -3094,7 +3379,12 @@ mod tests {
             // Application properties are simple values.
             for refused in [&list, &map] {
                 assert_eq!(
-                    weida_amqp_message_set_property_encoded(m, c"k".as_ptr(), refused.as_ptr(), refused.len()),
+                    weida_amqp_message_set_property_encoded(
+                        m,
+                        c"k".as_ptr(),
+                        refused.as_ptr(),
+                        refused.len()
+                    ),
                     -WEIDA_AMQP_ECONFIGURATION
                 );
             }
@@ -3102,7 +3392,15 @@ mod tests {
                 weida_amqp_message_set_property_encoded(m, c"k".as_ptr(), [0xff].as_ptr(), 1),
                 -WEIDA_AMQP_EDECODE
             );
-            assert_eq!(weida_amqp_message_set_property_encoded(m, c"k".as_ptr(), uint.as_ptr(), uint.len()), 0);
+            assert_eq!(
+                weida_amqp_message_set_property_encoded(
+                    m,
+                    c"k".as_ptr(),
+                    uint.as_ptr(),
+                    uint.len()
+                ),
+                0
+            );
             assert_eq!(weida_amqp_message_property_count(m), 1);
             // A sequence section is a list; the three body kinds do not mix.
             assert_eq!(
@@ -3114,21 +3412,40 @@ mod tests {
                 weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()),
                 -WEIDA_AMQP_ECONFIGURATION
             );
-            assert_eq!(weida_amqp_message_set_body_value(m, [0xff].as_ptr(), 1), -WEIDA_AMQP_EDECODE);
+            assert_eq!(
+                weida_amqp_message_set_body_value(m, [0xff].as_ptr(), 1),
+                -WEIDA_AMQP_EDECODE
+            );
             // A ttl is a `uint`; a symbol is ASCII; a required pointer is not NULL.
-            assert_eq!(weida_amqp_message_set_ttl_ms(m, i64::from(u32::MAX) + 1), -WEIDA_AMQP_EINVAL);
+            assert_eq!(
+                weida_amqp_message_set_ttl_ms(m, i64::from(u32::MAX) + 1),
+                -WEIDA_AMQP_EINVAL
+            );
             assert_eq!(weida_amqp_message_set_ttl_ms(m, -1), 0);
             assert_eq!(weida_amqp_message_ttl_ms(m), -1);
             assert_eq!(
                 weida_amqp_message_set_property_symbol(m, c"k".as_ptr(), c"caf\u{e9}".as_ptr()),
                 -WEIDA_AMQP_EENCODE
             );
-            assert_eq!(weida_amqp_message_set_property_string(m, null(), c"v".as_ptr()), -WEIDA_AMQP_EINVAL);
-            assert_eq!(weida_amqp_message_set_message_id_uuid(m, null()), -WEIDA_AMQP_EINVAL);
+            assert_eq!(
+                weida_amqp_message_set_property_string(m, null(), c"v".as_ptr()),
+                -WEIDA_AMQP_EINVAL
+            );
+            assert_eq!(
+                weida_amqp_message_set_message_id_uuid(m, null()),
+                -WEIDA_AMQP_EINVAL
+            );
             // Bytes that are not a message do not decode.
             let mut out = null_mut();
             assert_eq!(
-                weida_amqp_message_decode([0x00, 0x53, 0x70, 0xff].as_ptr(), 4, &mut out, null_mut(), null_mut(), null_mut()),
+                weida_amqp_message_decode(
+                    [0x00, 0x53, 0x70, 0xff].as_ptr(),
+                    4,
+                    &mut out,
+                    null_mut(),
+                    null_mut(),
+                    null_mut()
+                ),
                 -WEIDA_AMQP_EDECODE
             );
             assert!(out.is_null());

@@ -4,9 +4,9 @@
 use std::ffi::{c_char, c_int};
 use std::sync::Mutex;
 
+use weida_amqp_rs::Error;
 use weida_c_core::tls::{ClientTlsBuilder, Verify};
 use weida_c_core::{borrow, bytes, cstr, guard, guard_void, release};
-use weida_amqp_rs::Error;
 
 use crate::error::fail;
 use weida_c_core::value::{Builder, create, wire};

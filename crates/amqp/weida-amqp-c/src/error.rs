@@ -4,8 +4,8 @@
 
 use std::ffi::{CStr, c_int};
 
-use weida_c_core::{Abi, Record};
 use weida_amqp_rs::Error;
+use weida_c_core::{Abi, Record};
 
 /// `Error::Io`: the transport failed; see `weida_amqp_last_error_os_code`.
 pub const WEIDA_AMQP_EIO: c_int = 1;
@@ -142,8 +142,8 @@ pub(crate) fn fail(e: Error) -> c_int {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use weida_amqp_codec::{DecodeError, EncodeError, ProtocolId, SaslCode};
     use weida_amqp_codec::protocol_header::Version;
+    use weida_amqp_codec::{DecodeError, EncodeError, ProtocolId, SaslCode};
     use weida_amqp_rs::Condition;
     use weida_c_core::{last_error_condition, last_error_os_code, last_error_reason};
 
