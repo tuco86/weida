@@ -30,15 +30,6 @@ import weida_nats
 from weida_nats import sync
 
 
-@pytest.fixture
-def server():
-    running = scripted.Server.start()
-    try:
-        yield running
-    finally:
-        running.stop()
-
-
 def connected(server, **options):
     return sync.connect("127.0.0.1", server.port, **options)
 
