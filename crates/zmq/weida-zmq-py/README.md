@@ -1,14 +1,42 @@
-# weida-zmq
+# weida-zmq for Python
 
-ZeroMQ for asyncio, on a Rust implementation of the protocol rather than on
-libzmq. No C library is linked and no shared object beyond the extension itself
-is needed.
+ZeroMQ for Python, synchronous and asyncio, over `libweida_zmq`: the C ABI of the Rust `weida-zmq`
+library, loaded through cffi. It speaks ZMTP 3.1 on its own: **no libzmq is linked** and no C
+library beyond the one in the wheel is needed. libzmq's errno vocabulary is exception classes, a
+message is one value, and a send on a socket that drops says what became of the message.
+
+- **libzmq's errno names as classes.** Every failure is a class under `weida_zmq.ZmqError`, named
+  for libzmq's errno, with `.errno` and `.cause`: `except EAGAIN` for a timeout, `except EFSM` for
+  a REQ socket out of step.
+- **Eleven socket types as eleven classes**, `ReqSocket` to `PairSocket`, over `tcp://`, `ipc://`
+  and `inproc://`, with PLAIN, CURVE and a ZAP handler that is an ordinary REP socket.
+- **A message is a value.** `Multipart` crosses whole, all frames or none.
+- **Every option row is reachable** by libzmq's own name, honoured or refused where it is set.
+- **Monitors and devices**: `socket.monitor()` is an async iterator of typed events, and
+  `proxy` and `proxy_steerable` run libzmq's devices.
+
+## Install
+
+```sh
+pip install weida-zmq
+```
+
+`weida-zmq` is published as wheels only. Each wheel contains `libweida_zmq`, so installing needs
+no Rust toolchain and no compiler, and every wheel is `py3-none`: one wheel serves CPython 3.9 and
+later, free-threaded CPython and PyPy. With
+[`weida[zmq]`](https://weida.doodleshnookie.net/libraries/weida-py/) (which adds
+`weida-native-full`) both packages share one native library and `weida.zmq` is this module. From
+a checkout, `crates/zmq/weida-zmq-py/package.sh` builds a wheel (needs Rust).
+
+## asyncio
 
 ```python
 import asyncio
+
 import weida_zmq
 
-async def main():
+
+async def main() -> None:
     context = weida_zmq.Context()
     server = weida_zmq.RepSocket(context)
     client = weida_zmq.ReqSocket(context)
@@ -23,51 +51,86 @@ async def main():
 
     await context.shutdown()
 
+
 asyncio.run(main())
 ```
 
-## What is here
+Every call is a coroutine: nothing blocks the event loop, nothing holds the GIL while waiting,
+and a cancelled task cancels the operation underneath (a receive leaves its message queued; a send
+that had not left is not sent).
 
-- `Context`, three ways: `Context()` owns its reactor, `Context.current()`
-  takes an ambient Tokio one, `Context.sharing(other)` takes another context's.
-- The eleven stable socket types as eleven classes — `ReqSocket`, `RepSocket`,
-  `DealerSocket`, `RouterSocket`, `PubSocket`, `SubSocket`, `XPubSocket`,
-  `XSubSocket`, `PushSocket`, `PullSocket`, `PairSocket` — each with `bind`,
-  `connect`, `unbind`, `disconnect`, `last_endpoint`, `peer_count` and `close`
-  over `tcp://`, `ipc://` and `inproc://`.
-- libzmq's errno vocabulary as exception classes: `EAGAIN`, `EFSM`, `ETERM`
-  and sixteen more, each under `ZmqError`, each carrying `errno` and `cause`.
+## Without an event loop
 
-Every call is a coroutine: nothing blocks the event loop, nothing holds the GIL
-while waiting, and a cancelled task cancels the operation underneath.
+`weida_zmq.sync` is the same eleven types for a program with no asyncio loop:
 
-## What is not here, and what differs from pyzmq
+```python
+from weida_zmq import sync
 
-Named row by row in [`docs/libraries/zmq-py.md`](../../../docs/libraries/zmq-py.md),
-which is this binding's parity document against pyzmq 27.2.0 / libzmq 4.3.5.
-The one difference worth repeating here: **a socket does one operation at a
-time**, so a task parked in `recv` makes a concurrent `send` on that same
-socket wait. That is the Rust library's `&mut self` and is filed against it;
-two sockets, or one coroutine owning the socket, is the way round it today.
-
-## Building it from a checkout
-
-```sh
-crates/zmq/weida-zmq-py/develop.sh
+context = sync.Context()
+server = sync.RepSocket(context)
+server.bind("tcp://127.0.0.1:5555")
+while True:
+    request = server.recv()          # Ctrl-C ends the wait
+    server.send(b"World")
 ```
 
-It creates a `uv`-managed virtualenv at the repository root, installs `maturin`
-and `pytest` into it, runs `maturin develop` and then the Python tests. Nothing
-is installed into a system interpreter.
+`recv(timeout=...)` and `send(..., timeout=...)` expire as `EAGAIN`; the GIL is released while
+blocked, so one thread per socket is two threads; `close()` from another thread ends a parked call
+with `ENOTSOCK`.
 
-## Building the wheel
+## Options
 
-```sh
-crates/zmq/weida-zmq-py/package.sh
+```python
+options = weida_zmq.SocketOptions()
+options.set("ZMQ_RCVTIMEO", 0.25)            # libzmq's name, durations in seconds
+options.set("ZMQ_ROUTING_ID", b"worker-3")
+worker = weida_zmq.DealerSocket(context, options)
+
+weida_zmq.option("ZMQ_TOS")                  # a row of the table: honoured, or refused with its reason
+weida_zmq.SocketOptions().set("ZMQ_TOS", 1)  # EINVAL here, never silently ignored
 ```
 
-`maturin build --release` produces one `abi3` wheel for every CPython from 3.9
-on, and the script then installs it into a fresh virtualenv and runs the round
-trip above with `cargo`, `rustc` and `maturin` off `PATH` — because a wheel
-that needed a Rust toolchain to *run* would not be a wheel. The package version
-is the workspace's, taken from `Cargo.toml` rather than typed a second time.
+## CURVE and ZAP
+
+```python
+server_public, server_secret = weida_zmq.curve_keypair()
+options = weida_zmq.SocketOptions()
+options.set("ZMQ_CURVE_SERVER", True)
+options.set("ZMQ_CURVE_SECRETKEY", server_secret)
+options.set("ZMQ_ZAP_DOMAIN", "global")
+
+# A ZAP handler is a REP socket bound to weida_zmq.ZAP_ENDPOINT: it reads a request, answers
+# [b"1.0", request_id, b"200", b"", user_id, b""], and needs no callback registered anywhere.
+```
+
+A `CurveKey` is one type for both halves of a pair, so it treats every key as a secret: its
+`repr` prints no octets, `hash()` is keyed per process and `==` compares every octet.
+
+## One operation at a time, and `split()`
+
+A socket does one operation at a time: a blocking `send` waits behind a blocking `recv` of another
+thread on the same object. Where the two directions are independent, `await socket.split()` hands
+out a sending and a receiving half onto the same connections (DEALER, ROUTER, PAIR, XPUB, XSUB),
+usable at the same time; the object that was split is retired. REQ and REP have no halves: their
+two directions alternate.
+
+## Not here
+
+Named row by row, against pyzmq 27.2.0 and libzmq 4.3.5, in the
+[parity document](https://weida.doodleshnookie.net/libraries/zmq-py/): the draft socket types and
+the transports the library does not implement (`udp://`, `pgm://`, `ws://`, ...), GSSAPI, pyzmq's
+`Poller`, `sock.fd` and `sock.events`, `send_string` and `send_pyobj` (a payload is `bytes`), and
+`zmq.auth`'s authenticator framework.
+
+## Learn more
+
+- [Website](https://weida.doodleshnookie.net/) and this package's
+  [parity document](https://weida.doodleshnookie.net/libraries/zmq-py/): every row against pyzmq,
+  every deviation and every test
+- [Repository](https://github.com/tuco86/weida), package in `crates/zmq/weida-zmq-py`
+
+Status: alpha (`0.1.0aN`). Breaking changes are permitted within `0.x`.
+
+## License
+
+MIT OR Apache-2.0, at your option.

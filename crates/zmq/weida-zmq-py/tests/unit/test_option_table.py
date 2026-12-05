@@ -9,18 +9,22 @@ The first test walks every row, so a row that the binding cannot reach at all
 fails here rather than in a user's port of a C program.
 """
 
-import asyncio
-
 import pytest
 
-import waits
 import weida_zmq
 
-DEADLINE = 10.0
+def run(coroutine):
+    """Drives a coroutine that never waits: an event loop makes a socket pair,
+    which the unit tier does not have, and a test that suspends is an
+    integration test."""
+    try:
+        coroutine.send(None)
+    except StopIteration as finished:
+        return finished.value
+    coroutine.close()
+    raise AssertionError("the coroutine waited: this is an integration test")
 
-# One value per honoured socket row, in the type that row takes. The walk below
-# sets every one of them; a row missing from this table fails the test, which is
-# what keeps the binding's `set` in step with the library's.
+
 HONOURED_SOCKET_VALUES = {
     "ZMQ_SNDHWM": 500,
     "ZMQ_RCVHWM": 500,
@@ -64,10 +68,12 @@ HONOURED_SOCKET_VALUES = {
     "ZMQ_ZAP_ENFORCE_DOMAIN": True,
 }
 
+
 HONOURED_CONTEXT_VALUES = {
     "ZMQ_MAX_SOCKETS": 64,
     "ZMQ_LINGER": 0.5,
 }
+
 
 FIVE_REASONS = {
     "no transport",
@@ -76,10 +82,6 @@ FIVE_REASONS = {
     "replaced by a weida-runtime construct",
     "absent",
 }
-
-
-def run(coroutine):
-    return waits.run(coroutine, DEADLINE)
 
 
 def test_the_whole_table_is_reachable():
@@ -146,58 +148,6 @@ def test_one_row_of_each_refusal_reason_names_its_reason(name, reason):
         options.set(name, 1)
     assert refused.value.errno == "EINVAL"
     assert name in refused.value.cause
-
-
-def test_an_honoured_row_changes_what_the_socket_does():
-    """`ZMQ_RCVTIMEO` set through the table, observed through a receive."""
-
-    async def bounded_receive():
-        options = weida_zmq.SocketOptions()
-        options.set("ZMQ_RCVTIMEO", 0.05)
-        context = weida_zmq.Context()
-        sink = weida_zmq.PullSocket(context, options)
-        await sink.bind("inproc://rcvtimeo")
-        with pytest.raises(weida_zmq.EAGAIN):
-            await sink.recv()
-
-        # And without it, the same receive waits — long enough to be cancelled
-        # rather than expiring on its own.
-        plain = weida_zmq.PullSocket(context)
-        await plain.bind("inproc://no-rcvtimeo")
-        waiting = asyncio.create_task(plain.recv())
-        await asyncio.sleep(0.1)
-        assert not waiting.done()
-        waiting.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await waiting
-
-    run(bounded_receive())
-
-
-def test_a_subscription_set_as_an_option_is_applied_or_refused_at_construction():
-    async def subscribe_through_the_table():
-        options = weida_zmq.SocketOptions()
-        options.set("ZMQ_SUBSCRIBE", b"weather.")
-        context = weida_zmq.Context()
-        publisher = weida_zmq.PubSocket(context)
-        subscriber = weida_zmq.SubSocket(context, options)
-        bound = await publisher.bind("inproc://option-subscribe")
-        await subscriber.connect(bound)
-
-        while True:
-            published = await publisher.send([b"weather.eu", b"rain"])
-            if published.delivered == 1:
-                break
-            await asyncio.sleep(0.01)
-        assert await subscriber.recv() == [b"weather.eu", b"rain"]
-
-        # A socket type with no subscriptions refuses the same options where
-        # they are used, which is what libzmq does too.
-        with pytest.raises(weida_zmq.EINVAL) as refused:
-            weida_zmq.PushSocket(context, options)
-        assert "ZMQ_SUBSCRIBE" in refused.value.cause
-
-    run(subscribe_through_the_table())
 
 
 def test_the_two_deliberate_default_changes_are_readable_as_such():

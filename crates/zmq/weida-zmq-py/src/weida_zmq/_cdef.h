@@ -184,7 +184,7 @@
 
 #define WEIDA_ZMQ_MAX_IPC_ENDPOINT_BYTES 113
 
-#define WEIDA_ZMQ_DEFAULT_MAX_MESSAGE_SIZE (1024 * 1024)
+#define WEIDA_ZMQ_DEFAULT_MAX_MESSAGE_SIZE 1048576
 
 #define WEIDA_ZMQ_DEFAULT_MAX_MESSAGE_FRAMES 1024
 
@@ -192,7 +192,7 @@
 
 #define WEIDA_ZMQ_DEFAULT_RCVHWM 1000
 
-#define WEIDA_ZMQ_DEFAULT_QUEUE_BYTES ((8 * 1024) * 1024)
+#define WEIDA_ZMQ_DEFAULT_QUEUE_BYTES 8388608
 
 #define WEIDA_ZMQ_DEFAULT_MAX_SUBSCRIPTIONS 1024
 
@@ -377,6 +377,8 @@ int weida_zmq_context_config_set_close_budget_ms(const weida_zmq_context_config 
 void weida_zmq_context_config_drop(weida_zmq_context_config *c);
 
 int weida_zmq_context_owned(const weida_zmq_context_config *config, weida_zmq_context **out);
+
+int weida_zmq_context_clone(const weida_zmq_context *ctx, weida_zmq_context **out);
 
 uint64_t weida_zmq_context_max_sockets(const weida_zmq_context *ctx);
 

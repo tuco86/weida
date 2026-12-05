@@ -463,7 +463,10 @@ mod tests {
                 weida_zmq_context_max_sockets(ctx),
                 WEIDA_ZMQ_DEFAULT_MAX_SOCKETS
             );
-            assert_eq!(weida_zmq_context_clone(null(), &mut copy), -WEIDA_ZMQ_EINVAL);
+            assert_eq!(
+                weida_zmq_context_clone(null(), &mut copy),
+                -WEIDA_ZMQ_EINVAL
+            );
             assert_eq!(weida_zmq_context_clone(ctx, null_mut()), -WEIDA_ZMQ_EINVAL);
             weida_zmq_context_drop(ctx);
         }
