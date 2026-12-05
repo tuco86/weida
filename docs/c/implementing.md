@@ -246,6 +246,8 @@ reinvented.
 crates/<family>/weida-<p>-c/
   Cargo.toml  build.rs  cbindgen.toml  cbindgen-cffi.toml  header.sh  smoke.sh
   include/weida_<p>.h                    generated, committed
+  include/weida_<p>_dyn.h                the loader stub's header, generated, committed
+  src/weida_<p>_dyn.c                    the loader stub, generated, committed
   src/lib.rs                             module table, `mod x; pub use x::*;`
   src/error.rs                           the marker, the codes, the `Abi` impl
   src/machinery.rs                       the template of this page, with the prefix
@@ -257,7 +259,8 @@ crates/<family>/weida-<p>-c/
 ```
 
 The cffi declarations are written to `crates/<family>/weida-<p>-py/src/weida_<p>/_cdef.h` by
-`header.sh`, which regenerates both headers and checks them with `--verify`; the two warnings it
+`header.sh`, which regenerates both headers and the loader stub ("Loading a library at run
+time" below) and checks them with `--verify`; the two warnings it
 prints, `Skip <crate>::_ - (not pub)`, are the compile-time assertions (`const _: () = ..`) and
 `weida-c` prints them too. The manifest has the renamed Rust dependency
 (`weida_<p>_rs = { package = "weida-<p>", .. }`), `weida-c-core` with `tls` where the library has
@@ -380,6 +383,65 @@ Three crates grew a pattern the core does not hold yet. A later change may hoist
 - `crates/nng/weida-nng-c/src/gate.rs`: `NoticeQueue` and `NoticeBridge`, the queue of
   notices a synchronous callback leaves and the bridge that lets a C caller drain it, beside
   the core's request queue.
+
+## Loading a library at run time
+
+The loader rule of [decision 0049](../decisions/0049-protocol-libraries-in-every-language.md)
+§4.3 has a package choose its native library when it loads: `libweida_full` when the full native
+package of the same version is installed, its own library otherwise. Glue that cargo does not
+build (the Node-API addon, the JNI library, the BEAM NIF) links one library by name
+(`-lweida`) and cannot choose. So every library has a **loader stub**, generated from its
+header by `crates/weida-c-core/tools/dynload/dynload.py`, which `header.sh` runs after cbindgen
+and checks with `--verify`:
+
+| File | Holds |
+| --- | --- |
+| `include/<lib>_dyn.h` | the original header, the table `<lib>_dyn` (one function pointer per function, in the header's order), `<lib>_dyn_load`, `<lib>_dyn_version`, and one macro per function that names its entry |
+| `src/<lib>_dyn.c` | the loader: `dlopen` (`RTLD_NOW \| RTLD_LOCAL`) and `dlsym`; on Windows `LoadLibraryExW` of the full path with `LOAD_WITH_ALTERED_SEARCH_PATH`, as `crates/js/weida-js/src/win32.c` loads `weida.dll`, the UTF-8 path converted to UTF-16, and `GetProcAddress` |
+
+Glue includes `<lib>_dyn.h` in place of `<lib>.h` and compiles unchanged: a call
+`weida_runtime_owned(..)` becomes a call through `weida_dyn.weida_runtime_owned`, while the
+constants, the types and `weida_easy.h`'s helpers stay as they were. It compiles
+`src/<lib>_dyn.c` once into itself (plain C99 with no dependency beyond the platform loader;
+`-ldl` where glibc is older than 2.34) and calls `<lib>_dyn_load(path, err, errlen)` before the
+first call, with the path the loader rule chose. `<lib>_dyn_load`:
+
+- refuses a file that lacks a function of the header, naming the first, and a library whose
+  `<lib>_version()` differs from `<LIB>_DYN_EXPECTED_VERSION`, naming both versions (0049
+  §4.2 rule 6). A refusal changes nothing, so the glue may try another path;
+- returns 0 for a later call that opens the library it holds and -1 for another library;
+- keeps the library loaded for the life of the process (a Rust library with thread-locals is
+  not safe to unload), and may be called from several threads at once: a spin lock over the
+  compiler's atomics (`InterlockedExchange` on Windows) keeps pthreads out of the dependencies.
+
+**The expected version is a definition of the glue's build**:
+`-D<LIB>_DYN_EXPECTED_VERSION='"0.1.0"'`, the package's version, which the build derives from the
+workspace version as the Python build hook and `crates/js/weida-js/package.sh` do; without it
+`src/<lib>_dyn.c` does not compile. The generator does not write the version into the stub: a
+version commit touches only `Cargo.toml` and the lockfiles (`AGENTS.md`, "Version cycle"), and a
+version in seven generated files would fail `header.sh --verify` on every release commit that
+did not regenerate them. Where a quoted `/D` does not survive the command line (PowerShell
+passes embedded quotes differently from version to version), a forced include of a one-line
+header defines it (`test.ps1`).
+
+**Two packages share one `libweida_full` because the platform loader keeps one instance per
+file.** `dlopen` of a file already loaded and `LoadLibraryExW` of a module already loaded return
+the instance there is and count a reference, whichever shared object asks. So the glue of
+`weida` and the glue of `weida_mqtt`, each with its own stub, that open the path the full
+package names call into one library: one copy of each static, one thread-local error record.
+A copy of the file at another path is another instance, which is why the full library lives in
+one package the others find, not in each of them. The stub's own symbols are hidden
+(`<LIB>_DYN_LOCAL`: visibility hidden on ELF and Mach-O, not exported on Windows), so two glue
+libraries never share a table, even when one of them is loaded `RTLD_GLOBAL`.
+
+**The test** is `tools/dynload/test.sh` (`test.ps1` on Windows, with MSVC), which `c_abi` runs on
+the nightly and a release tag: each crate's `tests/c/smoke.c`, unchanged, compiled with
+`<lib>_dyn.h` force-included into a program that does not link the library, runs on the
+library's own file and on `libweida_full`, and `tests/c/easy.c` runs over `weida_dyn.h`; every
+stub header compiles in one translation unit as C99 and as C++; weida's stub built for another
+version refuses what it must (`tests/refuse.c`); and four glue libraries in one process
+(`tests/twins.c`) show one instance for one path across two copies of weida's stub and
+weida_mqtt's, another instance for a copy at another path, and the refusal of a second library.
 
 ## Tests
 

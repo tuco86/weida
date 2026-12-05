@@ -100,8 +100,8 @@ python_dists="weida=crates/py/weida-py weida_native_full=crates/py/weida-native-
 # The native libraries (plans/protocol-libraries/README.md §1): libweida,
 # the six libweida_<p> and libweida_full, one cargo invocation for all eight
 # crates so that they share one target directory and their dependencies build
-# once. Each crate's `header.sh --verify` checks its committed header, and
-# libweida_full's checks its include/ copies of all of them.
+# once. Each crate's `header.sh --verify` checks its committed header and
+# loader stub; libweida_full's checks its include/ copies of every header.
 native_crates="weida-c weida-mqtt-c weida-nats-c weida-amqp-c weida-nng-c weida-zmq-c weida-http-c weida-full-c"
 native_libs="weida weida_mqtt weida_nats weida_amqp weida_nng weida_zmq weida_http weida_full"
 native_header_dirs="crates/weida-c crates/mqtt/weida-mqtt-c crates/nats/weida-nats-c crates/amqp/weida-amqp-c crates/nng/weida-nng-c crates/zmq/weida-zmq-c crates/http/weida-http-c crates/weida-full-c"
@@ -157,8 +157,10 @@ native_static() {
 # jvm- and beam- jobs build their native glue against lib/, the go- jobs link
 # lib-static/'s libweida.a. The nightly and a release tag also run every
 # library's C smoke (the crates' smoke.sh, then the peerless ones again
-# against the handed-on files), the export check of libweida_full and the
-# wheel's smoke in a fresh virtualenv.
+# against the handed-on files), the C test of the loader stubs (every smoke
+# through its stub, on its own library and on libweida_full, and one
+# instance per file), the export check of libweida_full and the wheel's
+# smoke in a fresh virtualenv.
 c_abi() {
     native_headers
 
@@ -192,6 +194,7 @@ c_abi() {
         for d in $native_header_dirs; do
             step "$d/smoke.sh"
         done
+        step crates/weida-c-core/tools/dynload/test.sh
         step crates/weida-full-c/exports.sh
         # The standalone libraries without a loopback peer and libweida_full,
         # again against the files handed on.
