@@ -1341,15 +1341,14 @@ pub unsafe extern "C" fn weida_amqp_link_options_desired_capability_at(h: *const
     })
 }
 
+/// The Rust constructors' own value: the terminus the caller names, and a
+/// default one for the other end (`Source::default`, `Target::default`), so a
+/// peer is never sent a null terminus it must refuse.
 fn new_link(name: &str, source: Option<weida_amqp_rs::Source>, target: Option<weida_amqp_rs::Target>, receiver: bool) -> LinkOptions {
     if receiver {
-        let mut options = LinkOptions::receiver(name, source.unwrap_or_default());
-        options.target = target;
-        options
+        LinkOptions::receiver(name, source.unwrap_or_default())
     } else {
-        let mut options = LinkOptions::sender(name, target.unwrap_or_default());
-        options.source = source;
-        options
+        LinkOptions::sender(name, target.unwrap_or_default())
     }
 }
 

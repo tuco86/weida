@@ -226,7 +226,12 @@ impl<T: Send + 'static, E: Send + 'static> Held<T, E> {
 
     /// Drops the take in flight, if any. A closed handle has none.
     fn yield_flight(&self) {
-        let _ = self.takes.with(Takes::cancel);
+        // A reader waiting on the descriptor armed this flight: with the
+        // flight gone nothing would wake it, so it is woken to start again
+        // (it then waits for the value to come home, whose return wakes it).
+        if self.takes.with(Takes::cancel).is_ok() {
+            self.takes.wake();
+        }
     }
 
     /// The value, for one operation, waiting for its turn. `None` when the

@@ -2906,3 +2906,233 @@ pub unsafe extern "C" fn weida_amqp_sent_drop(s: *mut weida_amqp_sent) {
     // SAFETY: forwarded from this function's contract.
     guard_void(|| drop(unsafe { release(s) }));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::{WEIDA_AMQP_ECONFIGURATION, WEIDA_AMQP_EDECODE, WEIDA_AMQP_EENCODE};
+    use crate::machinery::WEIDA_AMQP_EINVAL;
+    use crate::values::{WEIDA_AMQP_VALUE_MAP, WEIDA_AMQP_VALUE_STRING};
+    use std::ptr::{null, null_mut};
+
+    fn message() -> *mut weida_amqp_message {
+        let mut m = null_mut();
+        // SAFETY: a writable out-parameter.
+        assert_eq!(unsafe { weida_amqp_message_new(&mut m) }, 0);
+        m
+    }
+
+    fn encoded(value: &Value<'_>) -> Vec<u8> {
+        weida_amqp_codec::encode::to_vec(value).expect("encodes")
+    }
+
+    fn view(ptr: *const u8, len: usize) -> Vec<u8> {
+        assert!(!ptr.is_null());
+        // SAFETY: a getter's non-NULL result points to `len` bytes.
+        unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec()
+    }
+
+    #[test]
+    fn every_section_survives_encode_and_decode() {
+        let m = message();
+        let annotations = encoded(&Value::Map(vec![(Value::Symbol("x-opt"), Value::Uint(1))]));
+        // SAFETY: live handles, C strings and readable bytes; dropped once.
+        unsafe {
+            assert_eq!(weida_amqp_message_set_durable(m, 1), 0);
+            assert_eq!(weida_amqp_message_set_priority(m, 9), 0);
+            assert_eq!(weida_amqp_message_set_ttl_ms(m, 5000), 0);
+            assert_eq!(weida_amqp_message_set_first_acquirer(m, 1), 0);
+            assert_eq!(weida_amqp_message_set_delivery_count(m, 2), 0);
+            assert_eq!(weida_amqp_message_set_reply_to(m, c"inbox".as_ptr()), 0);
+            assert_eq!(weida_amqp_message_set_user_id(m, b"u".as_ptr(), 1), 0);
+            assert_eq!(weida_amqp_message_set_message_id_uuid(m, [7u8; 16].as_ptr()), 0);
+            assert_eq!(weida_amqp_message_set_correlation_id_ulong(m, 42), 0);
+            assert_eq!(weida_amqp_message_set_creation_time(m, -86_400_000), 0);
+            assert_eq!(weida_amqp_message_set_group_sequence(m, 3), 0);
+            assert_eq!(
+                weida_amqp_message_set_message_annotations(m, annotations.as_ptr(), annotations.len()),
+                0
+            );
+            assert_eq!(weida_amqp_message_set_footer(m, annotations.as_ptr(), annotations.len()), 0);
+            assert_eq!(weida_amqp_message_add_body_data(m, b"one".as_ptr(), 3), 0);
+            assert_eq!(weida_amqp_message_add_body_data(m, b"two".as_ptr(), 3), 0);
+            assert_eq!(weida_amqp_message_set_property_boolean(m, c"flag".as_ptr(), 1), 0);
+            assert_eq!(weida_amqp_message_set_property_long(m, c"n".as_ptr(), -5), 0);
+            assert_eq!(weida_amqp_message_set_property_string(m, c"s".as_ptr(), c"v".as_ptr()), 0);
+            // Setting a key again replaces it.
+            assert_eq!(weida_amqp_message_set_property_long(m, c"n".as_ptr(), 6), 0);
+
+            let mut payload = null_mut();
+            assert_eq!(weida_amqp_message_encode(m, &mut payload), 0);
+            let mut len = 0;
+            let wire = view(weida_amqp_bytes_data(payload, &mut len), len);
+            let mut back = null_mut();
+            let (mut offset, mut bare, mut used) = (0, 0, 0);
+            assert_eq!(
+                weida_amqp_message_decode(wire.as_ptr(), wire.len(), &mut back, &mut offset, &mut bare, &mut used),
+                0
+            );
+            assert_eq!(used, wire.len());
+            assert!(bare > 0 && offset + bare <= wire.len());
+
+            assert_eq!(weida_amqp_message_has_header(back), 1);
+            assert_eq!(weida_amqp_message_durable(back), 1);
+            assert_eq!(weida_amqp_message_priority(back), 9);
+            assert_eq!(weida_amqp_message_ttl_ms(back), 5000);
+            assert_eq!(weida_amqp_message_first_acquirer(back), 1);
+            assert_eq!(weida_amqp_message_delivery_count(back), 2);
+            let mut n = 0;
+            let reply_to = weida_amqp_message_reply_to(back, &mut n);
+            assert_eq!(std::ffi::CStr::from_ptr(reply_to).to_str().expect("UTF-8"), "inbox");
+            assert_eq!(n, 5);
+            assert_eq!(view(weida_amqp_message_user_id(back, &mut n), n), b"u");
+            assert_eq!(weida_amqp_message_message_id_kind(back), WEIDA_AMQP_MESSAGE_ID_UUID);
+            let mut uuid = [0u8; 16];
+            assert_eq!(weida_amqp_message_message_id_uuid(back, uuid.as_mut_ptr()), 1);
+            assert_eq!(uuid, [7u8; 16]);
+            let mut id = 0;
+            assert_eq!(weida_amqp_message_correlation_id_ulong(back, &mut id), 1);
+            assert_eq!(id, 42);
+            assert!(weida_amqp_message_correlation_id_string(back, &mut n).is_null());
+            let mut created = 0;
+            assert_eq!(weida_amqp_message_creation_time(back, &mut created), 1);
+            assert_eq!(created, -86_400_000);
+            let mut expiry = 0;
+            assert_eq!(weida_amqp_message_absolute_expiry_time(back, &mut expiry), 0);
+            assert_eq!(view(weida_amqp_message_message_annotations(back, &mut n), n), annotations);
+            assert_eq!(view(weida_amqp_message_footer(back, &mut n), n), annotations);
+            assert!(weida_amqp_message_delivery_annotations(back, &mut n).is_null());
+            assert_eq!(weida_amqp_message_body_kind(back), WEIDA_AMQP_BODY_DATA);
+            assert_eq!(weida_amqp_message_body_count(back), 2);
+            assert_eq!(view(weida_amqp_message_body_data(back, 1, &mut n), n), b"two");
+            assert!(weida_amqp_message_body_data(back, 2, &mut n).is_null());
+
+            assert_eq!(weida_amqp_message_property_count(back), 3);
+            let mut flag = 0;
+            assert_eq!(weida_amqp_message_property_boolean(back, 0, &mut flag), 1);
+            assert_eq!(flag, 1);
+            let mut long = 0;
+            assert_eq!(weida_amqp_message_property_long(back, 1, &mut long), 1);
+            assert_eq!(long, 6);
+            assert_eq!(weida_amqp_message_property_kind(back, 2), WEIDA_AMQP_VALUE_STRING);
+            assert_eq!(weida_amqp_message_property_long(back, 2, &mut long), 0);
+            let s = weida_amqp_message_property_string(back, 2, &mut n);
+            assert_eq!(std::ffi::CStr::from_ptr(s).to_str().expect("UTF-8"), "v");
+            assert_eq!(weida_amqp_message_property_kind(back, 3), -1);
+            assert_eq!(weida_amqp_message_remove_property(back, c"flag".as_ptr()), 1);
+            assert_eq!(weida_amqp_message_property_count(back), 2);
+
+            // A getter's pointer outlives the next setter.
+            let before = weida_amqp_message_reply_to(back, &mut n);
+            assert_eq!(weida_amqp_message_set_reply_to(back, c"other".as_ptr()), 0);
+            assert_eq!(std::ffi::CStr::from_ptr(before).to_str().expect("UTF-8"), "inbox");
+
+            weida_amqp_message_drop(back);
+            weida_amqp_bytes_drop(payload);
+            weida_amqp_message_drop(m);
+        }
+    }
+
+    #[test]
+    fn a_value_body_and_a_sequence_body_cross_as_encoded_bytes() {
+        let map = encoded(&Value::Map(vec![(Value::String("k"), Value::Long(1))]));
+        let list = encoded(&Value::List(vec![Value::Uint(1), Value::Uint(2)]));
+        let mut m = null_mut();
+        // SAFETY: live handles and readable bytes; dropped once.
+        unsafe {
+            assert_eq!(weida_amqp_message_new_value(map.as_ptr(), map.len(), &mut m), 0);
+            assert_eq!(weida_amqp_message_body_kind(m), WEIDA_AMQP_BODY_VALUE);
+            assert_eq!(weida_amqp_message_body_value_kind(m), WEIDA_AMQP_VALUE_MAP);
+            let mut n = 0;
+            assert_eq!(view(weida_amqp_message_body_encoded(m, 0, &mut n), n), map);
+            assert!(weida_amqp_message_body_value_string(m, &mut n).is_null());
+            assert_eq!(
+                weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()),
+                -WEIDA_AMQP_ECONFIGURATION,
+                "not a mix"
+            );
+            assert_eq!(weida_amqp_message_clear_body(m), 0);
+            assert_eq!(weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()), 0);
+            assert_eq!(weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()), 0);
+            assert_eq!(weida_amqp_message_body_kind(m), WEIDA_AMQP_BODY_SEQUENCE);
+            assert_eq!(weida_amqp_message_body_count(m), 2);
+            let mut wire = null_mut();
+            assert_eq!(weida_amqp_message_encode(m, &mut wire), 0);
+            let mut len = 0;
+            let bytes = view(weida_amqp_bytes_data(wire, &mut len), len);
+            let mut back = null_mut();
+            assert_eq!(
+                weida_amqp_message_decode(bytes.as_ptr(), bytes.len(), &mut back, null_mut(), null_mut(), null_mut()),
+                0
+            );
+            assert_eq!(view(weida_amqp_message_body_encoded(back, 1, &mut n), n), list);
+            weida_amqp_message_drop(back);
+            weida_amqp_bytes_drop(wire);
+            weida_amqp_message_drop(m);
+        }
+    }
+
+    #[test]
+    fn what_the_builder_cannot_hold_is_refused_with_its_reason() {
+        let m = message();
+        let uint = encoded(&Value::Uint(1));
+        let list = encoded(&Value::List(vec![]));
+        let map = encoded(&Value::Map(vec![]));
+        // SAFETY: live handles, C strings and readable bytes; dropped once.
+        unsafe {
+            // Annotations and the footer are maps.
+            for set in [
+                weida_amqp_message_set_delivery_annotations,
+                weida_amqp_message_set_message_annotations,
+                weida_amqp_message_set_footer,
+            ] {
+                assert_eq!(set(m, uint.as_ptr(), uint.len()), -WEIDA_AMQP_ECONFIGURATION);
+                assert_eq!(set(m, [0xff].as_ptr(), 1), -WEIDA_AMQP_EDECODE);
+                assert_eq!(set(m, map.as_ptr(), map.len()), 0);
+                assert_eq!(set(m, null(), 0), 0, "NULL removes the section");
+            }
+            // Application properties are simple values.
+            for refused in [&list, &map] {
+                assert_eq!(
+                    weida_amqp_message_set_property_encoded(m, c"k".as_ptr(), refused.as_ptr(), refused.len()),
+                    -WEIDA_AMQP_ECONFIGURATION
+                );
+            }
+            assert_eq!(
+                weida_amqp_message_set_property_encoded(m, c"k".as_ptr(), [0xff].as_ptr(), 1),
+                -WEIDA_AMQP_EDECODE
+            );
+            assert_eq!(weida_amqp_message_set_property_encoded(m, c"k".as_ptr(), uint.as_ptr(), uint.len()), 0);
+            assert_eq!(weida_amqp_message_property_count(m), 1);
+            // A sequence section is a list; the three body kinds do not mix.
+            assert_eq!(
+                weida_amqp_message_add_body_sequence(m, uint.as_ptr(), uint.len()),
+                -WEIDA_AMQP_ECONFIGURATION
+            );
+            assert_eq!(weida_amqp_message_add_body_data(m, b"d".as_ptr(), 1), 0);
+            assert_eq!(
+                weida_amqp_message_add_body_sequence(m, list.as_ptr(), list.len()),
+                -WEIDA_AMQP_ECONFIGURATION
+            );
+            assert_eq!(weida_amqp_message_set_body_value(m, [0xff].as_ptr(), 1), -WEIDA_AMQP_EDECODE);
+            // A ttl is a `uint`; a symbol is ASCII; a required pointer is not NULL.
+            assert_eq!(weida_amqp_message_set_ttl_ms(m, i64::from(u32::MAX) + 1), -WEIDA_AMQP_EINVAL);
+            assert_eq!(weida_amqp_message_set_ttl_ms(m, -1), 0);
+            assert_eq!(weida_amqp_message_ttl_ms(m), -1);
+            assert_eq!(
+                weida_amqp_message_set_property_symbol(m, c"k".as_ptr(), c"caf\u{e9}".as_ptr()),
+                -WEIDA_AMQP_EENCODE
+            );
+            assert_eq!(weida_amqp_message_set_property_string(m, null(), c"v".as_ptr()), -WEIDA_AMQP_EINVAL);
+            assert_eq!(weida_amqp_message_set_message_id_uuid(m, null()), -WEIDA_AMQP_EINVAL);
+            // Bytes that are not a message do not decode.
+            let mut out = null_mut();
+            assert_eq!(
+                weida_amqp_message_decode([0x00, 0x53, 0x70, 0xff].as_ptr(), 4, &mut out, null_mut(), null_mut(), null_mut()),
+                -WEIDA_AMQP_EDECODE
+            );
+            assert!(out.is_null());
+            weida_amqp_message_drop(m);
+        }
+    }
+}

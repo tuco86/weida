@@ -559,7 +559,10 @@ fn a_drain_ends_with_the_credit_at_zero() {
 
 #[test]
 fn the_connection_and_the_session_report_what_the_peer_said() {
-    let peer = Peer::start(Plan::serve());
+    let peer = Peer::start(Plan {
+        links: 0,
+        ..Plan::serve()
+    });
     let ctx = context();
     let conn = connect(ctx, peer.port());
     // SAFETY: live handles and writable out-parameters, dropped once.
@@ -628,7 +631,13 @@ fn the_connection_and_the_session_report_what_the_peer_said() {
         ok(settle("the closed state", |t| {
             weida_amqp_connection_closed_op_wait(closed, t, &mut state)
         }));
-        assert_eq!(weida_amqp_state_kind(state), WEIDA_AMQP_CONNECTION_STATE_CLOSED);
+        // `closed` answers as soon as the connection leaves `open`: closing
+        // or already closed.
+        let kind = weida_amqp_state_kind(state);
+        assert!(
+            kind == WEIDA_AMQP_CONNECTION_STATE_CLOSING || kind == WEIDA_AMQP_CONNECTION_STATE_CLOSED,
+            "{kind}"
+        );
         assert_eq!(weida_amqp_state_is_usable(state), 0);
         assert_eq!(weida_amqp_state_refusal(state), -WEIDA_AMQP_ECONNECTION_GONE);
         weida_amqp_state_drop(state);
