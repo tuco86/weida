@@ -3,6 +3,8 @@ package net.doodleshnookie.weida;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import net.doodleshnookie.weida.core.Handle;
+import net.doodleshnookie.weida.core.Wait;
 
 /**
  * A weida runtime on a reactor of its own, and every endpoint made from it.
@@ -14,7 +16,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class Runtime extends Handle {
     private Runtime(long ptr) {
-        super(Native.RUNTIME, ptr);
+        super(Native.LIBRARY, Kind.RUNTIME, ptr);
     }
 
     /** A runtime with weida's defaults. */
@@ -28,7 +30,7 @@ public final class Runtime extends Handle {
         try {
             return new Runtime(Native.runtimeOwned(cfg));
         } finally {
-            Native.drop(Native.RUNTIME_CONFIG, cfg);
+            Native.LIBRARY.drop(Kind.RUNTIME_CONFIG, cfg);
         }
     }
 
@@ -47,11 +49,11 @@ public final class Runtime extends Handle {
         Objects.requireNonNull(tls, "tls");
         long rt = acquire();
         try {
-            long t = tls.acquire();
+            long t = acquire(tls);
             try {
                 return new Requester(Native.runtimeRequester(rt, t));
             } finally {
-                tls.release();
+                release(tls);
             }
         } finally {
             release();
@@ -63,14 +65,14 @@ public final class Runtime extends Handle {
      * timeout, for the connections to go idle. Consumes the runtime.
      */
     public CompletableFuture<Void> shutdownAsync() {
-        return Wait.onOp(null, Native.SHUTDOWN_OP, new Wait.OpAttempt() {
+        return Wait.onOp(Native.LIBRARY, null, Kind.RUNTIME_SHUTDOWN_OP, new Wait.OpAttempt() {
             @Override
-            long start() {
+            protected long start() {
                 return Native.runtimeShutdown(consume());
             }
 
             @Override
-            Object attempt(long op) {
+            protected Object attempt(long op) {
                 return Native.runtimeShutdownOpWait(op) == 0 ? Wait.AGAIN : null;
             }
         });
@@ -78,6 +80,6 @@ public final class Runtime extends Handle {
 
     /** {@link #shutdownAsync()}, waiting up to {@code timeout}. */
     public void shutdown(long timeout, TimeUnit unit) throws InterruptedException {
-        Wait.get(shutdownAsync(), timeout, unit);
+        Wait.get(Native.LIBRARY, shutdownAsync(), timeout, unit);
     }
 }

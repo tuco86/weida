@@ -1,13 +1,14 @@
-# The image the jvm-linux-* jobs run in: the JDK the JNI glue over libweida
-# and its Java API build against (docs/decisions/0046,
-# docs/libraries/weida-jvm.md).
+# The image the jvm-linux-* jobs run in: the JDK the JNI glue over the weida
+# libraries and the Java packages build against (docs/decisions/0046,
+# docs/libraries/weida-jvm.md, crates/jvm/shared/README.md).
 # - debian:trixie-slim rather than Temurin's Ubuntu base: the same glibc
 #   libweida is built against.
-# - build-essential: the C compiler the JNI glue and build.sh's
-#   smoke_libweida need; curl downloads the JUnit jar below.
+# - build-essential: the C compiler (and readelf) the JNI glue and build.sh's
+#   smoke_libweida need; curl downloads the JUnit jar below; ca-certificates
+#   brings openssl, which the tests' TLS material is made with.
 # - Temurin 25: the JDK, copied from its official image.
-# - the JUnit Platform Console Standalone jar, which runs the tests of
-#   crates/jvm/weida-jvm (test.sh).
+# - the JUnit Platform Console Standalone jar, which runs the tests of every
+#   package of crates/jvm (crates/jvm/shared/test.sh).
 # The same file serves amd64 under podman and arm64 under Apple `container`.
 FROM docker.io/library/debian:trixie-slim
 
@@ -22,7 +23,7 @@ ENV JAVA_HOME=/opt/java/openjdk PATH=/opt/java/openjdk/bin:$PATH
 # junit-platform-console-standalone 6.1.3: the newest release of
 # maven-metadata.xml on Maven Central on 2026-11-02 (published 2026-08-07);
 # its sha256 is the one Maven Central serves beside it. Java 17 and up.
-# crates/jvm/weida-jvm/develop.sh pins the same version and sha256.
+# crates/jvm/shared/develop.sh pins the same version and sha256.
 RUN mkdir -p /opt/junit \
     && curl -fsSLo /opt/junit/junit-platform-console-standalone.jar \
         https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/6.1.3/junit-platform-console-standalone-6.1.3.jar \

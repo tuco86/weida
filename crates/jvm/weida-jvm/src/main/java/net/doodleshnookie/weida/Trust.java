@@ -1,15 +1,16 @@
 package net.doodleshnookie.weida;
 
 import java.io.File;
-import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
 import java.util.Objects;
+import net.doodleshnookie.weida.core.Handle;
+import net.doodleshnookie.weida.core.Pem;
 
 /** Whom a dialler trusts: what each dialled address names, plus pinned fingerprints and anchors. */
 public final class Trust extends Handle {
     /** A trust that accepts only what each dialled address names. */
     public Trust() {
-        super(Native.TRUST, Native.trustNew());
+        super(Native.LIBRARY, Kind.TRUST, Native.trustNew());
     }
 
     /** Pins a fingerprint, {@code sha256:} plus 64 hex digits; returns this trust. Throws {@code INVALID_FINGERPRINT}. */
@@ -44,11 +45,7 @@ public final class Trust extends Handle {
     /** Adds one certificate as an anchor, as {@link #addAnchor(byte[])} does. Returns this trust. */
     public Trust addAnchor(X509Certificate cert) {
         Objects.requireNonNull(cert, "cert");
-        try {
-            return addAnchor(Pem.encode("CERTIFICATE", cert.getEncoded()));
-        } catch (CertificateEncodingException e) {
-            throw new IllegalArgumentException(e);
-        }
+        return addAnchor(Pem.certificates(cert));
     }
 
     /**

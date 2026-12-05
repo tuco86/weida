@@ -1,6 +1,8 @@
 package net.doodleshnookie.weida;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static net.doodleshnookie.weida.testing.Waits.UNIT;
+import static net.doodleshnookie.weida.testing.Waits.WAIT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -16,15 +18,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
+import net.doodleshnookie.weida.testing.Waits;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 
 /** Req/Rep over the in-process transport: every wait through the waiter thread, no sockets. */
-@Timeout(1)
 class InprocTest {
-    static final long WAIT = 5;
-    static final TimeUnit S = TimeUnit.SECONDS;
-
     /** A runtime with a replier at {@code /echo} and a requester connected to it over a bus of its own. */
     static final class Pair implements AutoCloseable {
         final Runtime runtime = Runtime.owned();
@@ -38,7 +36,7 @@ class InprocTest {
             try (Trust trust = new Trust(); ClientTls tls = new ClientTls(trust)) {
                 requester = runtime.requester(tls);
             }
-            requester.connect("weida+inproc://" + bus + "/echo", WAIT, S);
+            requester.connect("weida+inproc://" + bus + "/echo", WAIT, UNIT);
         }
 
         @Override
@@ -48,7 +46,7 @@ class InprocTest {
             binding.close();
             listener.close();
             try {
-                runtime.shutdown(WAIT, S);
+                runtime.shutdown(WAIT, UNIT);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new AssertionError(e);
@@ -75,7 +73,7 @@ class InprocTest {
     static byte[] readAll(IncomingTransfer body) throws InterruptedException {
         ByteArrayOutputStream received = new ByteArrayOutputStream();
         byte[] piece = new byte[3];
-        for (int n; (n = body.read(piece, 0, piece.length, WAIT, S)) != -1; ) {
+        for (int n; (n = body.read(piece, 0, piece.length, WAIT, UNIT)) != -1; ) {
             received.write(piece, 0, n);
         }
         return received.toByteArray();
@@ -84,11 +82,11 @@ class InprocTest {
     /** Answers one request with {@code answer(body)}, blocking; returns the body. */
     static String serve(Replier replier, UnaryOperator<byte[]> answer, String contentType)
             throws InterruptedException {
-        IncomingRequest request = replier.accept(WAIT, S);
+        IncomingRequest request = replier.accept(WAIT, UNIT);
         byte[] body = readAll(request.takeBody());
-        OutgoingTransfer reply = request.reply(new TransferMeta().contentType(contentType), WAIT, S);
-        reply.writeAll(answer.apply(body), WAIT, S);
-        reply.finish().delivered(WAIT, S);
+        OutgoingTransfer reply = request.reply(new TransferMeta().contentType(contentType), WAIT, UNIT);
+        reply.writeAll(answer.apply(body), WAIT, UNIT);
+        reply.finish().delivered(WAIT, UNIT);
         return new String(body, UTF_8);
     }
 
@@ -140,12 +138,12 @@ class InprocTest {
         try (Pair p = new Pair()) {
             CompletableFuture<String> served = inThread(
                     () -> serve(p.replier, body -> new String(body, UTF_8).toUpperCase().getBytes(UTF_8), "text/plain"));
-            IncomingTransfer reply = p.requester.request("ping".getBytes(UTF_8), WAIT, S);
+            IncomingTransfer reply = p.requester.request("ping".getBytes(UTF_8), WAIT, UNIT);
             assertEquals("text/plain", reply.meta().contentType());
-            Message message = reply.collect(1024, WAIT, S);
+            Message message = reply.collect(1024, WAIT, UNIT);
             assertEquals("PING", new String(message.payload(), UTF_8));
             assertEquals("text/plain", message.meta().contentType());
-            assertEquals("ping", served.get(WAIT, S));
+            assertEquals("ping", served.get(WAIT, UNIT));
         }
     }
 
@@ -153,18 +151,18 @@ class InprocTest {
     void readsOf3BytesReassembleTheBody() throws Exception {
         try (Pair p = new Pair()) {
             CompletableFuture<Void> client = requestQuietly(p.requester, "0123456789");
-            IncomingRequest request = p.replier.accept(WAIT, S);
+            IncomingRequest request = p.replier.accept(WAIT, UNIT);
             IncomingTransfer body = request.takeBody();
             StringBuilder pieces = new StringBuilder();
             byte[] piece = new byte[3];
-            for (int n; (n = body.read(piece, 0, piece.length, WAIT, S)) != -1; ) {
+            for (int n; (n = body.read(piece, 0, piece.length, WAIT, UNIT)) != -1; ) {
                 assertTrue(n > 0 && n <= 3, "read " + n);
                 pieces.append(new String(piece, 0, n, UTF_8));
             }
             assertEquals("0123456789", pieces.toString());
-            assertEquals(-1, body.read(piece, 0, piece.length, WAIT, S));
+            assertEquals(-1, body.read(piece, 0, piece.length, WAIT, UNIT));
             request.close();
-            client.get(WAIT, S);
+            client.get(WAIT, UNIT);
         }
     }
 
@@ -172,11 +170,11 @@ class InprocTest {
     void aCollectOverItsCeilingIsLimitExceeded() throws Exception {
         try (Pair p = new Pair()) {
             CompletableFuture<Void> client = requestQuietly(p.requester, "four");
-            IncomingRequest request = p.replier.accept(WAIT, S);
-            WeidaException e = assertThrows(WeidaException.class, () -> request.takeBody().collect(2, WAIT, S));
+            IncomingRequest request = p.replier.accept(WAIT, UNIT);
+            WeidaException e = assertThrows(WeidaException.class, () -> request.takeBody().collect(2, WAIT, UNIT));
             assertEquals(WeidaException.Code.LIMIT_EXCEEDED, e.code());
             request.close();
-            client.get(WAIT, S);
+            client.get(WAIT, UNIT);
         }
     }
 
@@ -184,21 +182,21 @@ class InprocTest {
     void aReplyClosedUnfinishedReadsAsCanceled() throws Exception {
         try (Pair p = new Pair()) {
             CompletableFuture<Void> server = inThread(() -> {
-                IncomingRequest request = p.replier.accept(WAIT, S);
-                OutgoingTransfer reply = request.reply(null, WAIT, S);
-                reply.writeAll("ha".getBytes(UTF_8), WAIT, S);
+                IncomingRequest request = p.replier.accept(WAIT, UNIT);
+                OutgoingTransfer reply = request.reply(null, WAIT, UNIT);
+                reply.writeAll("ha".getBytes(UTF_8), WAIT, UNIT);
                 reply.close();
                 return null;
             });
-            IncomingTransfer reply = p.requester.request("go".getBytes(UTF_8), WAIT, S);
+            IncomingTransfer reply = p.requester.request("go".getBytes(UTF_8), WAIT, UNIT);
             byte[] buf = new byte[64];
             WeidaException e = assertThrows(WeidaException.class, () -> {
-                while (reply.read(buf, 0, buf.length, WAIT, S) != -1) {
+                while (reply.read(buf, 0, buf.length, WAIT, UNIT) != -1) {
                     // drain until the reset arrives
                 }
             });
             assertEquals(WeidaException.Code.CANCELED, e.code());
-            server.get(WAIT, S);
+            server.get(WAIT, UNIT);
         }
     }
 
@@ -206,11 +204,11 @@ class InprocTest {
     void aSecondReplyIsClosed() throws Exception {
         try (Pair p = new Pair()) {
             CompletableFuture<Void> client = requestQuietly(p.requester, "once");
-            IncomingRequest request = p.replier.accept(WAIT, S);
-            request.reply(null, WAIT, S).close();
-            WeidaException e = assertThrows(WeidaException.class, () -> request.reply(null, WAIT, S));
+            IncomingRequest request = p.replier.accept(WAIT, UNIT);
+            request.reply(null, WAIT, UNIT).close();
+            WeidaException e = assertThrows(WeidaException.class, () -> request.reply(null, WAIT, UNIT));
             assertEquals(WeidaException.Code.CLOSED, e.code());
-            client.get(WAIT, S);
+            client.get(WAIT, UNIT);
         }
     }
 
@@ -222,11 +220,11 @@ class InprocTest {
                     p.requester.requestAsync("one".getBytes(UTF_8)), p.requester.requestAsync("two".getBytes(UTF_8)));
             String[] payloads = new String[2];
             for (int i = 0; i < 2; i++) {
-                payloads[i] = new String(replies.get(i).get(WAIT, S).collect(1024, WAIT, S).payload(), UTF_8);
+                payloads[i] = new String(replies.get(i).get(WAIT, UNIT).collect(1024, WAIT, UNIT).payload(), UTF_8);
             }
             Arrays.sort(payloads);
             assertEquals(List.of("eno", "owt"), Arrays.asList(payloads));
-            String[] bodies = {accepts.get(0).get(WAIT, S), accepts.get(1).get(WAIT, S)};
+            String[] bodies = {accepts.get(0).get(WAIT, UNIT), accepts.get(1).get(WAIT, UNIT)};
             Arrays.sort(bodies);
             assertEquals(List.of("one", "two"), Arrays.asList(bodies));
         }
@@ -246,7 +244,7 @@ class InprocTest {
         try (Pair p = new Pair()) {
             CompletableFuture<IncomingRequest> accept = p.replier.acceptAsync();
             p.replier.close();
-            ExecutionException e = assertThrows(ExecutionException.class, () -> accept.get(WAIT, S));
+            ExecutionException e = assertThrows(ExecutionException.class, () -> accept.get(WAIT, UNIT));
             assertEquals(WeidaException.Code.CLOSED, codeOf(e));
         }
     }
@@ -257,8 +255,8 @@ class InprocTest {
             WeidaException e = assertThrows(WeidaException.class, () -> p.replier.accept(10, TimeUnit.MILLISECONDS));
             assertEquals(WeidaException.Code.AGAIN, e.code());
             CompletableFuture<Void> client = requestQuietly(p.requester, "after");
-            p.replier.accept(WAIT, S).close();
-            client.get(WAIT, S);
+            p.replier.accept(WAIT, UNIT).close();
+            client.get(WAIT, UNIT);
         }
     }
 
@@ -267,15 +265,15 @@ class InprocTest {
         try (Pair p = new Pair()) {
             String bus = "test-" + UUID.randomUUID();
             p.listener.bindInproc(bus); // never closed, unreachable at once
-            while (true) {
+            Waits.until("the cleaner to free the bus of a binding never closed", () -> {
                 System.gc();
                 try {
                     p.listener.bindInproc(bus).close();
-                    return;
+                    return true;
                 } catch (WeidaException e) {
-                    Thread.sleep(10); // the bus is still taken: the cleaner has not run yet
+                    return false; // the bus is still taken: the cleaner has not run yet
                 }
-            }
+            });
         }
     }
 }

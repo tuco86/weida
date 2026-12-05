@@ -6,24 +6,15 @@
 # timeout_minutes = 30
 # ///
 # weida for the JVM (docs/decisions/0046, docs/libraries/weida-jvm.md): the
-# image's C compiler builds the C smoke program and the JNI library against
-# the libweida c-abi-linux-arm64 handed on, javac the Java API; the unit
-# tests run under JUnit. The nightly and a release tag also run the tests
-# tagged io (QUIC on localhost) and package.sh (the jar and the native
-# libraries alone in a fresh directory, one QUIC round trip).
+# image's C compiler builds the C smoke program, and jvm_check every package
+# of crates/jvm (crates/jvm/shared/check.sh, by the package contract of
+# crates/jvm/shared/README.md) from the eight libraries c-abi-linux-arm64
+# handed on: each package's jar with its natives inside and its unit tests;
+# the nightly and a release tag also the tests tagged io, each jar alone in a
+# fresh directory with its smoke, and the combination. The job hands each
+# package's jar on as jars/<name>.jar.
 set -eu
 . "$CI_WORKSPACE/.zeughaus-ci/build.sh"
 
-step java -version
-step cc --version
 smoke_libweida
-
-cd crates/jvm/weida-jvm
-step env WEIDA_LIB_DIR="$(libweida_input)/lib" ./build.sh
-case $(tier) in
-    ci)
-        step ./test.sh all
-        step ./package.sh
-        ;;
-    *) step ./test.sh unit ;;
-esac
+jvm_check "$(libweida_input)/lib"

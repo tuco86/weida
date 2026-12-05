@@ -1,19 +1,20 @@
 package net.doodleshnookie.weida;
 
 import java.util.Objects;
+import net.doodleshnookie.weida.core.Handle;
 
 /** The TLS terms a requester dials on: anonymous, under a {@link Trust}, which is copied. */
 public final class ClientTls extends Handle {
     public ClientTls(Trust trust) {
-        super(Native.CLIENT_TLS, create(trust));
+        super(Native.LIBRARY, Kind.CLIENT_TLS, create(trust));
     }
 
     private static long create(Trust trust) {
-        long t = trust.acquire();
+        long t = acquire(trust);
         try {
             return Native.clientTlsNew(t);
         } finally {
-            trust.release();
+            release(trust);
         }
     }
 
@@ -25,11 +26,11 @@ public final class ClientTls extends Handle {
         Objects.requireNonNull(identity, "identity");
         long tls = acquire();
         try {
-            long id = identity.acquire();
+            long id = acquire(identity);
             try {
                 Native.clientTlsSetIdentity(tls, id);
             } finally {
-                identity.release();
+                release(identity);
             }
         } finally {
             release();

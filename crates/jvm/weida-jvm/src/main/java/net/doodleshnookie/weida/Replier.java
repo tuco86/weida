@@ -2,6 +2,8 @@ package net.doodleshnookie.weida;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import net.doodleshnookie.weida.core.Handle;
+import net.doodleshnookie.weida.core.Wait;
 
 /**
  * The replying half of Req/Rep, serving one endpoint path. Closing it
@@ -10,14 +12,14 @@ import java.util.concurrent.TimeUnit;
 public final class Replier extends Handle {
     private static final Wait.Attempt ACCEPT = new Wait.Attempt() {
         @Override
-        Object attempt(long replier) {
+        protected Object attempt(long replier) {
             long request = Native.replierAccept(replier);
             return request == 0 ? Wait.AGAIN : new IncomingRequest(request);
         }
     };
 
     Replier(long ptr) {
-        super(Native.REPLIER, ptr);
+        super(Native.LIBRARY, Kind.REPLIER, ptr);
     }
 
     /** The endpoint path this replier serves. */
@@ -41,6 +43,6 @@ public final class Replier extends Handle {
 
     /** {@link #acceptAsync}, waiting up to {@code timeout}. */
     public IncomingRequest accept(long timeout, TimeUnit unit) throws InterruptedException {
-        return Wait.get(acceptAsync(), timeout, unit);
+        return Wait.get(Native.LIBRARY, acceptAsync(), timeout, unit);
     }
 }

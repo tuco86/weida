@@ -17,18 +17,28 @@ import net.doodleshnookie.weida.Trust;
 import net.doodleshnookie.weida.Weida;
 
 /**
- * What the jar must do on its own: load the JNI library and its libweida, and
- * make one QUIC round trip with a generated, pinned identity. Checks that the
- * jar's Implementation-Version is the version of the libweida it loaded.
+ * What the jar must do on its own: load the JNI library and libweida it
+ * carries for this platform, extracted into the cache directory, and make
+ * one QUIC round trip with a generated, pinned identity. Checks that the
+ * jar's Implementation-Version and WEIDA_WORKSPACE_VERSION are the version
+ * of the libweida it loaded, and that it opened its own libweida (no
+ * weida-native-full is on the class path).
  *
- * <p>Usage: java -Dweida.jni.path=<libweida_jni> -cp weida-jvm.jar smoke/Smoke.java
+ * <p>Usage: WEIDA_WORKSPACE_VERSION=<version> java --enable-native-access=ALL-UNNAMED
+ * -cp weida-jvm.jar:weida-jvm-core.jar smoke/Smoke.java
  */
 public class Smoke {
     public static void main(String[] args) throws Exception {
         String version = Weida.version();
         String jarVersion = Weida.class.getPackage().getImplementationVersion();
-        if (!version.equals(jarVersion)) {
-            throw new IllegalStateException("the jar is " + jarVersion + ", libweida " + version);
+        if (!version.equals(jarVersion) || !version.equals(System.getenv("WEIDA_WORKSPACE_VERSION"))) {
+            throw new IllegalStateException("the jar is " + jarVersion + ", libweida " + version + ", the workspace "
+                    + System.getenv("WEIDA_WORKSPACE_VERSION"));
+        }
+        String path = Weida.libraryPath();
+        if (!java.nio.file.Files.isRegularFile(java.nio.file.Path.of(path))
+                || !java.nio.file.Path.of(path).getFileName().toString().startsWith("libweida.")) {
+            throw new IllegalStateException("weida opened " + path + ", not the libweida its jar carries");
         }
         long wait = 10;
         TimeUnit unit = TimeUnit.SECONDS;

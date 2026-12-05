@@ -28,7 +28,7 @@ public final class TransferMeta {
                 Native.transferMetaSetContentType(handle, meta.contentType);
             }
         } catch (RuntimeException e) {
-            Native.drop(Native.TRANSFER_META, handle);
+            Native.LIBRARY.drop(Kind.TRANSFER_META, handle);
             throw e;
         }
         return handle;

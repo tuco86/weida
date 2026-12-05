@@ -1,4 +1,4 @@
-package net.doodleshnookie.weida;
+package net.doodleshnookie.weida.core;
 
 import java.lang.ref.PhantomReference;
 import java.lang.ref.ReferenceQueue;
@@ -10,35 +10,53 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * One C handle (docs/c/README.md R5, R6). Every call takes a lease, reads the
- * pointer, calls the native and releases the lease. {@link #close()} and every
+ * One C handle of a package's library (docs/c/README.md R5, R6), the base of
+ * the package's handle classes. Every call takes a lease, reads the pointer,
+ * calls the native and releases the lease. {@link #close()} and every
  * consuming method retire the pointer at once, so no call starts afterwards;
- * the C drop runs when the last lease is released, so no call is still on
- * its way into C when it does. Pending waits of a closed or consumed handle
- * complete exceptionally with {@link WeidaException.Code#CLOSED}. A handle
- * never closed is dropped by the {@code weida-cleaner} thread once the
- * garbage collector finds it unreachable.
+ * the C drop runs when the last lease is released, so no call is still on its
+ * way into C when it does. Pending waits of a closed or consumed handle
+ * complete exceptionally with the library's {@code ECLOSED}
+ * ({@link Library#error}). A handle never closed is dropped by the
+ * {@code weida-cleaner} thread once the garbage collector finds it
+ * unreachable.
+ *
+ * <p>A lease on another handle (a method of one handle class passing another
+ * handle to C) is {@link #acquire(Handle)} and {@link #release(Handle)}:
+ * Java's protected access lets a subclass call {@link #acquire()} on itself
+ * only.
  */
-abstract class Handle implements AutoCloseable {
+public abstract class Handle implements AutoCloseable {
     final State state;
     private final Set<Wait<?>> waits = Collections.newSetFromMap(new IdentityHashMap<Wait<?>, Boolean>());
 
-    Handle(int kind, long ptr) {
-        state = new State(kind, ptr);
+    /** Owns {@code ptr}, a handle of {@code kind} of {@code library}. */
+    protected Handle(Library library, int kind, long ptr) {
+        state = new State(library, kind, ptr);
         Reaper.track(this, state);
     }
 
     /**
      * The pointer under a lease; pair with {@link #release()} in a
-     * {@code finally}. Throws {@code CLOSED} once the handle is closed or
+     * {@code finally}. Throws {@code ECLOSED} once the handle is closed or
      * consumed.
      */
-    final long acquire() {
+    protected final long acquire() {
         return state.acquire();
     }
 
-    final void release() {
+    protected final void release() {
         state.release();
+    }
+
+    /** {@link #acquire()} of another handle. */
+    protected static long acquire(Handle handle) {
+        return handle.state.acquire();
+    }
+
+    /** {@link #release()} of another handle. */
+    protected static void release(Handle handle) {
+        handle.state.release();
     }
 
     /**
@@ -46,7 +64,7 @@ abstract class Handle implements AutoCloseable {
      * pending waits, waits for the leases of calls in progress, and returns
      * the pointer, which no other call will use.
      */
-    final long consume() {
+    protected final long consume() {
         long ptr = state.retire();
         cancelWaits();
         state.awaitNoLeases();
@@ -54,11 +72,8 @@ abstract class Handle implements AutoCloseable {
     }
 
     /**
-     * Releases the handle, with Rust's {@code Drop} effects (R1): an unanswered
-     * request answers {@code NO_REPLY}, an unfinished outgoing transfer is
-     * reset {@code CANCELED}, an unread incoming one is refused
-     * {@code REJECTED}. Pending waits complete with {@code CLOSED}. A second
-     * close does nothing.
+     * Releases the handle, with the C drop's effects (R1). Pending waits
+     * complete with {@code ECLOSED}. A second close does nothing.
      */
     @Override
     public void close() {
@@ -87,23 +102,25 @@ abstract class Handle implements AutoCloseable {
     private void cancelWaits() {
         List<Wait<?>> pending;
         synchronized (waits) {
-            pending = new ArrayList<>(waits);
+            pending = new ArrayList<Wait<?>>(waits);
             waits.clear();
         }
         for (Wait<?> wait : pending) {
-            wait.abort(WeidaException.of(WeidaException.Code.CLOSED));
+            wait.abort(state.library.error(NativeException.ECLOSED));
         }
     }
 
     /** The pointer and its leases, apart from the handle so that the cleaner can drop it. */
     static final class State {
+        final Library library;
         final int kind;
         private long ptr;
         private int leases;
         private boolean closed;
         private Reaper reaper;
 
-        State(int kind, long ptr) {
+        State(Library library, int kind, long ptr) {
+            this.library = library;
             this.kind = kind;
             this.ptr = ptr;
         }
@@ -114,7 +131,7 @@ abstract class Handle implements AutoCloseable {
 
         synchronized long acquire() {
             if (closed) {
-                throw WeidaException.of(WeidaException.Code.CLOSED);
+                throw library.error(NativeException.ECLOSED);
             }
             leases++;
             return ptr;
@@ -134,16 +151,16 @@ abstract class Handle implements AutoCloseable {
                 drop = ptr;
                 ptr = 0;
             }
-            Native.drop(kind, drop);
+            library.drop(kind, drop);
         }
 
         /**
          * Marks the handle consumed and takes its pointer, so that no release
-         * drops it; throws {@code CLOSED} when it already was closed.
+         * drops it; throws {@code ECLOSED} when it already was closed.
          */
         synchronized long retire() {
             if (closed) {
-                throw WeidaException.of(WeidaException.Code.CLOSED);
+                throw library.error(NativeException.ECLOSED);
             }
             closed = true;
             untrack();
@@ -188,7 +205,7 @@ abstract class Handle implements AutoCloseable {
                 drop = ptr;
                 ptr = 0;
             }
-            Native.drop(kind, drop);
+            library.drop(kind, drop);
             return true;
         }
 
@@ -203,11 +220,11 @@ abstract class Handle implements AutoCloseable {
 
     /** The garbage collector's backstop: drops the state of a handle that was never closed. */
     static final class Reaper extends PhantomReference<Handle> {
-        private static final ReferenceQueue<Handle> QUEUE = new ReferenceQueue<>();
+        private static final ReferenceQueue<Handle> QUEUE = new ReferenceQueue<Handle>();
         private static final Set<Reaper> LIVE = Collections.newSetFromMap(new ConcurrentHashMap<Reaper, Boolean>());
 
         static {
-            // Started once, when the first handle is made.
+            // Started once, when the first handle of any package is made.
             Thread thread = new Thread(new Runnable() {
                 @Override
                 public void run() {

@@ -1,8 +1,10 @@
 package net.doodleshnookie.weida;
 
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import net.doodleshnookie.weida.core.Args;
+import net.doodleshnookie.weida.core.Handle;
+import net.doodleshnookie.weida.core.Wait;
 
 /**
  * An inbound payload, read like a socket or collected whole. Closed unread,
@@ -13,7 +15,7 @@ public final class IncomingTransfer extends Handle {
     static final long MAX_COLLECT = Integer.MAX_VALUE - 8;
 
     IncomingTransfer(long ptr) {
-        super(Native.INCOMING_TRANSFER, ptr);
+        super(Native.LIBRARY, Kind.INCOMING_TRANSFER, ptr);
     }
 
     /** The transfer's metadata, copied out. */
@@ -33,13 +35,13 @@ public final class IncomingTransfer extends Handle {
      * peer canceled fails with {@code CANCELED}, never as an end.
      */
     public CompletableFuture<Integer> readAsync(final byte[] buf, final int off, final int len) {
-        checkRange(buf, off, len);
+        Args.checkRange(buf, off, len);
         if (len == 0) {
             return CompletableFuture.completedFuture(0);
         }
         return Wait.onTry(this, new Wait.Attempt() {
             @Override
-            Object attempt(long t) {
+            protected Object attempt(long t) {
                 int n = Native.incomingTransferRead(t, buf, off, len);
                 return n < 0 ? Wait.AGAIN : Integer.valueOf(n == 0 ? -1 : n);
             }
@@ -48,7 +50,7 @@ public final class IncomingTransfer extends Handle {
 
     /** {@link #readAsync}, waiting up to {@code timeout}. */
     public int read(byte[] buf, int off, int len, long timeout, TimeUnit unit) throws InterruptedException {
-        return Wait.get(readAsync(buf, off, len), timeout, unit);
+        return Wait.get(Native.LIBRARY, readAsync(buf, off, len), timeout, unit);
     }
 
     /**
@@ -61,16 +63,16 @@ public final class IncomingTransfer extends Handle {
             throw new IllegalArgumentException("maxBytes must not be negative: " + maxBytes);
         }
         final long ceiling = Math.min(maxBytes, MAX_COLLECT);
-        return Wait.onOp(null, Native.COLLECT_OP, new Wait.OpAttempt() {
+        return Wait.onOp(Native.LIBRARY, null, Kind.INCOMING_TRANSFER_COLLECT_OP, new Wait.OpAttempt() {
             private final long[] meta = new long[1];
 
             @Override
-            long start() {
+            protected long start() {
                 return Native.incomingTransferCollect(consume(), ceiling);
             }
 
             @Override
-            Object attempt(long op) {
+            protected Object attempt(long op) {
                 byte[] payload = Native.incomingTransferCollectOpWait(op, meta);
                 return payload == null ? Wait.AGAIN : new Message(payload, IncomingMeta.take(meta[0]));
             }
@@ -79,13 +81,6 @@ public final class IncomingTransfer extends Handle {
 
     /** {@link #collectAsync}, waiting up to {@code timeout}. */
     public Message collect(long maxBytes, long timeout, TimeUnit unit) throws InterruptedException {
-        return Wait.get(collectAsync(maxBytes), timeout, unit);
-    }
-
-    static void checkRange(byte[] buf, int off, int len) {
-        Objects.requireNonNull(buf, "buf");
-        if (off < 0 || len < 0 || len > buf.length - off) {
-            throw new IndexOutOfBoundsException("off " + off + ", len " + len + ", length " + buf.length);
-        }
+        return Wait.get(Native.LIBRARY, collectAsync(maxBytes), timeout, unit);
     }
 }

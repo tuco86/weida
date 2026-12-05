@@ -1,4 +1,4 @@
-package net.doodleshnookie.weida;
+package net.doodleshnookie.weida.core;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -9,38 +9,46 @@ import java.util.concurrent.TimeoutException;
 /**
  * One pending wait behind a {@link CompletableFuture} (docs/c/README.md R3,
  * R4, R11): its attempt, a timeout-0 try or op wait, runs on the caller's
- * thread first; on {@code AGAIN} the watched handle's descriptor is registered
- * with the {@link Waiter}, and the attempt runs again on the waiter thread when
- * it turns readable. A result reached there completes the future through
- * {@link ForkJoinPool#commonPool()}, so no user stage runs on the waiter
- * thread. Cancelling the future, or closing the owner, unregisters the wait
- * and closes the op it waits on, which aborts the operation (R3b).
+ * thread first; on {@link #AGAIN} the watched handle's descriptor is
+ * registered with its library's waiter thread, and the attempt runs again
+ * there when it turns readable. A result reached there completes the future
+ * through {@link ForkJoinPool#commonPool()}, so no user stage runs on a
+ * waiter thread. Cancelling the future, or closing the owner, unregisters the
+ * wait and closes the op it waits on, which aborts the operation (R3b).
+ *
+ * <p>Not API: public only for the weida packages built on this core.
  */
-final class Wait<T> implements Runnable {
+public final class Wait<T> {
     /** What an attempt returns while nothing is ready. */
-    static final Object AGAIN = new Object();
+    public static final Object AGAIN = new Object();
 
     /**
      * One timeout-0 try or op wait on the pointer of its handle, taken under a
-     * lease: its result, or {@link #AGAIN}. Throws {@link WeidaException} on
+     * lease: its result, or {@link #AGAIN}. Throws the package's exception on
      * failure. An abstract class rather than a lambda: the sources compile
      * against Android API 24, which has no {@code java.lang.invoke}.
      */
-    abstract static class Attempt {
-        abstract Object attempt(long ptr);
+    public abstract static class Attempt {
+        protected abstract Object attempt(long ptr);
     }
 
     /** An op (R3b): how it starts, and its timeout-0 wait. */
-    abstract static class OpAttempt extends Attempt {
-        /** Starts the op and returns its handle; throws {@link WeidaException}. */
-        abstract long start();
+    public abstract static class OpAttempt extends Attempt {
+        /** Starts the op and returns its handle; throws the package's exception. */
+        protected abstract long start();
     }
 
-    private final Cancellable<T> future = new Cancellable<>(this);
+    private final Cancellable<T> future = new Cancellable<T>(this);
     private final Handle owner;
     private final Handle watched;
     private final Attempt attempt;
     private final Handle op;
+    private final Runnable retry = new Runnable() {
+        @Override
+        public void run() {
+            step();
+        }
+    };
     private boolean done;
     private Waiter.Registration registration;
 
@@ -52,50 +60,44 @@ final class Wait<T> implements Runnable {
     }
 
     /** A try on {@code handle} (a queue take, a read or a write), ended by its close. */
-    static <T> CompletableFuture<T> onTry(Handle handle, Attempt attempt) {
+    public static <T> CompletableFuture<T> onTry(Handle handle, Attempt attempt) {
         return new Wait<T>(handle, handle, attempt, null).begin();
     }
 
     /**
-     * Starts an op of {@code kind} with {@code call} and waits on it; the op
-     * is closed when the wait ends, which aborts it when unfinished.
-     * {@code owner} is the handle whose close ends the wait, or {@code null}
-     * when the start consumed the handle the op came from. A failure to start
-     * completes the future exceptionally.
+     * Starts an op of {@code kind} of {@code library} with {@code call} and
+     * waits on it; the op is closed when the wait ends, which aborts it when
+     * unfinished. {@code owner} is the handle whose close ends the wait, or
+     * {@code null} when the start consumed the handle the op came from. A
+     * failure to start completes the future exceptionally.
      */
-    static <T> CompletableFuture<T> onOp(Handle owner, int kind, OpAttempt call) {
+    public static <T> CompletableFuture<T> onOp(Library library, Handle owner, int kind, OpAttempt call) {
         long started;
         try {
             started = call.start();
-        } catch (WeidaException e) {
-            CompletableFuture<T> failed = new CompletableFuture<>();
+        } catch (NativeException e) {
+            CompletableFuture<T> failed = new CompletableFuture<T>();
             failed.completeExceptionally(e);
             return failed;
         }
-        Op op = new Op(kind, started);
+        Op op = new Op(library, kind, started);
         return new Wait<T>(owner, op, call, op).begin();
     }
 
     /** A pending operation (R3b): only its wait sees it. */
     private static final class Op extends Handle {
-        Op(int kind, long ptr) {
-            super(kind, ptr);
+        Op(Library library, int kind, long ptr) {
+            super(library, kind, ptr);
         }
     }
 
     private CompletableFuture<T> begin() {
         if (owner != null && !owner.addWait(this)) {
-            finish(null, WeidaException.of(WeidaException.Code.CLOSED));
+            finish(null, watched.state.library.error(NativeException.ECLOSED));
         } else {
             step();
         }
         return future;
-    }
-
-    /** The waiter's action: the descriptor turned readable. */
-    @Override
-    public void run() {
-        step();
     }
 
     /** Runs the attempt; on AGAIN, watches the descriptor again. */
@@ -124,7 +126,7 @@ final class Wait<T> implements Runnable {
                     return;
                 }
                 try {
-                    registration = Waiter.register(watched, this);
+                    registration = watched.state.library.waiter().register(watched, retry);
                     return;
                 } catch (RuntimeException | Error e) {
                     error = e;
@@ -191,7 +193,7 @@ final class Wait<T> implements Runnable {
             registration = null;
         }
         if (pending != null) {
-            Waiter.unregister(pending);
+            pending.unregister();
         }
         if (owner != null) {
             owner.removeWait(this);
@@ -224,16 +226,18 @@ final class Wait<T> implements Runnable {
 
     /**
      * The blocking twin of a waiting method: waits up to {@code timeout}; a
-     * timeout cancels the operation and throws {@code AGAIN}, an interrupt
-     * cancels it and is rethrown. A result that arrives in the same instant
-     * wins over the timeout, and is closed when the interrupt wins.
+     * timeout cancels the operation and throws {@code library}'s
+     * {@code EAGAIN}, an interrupt cancels it and is rethrown. A result that
+     * arrives in the same instant wins over the timeout, and is closed when
+     * the interrupt wins.
      */
-    static <T> T get(CompletableFuture<T> future, long timeout, TimeUnit unit) throws InterruptedException {
+    public static <T> T get(Library library, CompletableFuture<T> future, long timeout, TimeUnit unit)
+            throws InterruptedException {
         try {
             return future.get(timeout, unit);
         } catch (TimeoutException e) {
             if (future.cancel(false)) {
-                throw WeidaException.of(WeidaException.Code.AGAIN);
+                throw library.error(NativeException.EAGAIN);
             }
             return future.join();
         } catch (InterruptedException e) {
