@@ -89,7 +89,7 @@ expected=$(printf '%s' "$library" | tr '[:lower:]' '[:upper:]')_DYN_EXPECTED_VER
 cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
     -I "$node_include" -I "$crate/include" -I "$package/src" -I "$shared/src" \
     "-D$expected=\"$version\"" \
-    "$@" "$shared/src/waiter.c" "$shared/src/load.c" "$crate/src/${library}_dyn.c" \
+    "$@" "$shared/src/shared.c" "$shared/src/waiter.c" "$shared/src/load.c" "$crate/src/${library}_dyn.c" \
     $link -o "$out/$library.node"
 node "$shared/tools.mjs" copy "$package"
 echo "built $out/$library.node, opening lib$library at $version, with $WEIDA_LIB_DIR/$file beside it"

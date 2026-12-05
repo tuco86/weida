@@ -107,7 +107,8 @@ if ($null -eq (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
 }
 
 $files = @($Sources | ForEach-Object { Join-Path $Package $_ }) + @(
-    (Join-Path $shared 'src\waiter.c'), (Join-Path $shared 'src\load.c'), (Join-Path $shared 'src\win32.c'),
+    (Join-Path $shared 'src\shared.c'), (Join-Path $shared 'src\waiter.c'), (Join-Path $shared 'src\load.c'),
+    (Join-Path $shared 'src\win32.c'),
     (Join-Path $Crate "src\$($Library)_dyn.c")
 )
 $obj = Join-Path $env:TEMP "weida-js-build-$PID"
