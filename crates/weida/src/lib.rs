@@ -89,18 +89,18 @@ mod swarm;
 
 // The foreign-protocol libraries, behind one feature each
 // (`docs/decisions/0049-protocol-libraries-in-every-language.md`).
-#[cfg(feature = "mqtt")]
-pub use weida_mqtt as mqtt;
 #[cfg(feature = "amqp")]
 pub use weida_amqp as amqp;
+#[cfg(feature = "http")]
+pub use weida_http as http;
+#[cfg(feature = "mqtt")]
+pub use weida_mqtt as mqtt;
 #[cfg(feature = "nats")]
 pub use weida_nats as nats;
 #[cfg(feature = "nng")]
 pub use weida_nng as nng;
 #[cfg(feature = "zmq")]
 pub use weida_zmq as zmq;
-#[cfg(feature = "http")]
-pub use weida_http as http;
 
 pub use config::{
     Alpn, ClientTls, ClientTrust, Discovery, Identity, Pem, RuntimeConfig, ServerTls, Trust,
