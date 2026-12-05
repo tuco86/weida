@@ -1,0 +1,37 @@
+{
+  "name": "weida-nng",
+  "version": "0.0.0-dev",
+  "description": "nanomsg/NNG's Scalability Protocols for Node, Bun and Deno: a Node-API addon over libweida_nng",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tuco86/weida.git",
+    "directory": "crates/js/weida-nng"
+  },
+  "homepage": "https://weida.doodleshnookie.net",
+  "keywords": ["nng", "nanomsg", "scalability-protocols", "messaging", "async"],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "types": "./lib/index.d.ts",
+  "files": [
+    "lib",
+    "prebuilds"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "weida-native-full": "0.0.0-dev"
+  },
+  "peerDependenciesMeta": {
+    "weida-native-full": { "optional": true }
+  }
+}
