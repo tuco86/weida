@@ -255,12 +255,11 @@ The Python suite's wall-clock bound (`test_next_delivery_takes_a_timeout...` ass
 waited 0.2 s or more) is not ported: `AGENTS.md` forbids asserting a wall-clock bound, and the test
 keeps what it is about, that the expiry leaves the link alone.
 
-**One observation for the C library's documentation.** `weida_amqp_state_condition` is documented
-as "1 and `*out` when either side gave one", but a connection this end closed with a condition, and
-the peer answered with a plain `close`, reports `closed` with no condition: the Rust
-`State::Closed` keeps the peer's condition only (`connection.rs`, the handling of `Close`).
-`link.test.js` "detaching, ending and closing say why" asserts what the library does and reads the
-condition this end sent off the wire.
+**What `closed()` reports after this end closed with a condition.** A connection's closed state
+keeps the condition the peer's `close` carried (or the one this end refused the peer with), not
+one the caller gave `close` ([../c/amqp.md](../c/amqp.md), Connecting): a connection this end
+closed with a condition, answered by a plain `close`, reports `closed`. `link.test.js` "detaching,
+ending and closing say why" asserts that and reads the condition this end sent off the wire.
 
 ## 9. Packaging
 
