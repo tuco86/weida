@@ -142,9 +142,11 @@ flowchart TD
 
 ## 4. How to run it in vibe mode
 
-**Waves.** One wave per gate in the graph: Python first (00, 01, 11-17, 20, 22-28, 30, 31), then
-the languages one at a time as the owner decides. A wave ends with the CI green on every
-platform the wave touches; then the next wave starts.
+**Waves.** One wave at a time, in this order (README §5, run policy): Python (00, 01, 11-17, 20,
+22-28, 30, 31, and 90 alongside), then JavaScript (02, 40), JVM and Android (50), Erlang/Elixir
+(60), Go (70), Swift (80). Inside a wave, packages run in parallel where the graph allows. A wave
+ends with the workspace gate on `main`, a push, and the push pipeline green on every platform the
+wave touches; then the next wave starts. After the last wave, the release (run policy 2).
 
 **Workers.** One worker per work package: a `good` worker for 00, 01, 02, 17, 20 and phase A of
 every language package (design judgement), `fast` or `good` workers for the per-protocol
@@ -213,6 +215,31 @@ commits).
    can run; the language worker names exactly what it needs at the start of its phase C.
 7. **Platform gaps: later.** Windows for BEAM, Go and Swift and macOS/Windows for the JVM stay
    out of this effort; the language waves keep today's platforms.
+
+### Run policy (the owner's answers of 2026-12-05, second round)
+
+The director runs every wave to the end without the owner, under these rules:
+
+1. **Waves one language at a time**, in the order of §4 "Waves"; never two language waves at once.
+2. **One release at the very end**, after the Swift wave: the director cuts `0.1.0-alpha.N`
+   exactly as `AGENTS.md` "Version cycle" describes (release commit, tag, push, `ci_wait` on the
+   tag's pipeline, then the `-dev` bump), publishing to every registry whose secrets exist. No
+   release before that.
+3. **Registry accounts that do not exist yet** (Maven Central, Hex, a forge token for release
+   assets): every publish job is built and tested as a dry run (`run_jobs` and the manual-run
+   dry-run path). At the final release, a publish job whose secret is missing fails; the director
+   reports exactly which secrets are missing, and the owner reruns those jobs with `ci_rerun`
+   once the secrets exist (a rerun skips what a registry already has).
+4. **Swift's `Package.swift` lives at the repository root.**
+5. **A crate name already taken on crates.io** is renamed to a variant that keeps the `weida-`
+   prefix (for example `weida-mqtt-client`), keeping the Rust lib name if possible, and the rename
+   is recorded in decision 0049.
+6. **Open design questions and blockers are decided by the director**, conservatively (the
+   smaller change, the existing convention, the reversible option), recorded in the package's
+   parity document or decision 0049, and the work continues. The director stops for the owner
+   only for an irreversible or external action this policy does not already cover.
+7. **Pushes at the end of each wave** after the workspace gate; inside a wave, workers check
+   other platforms with `run_jobs`. A push that changes only plans or docs is not waited on.
 
 ## 6. Facts the plans rest on
 

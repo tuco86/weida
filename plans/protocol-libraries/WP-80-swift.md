@@ -55,10 +55,10 @@ and `SecKey` as `KeyMaterial.swift` already maps them for weida.
 `swift-darwin-arm64` builds the full XCFramework (macOS slice on a push, all slices on the
 nightly) and tests every target; the iOS `build-for-testing` covers every scheme. Publishing is
 part of the wave (README §5 answer 6): a zipped XCFramework as a release asset per tag, a remote
-`binaryTarget` with its URL and `swift package compute-checksum` checksum, and a `Package.swift`
-SwiftPM can resolve (at the repository root, or in a small separate repository the release job
-updates; decide and record which, with the reason). Name what the owner must provide at the
-start of this phase.
+`binaryTarget` with its URL and `swift package compute-checksum` checksum, and `Package.swift`
+at the repository root (run policy 4; SwiftPM clones the whole repository, accepted). The
+release asset upload needs a forge token; until it exists the job runs as a dry run (run
+policy 3).
 
 ## Acceptance
 

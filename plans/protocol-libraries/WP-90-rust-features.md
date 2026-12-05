@@ -32,8 +32,8 @@ The Rust half of the shape: `weida-mqtt` is usable on its own, or through `weida
    in the README table.
 2. Remove `publish = false` from the ten crates; check each has `description`, `license`,
    `repository`, `readme` through `[workspace.package]`; `weida-zmtp` already has a crates.io
-   release (alpha.2), the others are new names (check availability with `cargo search` and
-   report any taken name before publishing anything).
+   release (alpha.2), the others are new names: check availability with `cargo search`, and
+   rename a taken one by run policy 5 (README §5) before anything is published.
 3. `AGENTS.md` "Version cycle" lists the places a release touches; add the protocol crates if
    they need anything beyond `[workspace.dependencies]`.
 4. The root `README.md` published-crates paragraph changes with step 2: send the new text to the
