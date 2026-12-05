@@ -11,5 +11,7 @@
 
 // Anonymous imports: the crates are referenced, never called.
 use weida as _;
+use weida_http as _;
 use weida_mqtt as _;
+use weida_nats as _;
 use weida_zz_full_link as _;

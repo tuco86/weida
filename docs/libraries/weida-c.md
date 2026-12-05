@@ -508,21 +508,55 @@ is complete when no present row lacks a test.
 
 `crates/weida-full-c` links `weida-c` and every protocol's C crate into one library, which
 exports `weida_*` and every `weida_<p>_*` (protocol libraries README, rule 4: Go and Swift link
-only this archive). Measured on linux-amd64, release profile, `strip --strip-all` on copies, at
-the first cut (weida and mqtt):
+only this archive). Measured on linux-amd64, release profile, at the state of weida, mqtt, nats
+and http (amqp, nng and zmq are added to the table when they join). Whole files are
+`strip --strip-all` copies:
 
 | Artifact | Size |
 | --- | --- |
 | `libweida.so` | 10.48 MiB |
-| `libweida_mqtt.so` (standalone) | 5.07 MiB |
-| `libweida_full.so` (weida and mqtt) | 11.48 MiB (weida plus 1.00 MiB) |
-| `libweida.a` / `libweida_full.a`, unstripped | 64.4 / 69.0 MiB |
+| `libweida_mqtt.so`, `libweida_nats.so`, `libweida_http.so` (standalone) | 5.07, 5.10, 6.99 MiB |
+| `libweida_full.so` | 14.19 MiB (weida plus 3.71) |
+| `libweida.a` / `libweida_full.a`, unstripped | 64.4 / 80.0 MiB |
 | a C program of `tests/c/smoke.c` linked with `libweida.a`, `-Wl,--gc-sections`, stripped | 7.16 MiB |
 | the same program linked with `libweida_full.a` | 7.37 MiB (plus 0.21 MiB) |
 
-The protocols share tokio, rustls, quinn and aws-lc with weida, so a protocol adds what is its
-own, and a program that never calls one pays for the part the linker cannot prove unused
-(about 0.2 MiB for mqtt). The full set is measured when the other protocols are added.
+The per-crate sums of the plan's method (`nm -C --size-sort -S --defined-only` of the unstripped
+library, summed by the leading path of the demangled name; "other" is everything that does not
+start with a named crate: `core`, `alloc`, `std`, generics instantiated across crates):
+
+| Crate prefix | `libweida.so` | `libweida_full.so` |
+| --- | --- | --- |
+| total | 9.89 MiB | 13.32 MiB |
+| other | 5.03 | 7.06 |
+| aws-lc | 1.47 | 1.47 |
+| weida | 0.98 | 0.98 |
+| tokio | 0.88 | 1.23 |
+| rustls | 0.56 | 0.62 |
+| weida-c-core | 0.55 | 0.99 |
+| quinn | 0.38 | 0.38 |
+| weida-http | | 0.26 |
+| weida-mqtt | | 0.14 |
+| weida-nats | | 0.12 |
+| weida-c exports | 0.03 | 0.06 |
+
+The protocols share aws-lc, rustls and quinn with weida, so a protocol adds its own crate
+(0.1 to 0.3 MiB) plus the generics it instantiates (tokio, `weida-c-core`, "other"). The static
+program grows by 0.21 MiB for the same three protocols as for one: the linker drops the
+protocols a program does not call, and that figure is the fixed part.
+
+### Why the link arguments live in `weida-zz-full-link`
+
+A cdylib gets the `cargo:rustc-cdylib-link-arg` lines of its dependencies' build scripts, ordered
+by package name, after its own. Each C crate names its own
+library in them (macOS install name, MSVC PDB path), and the linker takes the last. A build
+script in `weida-full-c` therefore produced `libweida_full.dylib` installed as
+`@rpath/libweida_mqtt.dylib` (the weida smoke failed with `Symbol not found`). The install name
+and PDB of `libweida_full` are set by `weida-zz-full-link`, named to sort after every
+`weida-<p>-c`. A helper named `weida-full-link` (between `weida-c` and `weida-mqtt-c`) lost
+in the same measurement. Cargo warns on macOS and Windows that a build script emits a cdylib
+argument for a package without a cdylib target (rust-lang/cargo#9562); a cdylib in the helper
+would link with the same PDB path as `weida_full.dll`, so the warning stays.
 
 ## 12. Sources
 

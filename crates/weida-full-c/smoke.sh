@@ -16,6 +16,7 @@ cd "$root"
 crates/weida-full-c/header.sh --verify
 cargo build --release --locked -p weida-full-c
 cargo build --release --locked -p weida-mqtt-c --example smoke_broker
+cargo build --release --locked -p weida-nats-c --example smoke_server
 
 release="$CARGO_TARGET_DIR/release"
 include="crates/weida-full-c/include"
@@ -38,19 +39,32 @@ run() {
 
 smoke weida crates/weida-c/tests/c/smoke.c
 smoke easy crates/weida-c/tests/c/easy.c -pthread
+smoke http crates/http/weida-http-c/tests/c/smoke.c
 smoke mqtt crates/mqtt/weida-mqtt-c/tests/c/smoke.c
+smoke nats crates/nats/weida-nats-c/tests/c/smoke.c
 smoke errors crates/weida-full-c/tests/c/errors.c
 
 run "$CARGO_TARGET_DIR/weida-full-weida"
 run "$CARGO_TARGET_DIR/weida-full-easy"
 run "$CARGO_TARGET_DIR/weida-full-errors"
+# http: the library's own server runs in the smoke's process.
+run "$CARGO_TARGET_DIR/weida-full-http"
 
-# mqtt: the loopback broker tells its port through a FIFO.
-scratch="$(mktemp -d)"
-broker=""
-trap '[ -z "$broker" ] || kill "$broker" 2>/dev/null || true; rm -rf "$scratch"' EXIT
-mkfifo "$scratch/port"
-"$release/examples/smoke_broker" >"$scratch/port" &
-broker=$!
-read -r port <"$scratch/port"
-run "$CARGO_TARGET_DIR/weida-full-mqtt" "$port"
+# with_peer <example> <program>: starts a loopback peer example of a
+# protocol crate, which tells its port through a FIFO, and runs the program
+# with that port; the peer is killed afterwards.
+with_peer() {
+    scratch="$(mktemp -d)"
+    mkfifo "$scratch/port"
+    "$release/examples/$1" >"$scratch/port" &
+    peer=$!
+    read -r port <"$scratch/port"
+    status=0
+    run "$2" "$port" || status=$?
+    kill "$peer" 2>/dev/null || true
+    rm -rf "$scratch"
+    return "$status"
+}
+
+with_peer smoke_broker "$CARGO_TARGET_DIR/weida-full-mqtt"
+with_peer smoke_server "$CARGO_TARGET_DIR/weida-full-nats"
