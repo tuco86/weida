@@ -40,6 +40,7 @@ weida-http-c = { path = "../http/weida-http-c" }
 weida-mqtt-c = { path = "../mqtt/weida-mqtt-c" }
 weida-nats-c = { path = "../nats/weida-nats-c" }
 weida-nng-c = { path = "../nng/weida-nng-c" }
+weida-zmq-c = { path = "../zmq/weida-zmq-c" }
 weida-zz-full-link = { path = "../weida-zz-full-link" }
 
 [lints.rust]

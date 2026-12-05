@@ -508,16 +508,15 @@ is complete when no present row lacks a test.
 
 `crates/weida-full-c` links `weida-c` and every protocol's C crate into one library, which
 exports `weida_*` and every `weida_<p>_*` (protocol libraries README, rule 4: Go and Swift link
-only this archive). Measured on linux-amd64, release profile, at the state of weida, mqtt, nats,
-http, amqp and nng (zmq is added to the table when it joins). Whole files are
-`strip --strip-all` copies:
+only this archive). Measured on linux-amd64, release profile, with weida and all six protocols.
+Whole files are `strip --strip-all` copies:
 
 | Artifact | Size |
 | --- | --- |
 | `libweida.so` | 10.48 MiB |
-| `libweida_mqtt.so`, `_nats.so`, `_http.so`, `_amqp.so`, `_nng.so` (standalone) | 5.07, 5.10, 6.99, 5.92, 6.16 MiB |
-| `libweida_full.so` | 17.76 MiB (weida plus 7.28) |
-| `libweida.a` / `libweida_full.a`, unstripped | 64.4 / 94.3 MiB |
+| `libweida_mqtt.so`, `_nats.so`, `_http.so`, `_amqp.so`, `_nng.so`, `_zmq.so` (standalone) | 5.07, 5.10, 6.99, 5.92, 6.16, 2.72 MiB |
+| `libweida_full.so` | 19.73 MiB (weida plus 9.25) |
+| `libweida.a` / `libweida_full.a`, unstripped | 64.4 / 102.4 MiB |
 | a C program of `tests/c/smoke.c` linked with `libweida.a`, `-Wl,--gc-sections`, stripped | 7.16 MiB |
 | the same program linked with `libweida_full.a` | 7.37 MiB (plus 0.21 MiB) |
 
@@ -527,25 +526,27 @@ start with a named crate: `core`, `alloc`, `std`, generics instantiated across c
 
 | Crate prefix | `libweida.so` | `libweida_full.so` |
 | --- | --- | --- |
-| total | 9.89 MiB | 16.61 MiB |
-| other | 5.03 | 8.72 |
+| total | 9.89 MiB | 18.38 MiB |
+| other | 5.03 | 9.52 |
+| weida-c-core | 0.55 | 2.05 |
+| tokio | 0.88 | 1.61 |
 | aws-lc | 1.47 | 1.47 |
 | weida | 0.98 | 0.99 |
-| tokio | 0.88 | 1.48 |
 | rustls | 0.56 | 0.68 |
-| weida-c-core | 0.55 | 1.69 |
+| weida-zmq | | 0.46 |
 | quinn | 0.38 | 0.38 |
 | weida-amqp | | 0.31 |
 | weida-nng | | 0.27 |
 | weida-http | | 0.26 |
 | weida-mqtt | | 0.14 |
 | weida-nats | | 0.12 |
-| weida-c exports | 0.03 | 0.10 |
+| weida-c exports | 0.03 | 0.13 |
 
 The protocols share aws-lc, rustls and quinn with weida, so a protocol adds its own crate
-(0.1 to 0.3 MiB) plus the generics it instantiates (tokio, `weida-c-core`, "other"). The static
-program grows by 0.21 MiB for the five protocols as for one: the linker drops the protocols a
-program does not call, and that figure is the fixed part.
+(0.1 to 0.5 MiB) plus the generics it instantiates (tokio, `weida-c-core`, "other"). The static
+program grows by 0.21 MiB for six protocols as it did for one: the linker drops the protocols a
+program does not call, and that figure is the fixed part. (The same program linked with
+`libweida_full.a` runs: `c smoke: ok`.)
 
 ### Why the link arguments live in `weida-zz-full-link`
 

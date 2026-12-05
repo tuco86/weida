@@ -12,7 +12,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 export CARGO_TARGET_DIR
 
-protocols="weida-amqp-c weida-http-c weida-mqtt-c weida-nats-c weida-nng-c"
+protocols="weida-amqp-c weida-http-c weida-mqtt-c weida-nats-c weida-nng-c weida-zmq-c"
 
 cd "$root"
 cargo build --release --locked -p weida-c -p weida-full-c $(for p in $protocols; do echo "-p $p"; done)

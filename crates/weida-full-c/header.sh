@@ -19,6 +19,7 @@ headers="
 ../mqtt/weida-mqtt-c/include/weida_mqtt.h
 ../nng/weida-nng-c/include/weida_nng.h
 ../nats/weida-nats-c/include/weida_nats.h
+../zmq/weida-zmq-c/include/weida_zmq.h
 "
 
 verify=0
