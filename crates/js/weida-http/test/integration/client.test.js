@@ -7,7 +7,7 @@ import net from "node:net";
 
 import * as http from "../../lib/index.js";
 import * as apps from "./apps.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const { Fields, Method, Status, Version } = http;
 const encoder = new TextEncoder();

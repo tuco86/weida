@@ -124,16 +124,6 @@ static const char *kind_of(int code) {
     }
 }
 
-/* A count as a number while it is a safe integer, else as a BigInt. */
-static napi_value count_value(napi_env env, uint64_t n) {
-    napi_value v;
-    if (n <= 9007199254740991ULL)
-        return js_int64(env, (int64_t)n);
-    if (napi_create_bigint_uint64(env, n, &v) != napi_ok)
-        return throw_napi(env);
-    return v;
-}
-
 /* The error of `code` with what its record said: `message`, `condition` (a
  * string or null), the OS error (0 for none), the reset code (-1 for none)
  * and the cap (-1 for none). Each field is set only on the kind that
@@ -145,7 +135,7 @@ static napi_value build(napi_env env, int code, napi_value message, napi_value c
         {"condition", condition},
         {"osCode", code == WEIDA_HTTP_EIO && os_code != 0 ? js_int64(env, os_code) : js_null(env)},
         {"reasonCode", code == WEIDA_HTTP_ERESET && reason >= 0 ? js_int64(env, reason) : js_null(env)},
-        {"max", code == WEIDA_HTTP_ETOO_LARGE && max >= 0 ? count_value(env, (uint64_t)max)
+        {"max", code == WEIDA_HTTP_ETOO_LARGE && max >= 0 ? u64_value(env, (uint64_t)max)
                                                          : js_null(env)},
     };
     return error_new(env, code, code_name(code), message, fields, sizeof fields / sizeof fields[0]);
@@ -232,21 +222,6 @@ static bool get_optional_bytes(napi_env env, napi_value v, const uint8_t **data,
 }
 
 /* ---- values out ---- */
-
-static napi_value new_array(napi_env env, size_t n) {
-    napi_value arr;
-    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
-        return throw_napi(env);
-    return arr;
-}
-
-static bool push(napi_env env, napi_value arr, size_t i, napi_value v) {
-    if (!v || napi_set_element(env, arr, (uint32_t)i, v) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    return true;
-}
 
 /* Copies a received field list out into `[[name, Uint8Array], ...]`, in
  * the order the fields arrived, and drops it. */
@@ -713,7 +688,7 @@ static napi_value body_reader_content_length(napi_env env, napi_callback_info in
     int rc = weida_http_body_reader_content_length(r, &n);
     if (rc < 0)
         return throw_rc(env, rc);
-    return rc == 1 ? count_value(env, n) : js_null(env);
+    return rc == 1 ? u64_value(env, n) : js_null(env);
 }
 
 /* `bodyReaderTrailers(r) -> [[name, Uint8Array], ...] | null` */
@@ -1006,9 +981,9 @@ WAIT0(body_writer_finish_op_wait, body_writer_finish_op)
 
 /* `CONSTANTS`: the constants of weida_http.h by name (R7), frozen. */
 static napi_value constants(napi_env env) {
-    napi_value obj;
-    if (napi_create_object(env, &obj) != napi_ok)
-        return throw_napi(env);
+    napi_value obj = new_object(env);
+    if (!obj)
+        return NULL;
 #define CONSTANT(c) \
     if (!set(env, obj, "WEIDA_HTTP_" #c, js_int64(env, WEIDA_HTTP_##c))) \
         return NULL;

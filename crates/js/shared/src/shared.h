@@ -226,6 +226,18 @@ napi_value optional_u64(napi_env env, int present, uint64_t n);
 napi_value optional_u32(napi_env env, int present, uint32_t n);
 /* A new Uint8Array holding a copy of `len` bytes at `data`. */
 napi_value bytes_value(napi_env env, const uint8_t *data, size_t len);
+/* `bytes_value`, or null for NULL (a getter's R7 none). */
+napi_value optional_bytes(napi_env env, const uint8_t *data, size_t len);
+/* A 64-bit count: a number while it is a safe integer, else a BigInt. */
+napi_value u64_value(napi_env env, uint64_t n);
+/* A new object, or NULL with an exception pending. */
+napi_value new_object(napi_env env);
+/* A new array of length `n`, filled with `push`; NULL with an exception
+ * pending. */
+napi_value new_array(napi_env env, size_t n);
+/* `arr[i] = v`; false with an exception pending (also when `v` is NULL, the
+ * failure that made it so). */
+bool push(napi_env env, napi_value arr, size_t i, napi_value v);
 /* `obj[key] = v`; `obj`, or NULL with an exception pending (also when `v`
  * is NULL, the failure that made it so). */
 napi_value set(napi_env env, napi_value obj, const char *key, napi_value v);
@@ -233,6 +245,12 @@ napi_value set(napi_env env, napi_value obj, const char *key, napi_value v);
 /* A NUL-terminated copy of a JS string (R7) the caller frees, or NULL with a
  * TypeError (not a string) or EINVAL (an interior NUL) thrown. */
 char *get_string(napi_env env, napi_value v);
+/* get_string, or NULL in `*out` for null and undefined (R7 none); false
+ * with an exception thrown. */
+bool get_optional_string(napi_env env, napi_value v, char **out);
+/* The length of a JS array; false with a TypeError saying `what` (not an
+ * array) or the Node-API failure thrown. */
+bool array_length(napi_env env, napi_value v, uint32_t *n, const char *what);
 /* The bytes of a Uint8Array (a Buffer is one), without a copy, never NULL
  * (an empty one is an empty value, R7); false with a TypeError thrown. */
 bool get_bytes(napi_env env, napi_value v, const uint8_t **data, size_t *len);
