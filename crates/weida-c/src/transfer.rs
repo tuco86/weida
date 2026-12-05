@@ -89,6 +89,7 @@ pub struct weida_incoming_transfer_collect_op {
 
 impl AsOp for weida_incoming_transfer_collect_op {
     type Output = weida_msg;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<weida_msg> {
         &self.op
     }
@@ -125,6 +126,7 @@ pub struct weida_delivery_delivered_op {
 
 impl AsOp for weida_delivery_delivered_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }

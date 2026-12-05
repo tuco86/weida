@@ -1,0 +1,254 @@
+# Implementing a C library on the core
+
+For the author of a C crate: `libweida` and every protocol library (`libweida_mqtt`, ...) are
+thin layers over `crates/weida-c-core`, which holds everything that does not depend on the
+library. The rules the layers implement are R1 to R13 in [README.md](README.md); this page is
+how to build one without reimplementing any of them. The compiled form of every snippet is
+`crates/weida-c-core/examples/machinery.rs`, which `cargo clippy -p weida-c-core --all-targets`
+builds, so the template cannot rot.
+
+## What the core holds
+
+| Module | Holds | Rule |
+| --- | --- | --- |
+| `error` | the `Abi` trait, the thread-local record, `fail`, `fail_abi`, `null_arg`, `closed`, the panic guards, `strerror`, the `last_error_*` readers, the codes 100 to 104 | R9, R10 |
+| `handle` | `into_handle`, `share`, `borrow`, `release`, the argument readers (`cstr`, `names`, `bytes`, `out_ptr`, `write_out`), `CText` | R5, R7 |
+| `ready`, `try_handle` | the readiness descriptor, `Tried` (a handle whose calls are tries), `Lent` (a take that needs `&mut self`) | R3a, R4, R11 |
+| `op` | `Op`, `AsOp`, `op_fd`, `op_wait`, `op_drop` | R3b, R11 |
+| `poll` | `poll` and the layout of `PollItem` | R11 |
+| `request` | the request queue and its blocking bridge | below |
+| `reactor` | `Reactor`, the context base | R12, R13 |
+| `value` | `count`, `ms`, `optional`, `wire`, `Builder` | R7 |
+| `tls` (feature `tls`) | `ClientTlsBuilder`, `ServerTlsBuilder` and the rustls configurations they build | below |
+
+## One library, one `Abi`
+
+A library implements `weida_c_core::Abi` on a marker type of its own: the error type of its Rust
+crate, the code of each variant (one exhaustive match, so a new variant does not compile without
+one), what a failure records beyond its text, and the description of each of its codes. The
+marker, not the error type, carries the trait, so the error type may be a foreign one (orphan
+rule) and one crate may serve two libraries.
+
+```rust
+pub struct Demo;
+
+impl Abi for Demo {
+    type Error = DemoError;
+    fn code(e: &DemoError) -> c_int { /* 1.. one per variant */ }
+    fn record(e: &DemoError, record: &mut Record) { /* set_os_code, set_reason, ... */ }
+    fn describe(code: c_int) -> Option<&'static CStr> { /* the library's own codes */ }
+    fn io(e: std::io::Error) -> DemoError { /* an OS failure of the machinery itself */ }
+    fn runtime_ended(why: &str) -> DemoError { /* an op whose runtime shut down */ }
+}
+```
+
+`Record` keeps what `libweida` reports (loss cause, fingerprint, max, OS code) and two fields of
+a library's own: `set_reason` (an integer: an AMQP reply code, an MQTT reason code, an HTTP
+status) and `set_condition` (a string: an AMQP condition, a NATS error). Export the ones the
+library has data for as `<prefix>_last_error_reason` and `<prefix>_last_error_condition`. The
+generic pieces take the marker as a type parameter, `Tried<S, Demo>`, `Op<T, Demo>`,
+`fail::<Demo>(e)`; a crate names them once in aliases, as `weida-c` does
+(`type Op<T> = weida_c_core::Op<T, Weida>`).
+
+The record is one thread-local in the core, so in `libweida_full` a failure recorded by any
+library is what every library's `last_error_message` reads on that thread: after a failing call,
+read the library that failed.
+
+## `src/machinery.rs`
+
+cbindgen does not see items a macro generates (that needs a nightly compiler), so the core does
+not emit `#[no_mangle]` functions. Each C crate has one file of explicit exports under its
+prefix, each a one-line delegation. The file is the same in every protocol crate with the prefix
+replaced:
+
+```rust
+use weida_c_core as core;
+
+pub const WEIDA_DEMO_EAGAIN: c_int = 100;
+pub const WEIDA_DEMO_EINTR: c_int = 101;
+pub const WEIDA_DEMO_EINVAL: c_int = 102;
+pub const WEIDA_DEMO_ECLOSED: c_int = 103;
+pub const WEIDA_DEMO_EPANIC: c_int = 104;
+pub const WEIDA_DEMO_POLLIN: i16 = 1;
+
+#[repr(C)]
+pub struct weida_demo_poll_item { pub fd: i64, pub events: i16, pub revents: i16 }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_demo_version() -> *const c_char { core::version() }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_demo_strerror(code: c_int) -> *const c_char {
+    core::strerror::<Demo>(code)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_demo_last_error_message() -> *const c_char {
+    core::last_error_message()
+}
+// ... `_os_code`, `_reason`, `_condition`, `_loss_cause`, `_fingerprint`, `_max` as the library
+// has the datum.
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_demo_poll(
+    items: *mut weida_demo_poll_item,
+    n: usize,
+    timeout_ms: i64,
+) -> c_int {
+    // SAFETY: `weida_demo_poll_item` has the layout of the core's `PollItem`.
+    unsafe { core::poll::<Demo>(items.cast(), n, timeout_ms) }
+}
+```
+
+The five ABI codes are literals in each crate because the header generator reads source, not
+values; a unit test of the crate compares them with `weida_c_core::EAGAIN` and the others, and
+another compares the size, alignment and field offsets of the item with `PollItem`'s, as
+`weida-c` does. Doc comments on exports are the header's documentation: keep them.
+
+`libweida` keeps its own machinery where it always was (`error.rs`, `poll.rs`, `lib.rs`):
+cbindgen writes the header in source order, and moving the exports to a new file would reorder
+`weida.h`, which must not change by a byte.
+
+## Handles
+
+A handle is a Rust struct of exactly its C name, handed out with `into_handle` and borrowed for
+one call with `borrow`; `release` gives the caller's reference back. Every export body runs in
+`guard` (R10), reads its arguments through the core's readers before doing any work, and writes
+outputs only after `out_ptr` passed. Release functions run in `guard_void`.
+
+**Tries** (R3a): a handle that holds a stream or a queue is a `Tried<State, Demo>`, and a call
+is `tried.attempt(timeout_ms, |state, cx| state.poll_something(cx))`. The mutex is held while
+polling and not while waiting. `Tried::arm` polls a source once without consuming it, so a
+source that produces before the first try still raises the descriptor.
+
+**Ops** (R3b): an operation is `Op::<T, Demo>::start(reactor.exec(), async move { ... })`, the
+handle wrapping it implements `AsOp` (`type Output`, `type Lib = Demo`, `fn op(&self)`), and its
+`_op_fd`, `_op_wait` and `_op_drop` exports call `op_fd`, `op_wait` and `op_drop`.
+
+## Taking from a `&mut self` receive
+
+R5 says any handle is usable from any thread, and several receives of the Rust crates take
+`&mut self` (zmq sockets, mqtt `Events::next`, nats `Subscription::next`, amqp
+`Link::next_event`). The pattern is a try under the handle's mutex, made by `Lent`: the state
+moves into the future of the take and comes back with the result.
+
+```rust
+struct Socket { /* the Rust socket */ }
+pub struct weida_demo_socket { tried: Tried<Lent<Socket, Message>, Demo> }
+
+// the `_recv` export:
+let message = tried.attempt(timeout_ms, |lent, cx| {
+    lent.poll_take(cx, |mut socket| Box::pin(async move {
+        let message = socket.recv().await;
+        (socket, message)
+    }))
+})?;
+```
+
+Concurrent callers serialise on the mutex and nothing is `!Sync` at the ABI. A try that gives up
+(`-EAGAIN`) leaves the take in flight and the next try resumes it, so a message the take
+already received is not lost. While a take is in flight the socket is not at the handle: an
+accessor that needs it (`Lent::idle`) gets `None`, and the library decides whether that is
+`EAGAIN` or a wait (`Tried::wake` raises the descriptor after an accessor took something
+back).
+
+## Synchronous callbacks: the request queue
+
+Three Rust libraries take a callback that is **synchronous** and runs on a reactor thread: mqtt's
+`Authenticator` (AUTH rounds, `connection.rs`), nats's `SignNonce` (`options.rs`) and nng's
+`PipeCallback` (`engine.rs`, `AddPre` gates a connection). `libweida`'s resolver answers through
+a future and could be a queue read by the caller; a synchronous trait has no future to park, so
+the ABI takes no callback (decision 10 of
+[decisions/0045](../decisions/0045-the-c-abi-is-the-boundary.md)) and the C side serves a queue
+instead:
+
+```text
+reactor thread                               caller (any thread)
+bridge.ask(query)  --- Request ---------->   queue_recv(q, timeout, &req)
+   blocks in block_in_place                  request_query(req) ...
+   until answered or the bound expires  <--- request_answer(req, ...)
+returns Some(answer) / None (refused)        request_drop(req)   (refuses)
+```
+
+`request_queue::<Q, A, Demo>(bound)` makes both halves. The **bridge** implements the library's
+synchronous trait: `ask(query)` enqueues a `Request`, blocks the calling thread in
+`tokio::task::block_in_place`, and returns `Some(answer)`, or `None` when the caller refused
+(`Request::refuse`, or dropping the request), when the bound expired, when the queue ended, or
+when the runtime is single-threaded (it refuses at once instead of panicking). The **queue**
+is a try handle: `recv(timeout_ms)` takes the next request (`Ok(None)` once every bridge is
+gone), `fd()` is its readiness descriptor, `set_bound_ms` changes the bound of later requests,
+`close` refuses what waits and everything that comes. A `Request` is read with `query()` and
+answered once with `answer(a)`; a second answer, or one after the bound expired, is
+`-ECLOSED` ("the request no longer waits").
+
+- **The bound** is per queue, with a default the protocol crate chooses and may expose as a
+  setter: interactive callbacks (mqtt AUTH rounds, nats nonce signing) want seconds to
+  minutes, a connection gate (nng `AddPre`) wants the connect timeout. An expired request
+  refuses; the library then fails the handshake or the connection with its own error.
+- **The rule for bindings.** A caller that waits on an op whose progress needs an answer must
+  serve the queue at the same time: put the queue's descriptor in the same `<prefix>_poll` set as
+  the op's, or serve it on another thread. A blocking single-threaded caller that only waits on
+  the op deadlocks until the bound refuses. Every language binding's documentation says so.
+- **Contexts are multi-thread runtimes.** `Reactor::owned` builds one (`Exec::owned`), and
+  `block_in_place` requires one. Each pending request holds one thread until it is answered or
+  its bound expires: Tokio hands the worker's other tasks to a replacement thread, so the
+  reactor's I/O keeps running, and the number of requests pending at once is bounded by
+  Tokio's blocking pool (512 threads by default). An application that answers slowly keeps the
+  bound short.
+- A request is a handle (`weida_demo_auth_request`) with `_query` accessors for the fields the
+  library asks about, `_answer` taking the answer, and `_drop` refusing. The example file shows
+  the queue, the `recv` export and the request exports.
+
+## The context base
+
+`Reactor` is an `Exec` plus the `OwnedReactor` behind it when it was created by the value.
+`Reactor::owned(worker_threads, "weida-demo")` is what every protocol's `<prefix>_context_new`
+wraps (R13: its reactor shuts down in the background once the last Rust reference is gone;
+`Exec::owned` blocks every signal on its threads, R12). Each context owns its reactor, as the
+Rust crates do (`Context { exec, reactor }`); inside `libweida_full` that is one reactor per
+context. `Reactor::from_exec` exists and is crate-private: it is the door to sharing weida's
+reactor with a protocol later, which is additive.
+
+## TLS values
+
+Four of the six protocols take a rustls `ClientConfig` (mqtt, amqp, nats, http), nng takes its
+own PEM options, zmq has no TLS. `weida_c_core::tls` (feature `tls`) is one implementation of
+the values a C caller builds, so every library's `<prefix>_tls_client_*` and
+`<prefix>_tls_server_*` exports delegate to the same Rust code:
+
+- `ClientTlsBuilder`: trust anchors from PEM bytes (`add_anchors_pem`) or a file
+  (`add_anchors_path`), an optional client identity as a PEM certificate chain plus a PEM key
+  (`set_identity_pem`; the key is held in zeroizing memory), a server name that overrides the
+  host that is dialled, and `Verify::Verify` (the chain must lead to an anchor and name the
+  server) or `Verify::None` (nng's `AuthMode::None`: any certificate is accepted, signatures
+  are still checked, nothing is authenticated). `build()` gives `ClientTls { config:
+  Arc<ClientConfig>, server_name }`; verifying with no anchor is refused there, with a reason,
+  because it could only fail every handshake.
+- `ServerTlsBuilder`: an identity, and `ClientAuth::None`, `Optional` or `Required` with the
+  anchors client certificates are verified against; `build()` gives `Arc<ServerConfig>`.
+
+Both build on `rustls::crypto::aws_lc_rs::default_provider()`, named explicitly (decision 0048),
+never on the process default, and return `TlsError` (a text) for the library's `Tls` error. The
+builder is `Clone`, so a handle holds it in a `Mutex` and `Builder::get` hands a copy to the
+call that takes it (R7). The library with its own PEM options (nng) uses the builders for the
+values it shares and its own struct for the rest.
+
+## Tests
+
+The unit tier of a C crate has no I/O: the record and the panic guard, a try or an op at timeout
+0, a request queue and its bridge on a runtime, a TLS handshake between two in-memory
+connections. What blocks in `poll(2)` on a readiness pair, waits out a bound on a real clock, or
+round-trips through the exports is I/O: `mod io` in a source file, `tests/io/` in a `tests/`
+binary (`crates/weida-c/tests/io/abi.rs` is the model). The core's own tests are the model for
+the first kind.
+
+## Decisions taken while building it
+
+- **The trait is on a marker, not on the error type** (the plan said "the library implements it
+  for its error"). `weida-c` cannot implement a core trait for `weida_core::Error` (orphan
+  rule), and a marker lets one error type serve two libraries.
+- **The core's `poll` messages say "poll"**, not `weida_poll`: the text is shared, and no
+  contract names it.
+- **`Tried`, `Op` and `poll` take the library as a type parameter** only to report an OS failure
+  of the machinery itself (`Abi::io`) and an op's runtime having shut down in the library's
+  error; `weida-c` hides it behind aliases.

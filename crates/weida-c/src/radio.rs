@@ -77,6 +77,7 @@ pub struct weida_dish_connect_op {
 
 impl AsOp for weida_dish_connect_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -89,6 +90,7 @@ pub struct weida_dish_join_op {
 
 impl AsOp for weida_dish_join_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -101,6 +103,7 @@ pub struct weida_dish_leave_op {
 
 impl AsOp for weida_dish_leave_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }

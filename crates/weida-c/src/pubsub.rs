@@ -48,6 +48,7 @@ pub struct weida_fan_out_write_within_op {
 
 impl AsOp for weida_fan_out_write_within_op {
     type Output = usize;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<usize> {
         &self.op
     }
@@ -85,6 +86,7 @@ pub struct weida_subscriber_connect_op {
 
 impl AsOp for weida_subscriber_connect_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -97,6 +99,7 @@ pub struct weida_subscriber_subscribe_op {
 
 impl AsOp for weida_subscriber_subscribe_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -109,6 +112,7 @@ pub struct weida_subscriber_unsubscribe_op {
 
 impl AsOp for weida_subscriber_unsubscribe_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -121,6 +125,7 @@ pub struct weida_subscriber_grant_op {
 
 impl AsOp for weida_subscriber_grant_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }

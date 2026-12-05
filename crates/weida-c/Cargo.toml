@@ -39,14 +39,9 @@ tokio.workspace = true
 bytes.workspace = true
 # The bytes of a `weida_pem`, which may hold a private key, are wiped on drop.
 zeroize.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-# `poll` on a handle's readiness descriptor (docs/c/README.md R11).
-nix = { workspace = true, features = ["poll"] }
-
-[target.'cfg(windows)'.dependencies]
-# `WSAPoll` on a handle's loopback readiness socket (R11).
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
+# The machinery every C library shares: handles, errors, readiness, tries,
+# ops, poll, value helpers (docs/c/implementing.md).
+weida-c-core.workspace = true
 
 [dev-dependencies]
 # Waits that report instead of killing (B-389).

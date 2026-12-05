@@ -35,6 +35,7 @@ pub struct weida_bus_member_connect_op {
 
 impl AsOp for weida_bus_member_connect_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -48,6 +49,7 @@ pub struct weida_bus_member_send_op {
 
 impl AsOp for weida_bus_member_send_op {
     type Output = usize;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<usize> {
         &self.op
     }

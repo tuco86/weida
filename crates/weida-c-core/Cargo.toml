@@ -1,0 +1,59 @@
+[package]
+name = "weida-c-core"
+description = "The machinery every weida C library shares: handles, errors, readiness, tries, ops, poll, request queues, TLS values"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# An implementation detail of the C libraries (libweida, libweida_<p>),
+# linked into them statically (docs/c/implementing.md).
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+# The template of docs/c/implementing.md, compiled so that it cannot rot.
+[[example]]
+name = "machinery"
+required-features = ["tls"]
+
+[features]
+default = ["tls"]
+# TLS values for the protocol libraries: the builders of `tls`, on rustls
+# with aws-lc-rs named explicitly (decision 0048).
+tls = ["dep:rustls", "dep:rustls-pki-types"]
+
+[dependencies]
+weida-core.workspace = true
+weida-runtime.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time"] }
+# A key's PEM bytes are wiped on drop.
+zeroize.workspace = true
+rustls = { workspace = true, features = ["std", "tls12"], optional = true }
+rustls-pki-types = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# `poll` on a handle's readiness descriptor (docs/c/README.md R11).
+nix = { workspace = true, features = ["poll"] }
+
+[target.'cfg(windows)'.dependencies]
+# `WSAPoll` on a handle's loopback readiness socket (R11).
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
+
+[dev-dependencies]
+# Waits that report instead of killing (B-389).
+weida-testkit.workspace = true
+# The paused clock of the op tests.
+tokio = { workspace = true, features = ["test-util"] }
+# Builds the certificates of the TLS tests.
+rcgen.workspace = true
+
+[lints.rust]
+# An FFI crate: its functions are called from `extern "C"` exports, and every
+# `unsafe` block in it states what it relies on. `unsafe_op_in_unsafe_fn`
+# keeps a block from hiding inside an `unsafe fn`.
+unsafe_op_in_unsafe_fn = "forbid"

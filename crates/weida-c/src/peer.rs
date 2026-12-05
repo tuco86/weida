@@ -57,6 +57,7 @@ pub struct weida_peer_connect_op {
 
 impl AsOp for weida_peer_connect_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -69,6 +70,7 @@ pub struct weida_peer_open_flow_op {
 
 impl AsOp for weida_peer_open_flow_op {
     type Output = Flow;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<Flow> {
         &self.op
     }
@@ -82,6 +84,7 @@ pub struct weida_peer_open_op {
 
 impl AsOp for weida_peer_open_op {
     type Output = OutgoingTransfer;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<OutgoingTransfer> {
         &self.op
     }
@@ -95,6 +98,7 @@ pub struct weida_peer_open_bi_op {
 
 impl AsOp for weida_peer_open_bi_op {
     type Output = (OutgoingTransfer, ReplyStream);
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<(OutgoingTransfer, ReplyStream)> {
         &self.op
     }
@@ -107,6 +111,7 @@ pub struct weida_peer_send_op {
 
 impl AsOp for weida_peer_send_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -119,6 +124,7 @@ pub struct weida_peer_segment_op {
 
 impl AsOp for weida_peer_segment_op {
     type Output = Segment;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<Segment> {
         &self.op
     }

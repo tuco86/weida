@@ -54,6 +54,7 @@ pub struct weida_relay_request_admit_op {
 
 impl AsOp for weida_relay_request_admit_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -66,6 +67,7 @@ pub struct weida_relay_request_refuse_op {
 
 impl AsOp for weida_relay_request_refuse_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }

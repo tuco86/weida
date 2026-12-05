@@ -48,6 +48,7 @@ pub struct weida_listener_bind_quic_op {
 
 impl AsOp for weida_listener_bind_quic_op {
     type Output = Binding;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<Binding> {
         &self.op
     }
@@ -61,6 +62,7 @@ pub struct weida_listener_bind_quic_socket_op {
 
 impl AsOp for weida_listener_bind_quic_socket_op {
     type Output = Binding;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<Binding> {
         &self.op
     }
@@ -74,6 +76,7 @@ pub struct weida_listener_bind_relay_op {
 
 impl AsOp for weida_listener_bind_relay_op {
     type Output = Binding;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<Binding> {
         &self.op
     }
@@ -118,6 +121,7 @@ pub struct weida_binding_close_op {
 
 impl AsOp for weida_binding_close_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -130,6 +134,7 @@ pub struct weida_binding_hand_over_op {
 
 impl AsOp for weida_binding_hand_over_op {
     type Output = Handoff;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<Handoff> {
         &self.op
     }
@@ -142,6 +147,7 @@ pub struct weida_binding_take_over_op {
 
 impl AsOp for weida_binding_take_over_op {
     type Output = usize;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<usize> {
         &self.op
     }
@@ -213,6 +219,7 @@ pub struct weida_incoming_request_reply_op {
 
 impl AsOp for weida_incoming_request_reply_op {
     type Output = weida_rs::OutgoingTransfer;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<weida_rs::OutgoingTransfer> {
         &self.op
     }
@@ -225,6 +232,7 @@ pub struct weida_incoming_request_refuse_op {
 
 impl AsOp for weida_incoming_request_refuse_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -238,6 +246,7 @@ pub struct weida_incoming_request_canceled_op {
 
 impl AsOp for weida_incoming_request_canceled_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }

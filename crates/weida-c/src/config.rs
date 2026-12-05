@@ -2,7 +2,6 @@
 
 use std::ffi::{c_char, c_int};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use weida_rs::{
     Acknowledgement, Alpn, Backpressure, Congestion, Deduplication, DeliveryLevel, Discovery,
@@ -109,19 +108,9 @@ pub const WEIDA_TRACEPARENT_LEN: c_int = 55;
 /// its NUL.
 pub const WEIDA_FINGERPRINT_LEN: c_int = 71;
 
-pub(crate) fn invalid_enum() -> c_int {
-    fail_abi(WEIDA_EINVAL, c"an enumeration argument was out of range")
-}
-
-pub(crate) fn out_of_range() -> c_int {
-    fail_abi(WEIDA_EINVAL, c"an argument was out of range")
-}
-
-/// An enumeration whose constants are its wire values.
-pub(crate) fn wire<T>(v: c_int, from: fn(u64) -> Option<T>) -> Result<T, c_int> {
-    let v = u64::try_from(v).map_err(|_| invalid_enum())?;
-    from(v).ok_or_else(invalid_enum)
-}
+pub(crate) use weida_c_core::value::{
+    Builder, count, invalid_enum, ms, optional, out_of_range, wire,
+};
 
 pub(crate) fn congestion(v: c_int) -> Result<Congestion, c_int> {
     match v {
@@ -154,35 +143,6 @@ pub(crate) fn outbox_full(v: c_int) -> Result<OutboxFull, c_int> {
         WEIDA_OUTBOX_FULL_DROP => Ok(OutboxFull::Drop),
         WEIDA_OUTBOX_FULL_REJECT => Ok(OutboxFull::Reject),
         _ => Err(invalid_enum()),
-    }
-}
-
-/// A count in (R7): above `usize::MAX` it becomes `usize::MAX`.
-pub(crate) fn count(v: u64) -> usize {
-    usize::try_from(v).unwrap_or(usize::MAX)
-}
-
-/// A duration in (R7), in milliseconds.
-pub(crate) fn ms(v: u64) -> Duration {
-    Duration::from_millis(v)
-}
-
-/// An optional value in (R7): negative is `None`.
-pub(crate) fn optional(v: i64) -> Option<u64> {
-    u64::try_from(v).ok()
-}
-
-/// A builder handle: a configuration value under a mutex.
-pub(crate) trait Builder {
-    type Value: Clone;
-    fn cell(&self) -> &Mutex<Self::Value>;
-
-    /// A copy of the value, taken by the call that hands it on.
-    fn get(&self) -> Self::Value {
-        self.cell()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
     }
 }
 

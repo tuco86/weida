@@ -37,15 +37,11 @@ pub struct weida_runtime_shutdown_op {
     pub(crate) op: Arc<Op<()>>,
 }
 
-/// An op handle: the shared shape of every `_op_fd`, `_op_wait` and
-/// `_op_drop`.
-pub(crate) trait AsOp {
-    type Output;
-    fn op(&self) -> &Op<Self::Output>;
-}
+pub(crate) use weida_c_core::{AsOp, op_drop, op_fd, op_wait};
 
 impl AsOp for weida_runtime_shutdown_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -58,6 +54,7 @@ pub struct weida_runtime_drain_op {
 
 impl AsOp for weida_runtime_drain_op {
     type Output = Drained;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<Drained> {
         &self.op
     }
@@ -67,48 +64,6 @@ impl AsOp for weida_runtime_drain_op {
 /// transfers that were still unacknowledged when it started.
 pub struct weida_drained {
     drained: Drained,
-}
-
-/// `_op_fd`: writes the op's readiness descriptor to `out`.
-///
-/// # Safety
-///
-/// `h` is NULL or a live op handle of type `H`; `out` is NULL or writable.
-pub(crate) unsafe fn op_fd<H: AsOp>(h: *const H, out: *mut i64) -> c_int {
-    guard(|| {
-        let out = out_ptr(out)?;
-        // SAFETY: forwarded from this function's contract.
-        let h = unsafe { borrow(h) }?;
-        let fd = h.op().fd()?;
-        // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, fd) };
-        Ok(0)
-    })
-}
-
-/// `_op_wait`: takes the op's result within `timeout_ms`.
-///
-/// # Safety
-///
-/// `h` is NULL or a live op handle of type `H`.
-pub(crate) unsafe fn op_wait<H: AsOp>(h: *const H, timeout_ms: i64) -> Result<H::Output, c_int> {
-    // SAFETY: forwarded from this function's contract.
-    let h = unsafe { borrow(h) }?;
-    h.op().wait(timeout_ms)
-}
-
-/// `_op_drop`: aborts an unfinished op and releases the caller's reference.
-///
-/// # Safety
-///
-/// `h` is NULL or a live op handle of type `H`, dropped at most once.
-pub(crate) unsafe fn op_drop<H: AsOp>(h: *const H) {
-    guard_void(|| {
-        // SAFETY: forwarded from this function's contract.
-        if let Some(h) = unsafe { release(h) } {
-            h.op().close();
-        }
-    });
 }
 
 /// Creates a configuration holding weida's defaults.
