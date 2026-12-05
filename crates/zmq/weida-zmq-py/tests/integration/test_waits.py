@@ -68,6 +68,40 @@ def test_a_send_is_not_held_up_by_a_receive_parked_on_the_same_object():
     run(scenario())
 
 
+def test_a_send_from_another_thread_goes_through_a_blocking_receive():
+    """A thread parked in `recv` re-arms its receive every 50 ms slice; the
+    library gives the socket to the call that waits for it first, so the send
+    of a second thread gets through and the reply reaches the parked receive."""
+    for round_ in range(5):
+        context = sync.Context()
+        router = sync.RouterSocket(context)
+        endpoint = router.bind(f"inproc://behind-a-receive-{round_}")
+        dealer = sync.DealerSocket(context)
+        dealer.connect(endpoint)
+
+        outcome = {}
+
+        def park():
+            try:
+                outcome["received"] = dealer.recv()
+            except weida_zmq.ZmqError as ended:
+                outcome["error"] = ended
+
+        thread = threading.Thread(target=park, daemon=True)
+        thread.start()
+        try:
+            # The receive is in its wait once the clock says so.
+            time.sleep(0.2)
+            dealer.send(b"ask")
+            request = router.recv()
+            assert request[1:] == [b"ask"]
+            router.send([request[0], b"answer"])
+            waits.join(thread, "the parked receive", 10.0)
+            assert outcome.get("received") == [b"answer"], outcome
+        finally:
+            dealer.close()
+
+
 def test_a_timeout_on_a_send_that_has_no_room_is_eagain_and_the_message_is_still_the_callers():
     async def scenario():
         context = weida_zmq.Context()

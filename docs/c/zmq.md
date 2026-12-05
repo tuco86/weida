@@ -243,6 +243,11 @@ serialises", without changing the Rust library (`src/held.rs`):
   lock. **While an op in flight holds the socket the call answers `-WEIDA_ZMQ_EAGAIN`** (`errno`
   NULL): wait for the op or drop it, then call again. Nothing ever blocks on the lock except
   `_split`, which waits for an op in flight because the handle it consumes cannot be given back.
+- **A call that needs the socket goes first.** A send, an access or a split takes a ticket before it
+  cancels the take, and a receive try that finds a ticket outstanding neither starts nor resumes a take: it
+  waits (within its timeout) with its waker registered, and the ticket's drop wakes it and raises the
+  descriptor. A thread that re-arms its receive at once, in a loop of short tries, therefore cannot win the
+  lock back from the call it made wait (`held::tests::a_send_gets_the_socket_from_a_receive_that_re_arms_at_once`).
 - **Concurrent send and receive on one socket: split it.** The halves of DEALER, ROUTER, PAIR, XPUB
   and XSUB (`weida_zmq_<t>_socket_split(s, &first, &second)`, **consumes** `s`, R6) are handles with
   locks of their own, so a receive in flight on one does not hold up the other. REQ and REP have no

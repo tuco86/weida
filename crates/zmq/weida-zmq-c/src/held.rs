@@ -20,6 +20,13 @@
 //!   cancels a waiting take and tries the lock, and answers
 //!   `-WEIDA_ZMQ_EAGAIN` when an op in flight holds the socket.
 //!
+//! A call that needs the socket **goes first**: it takes a [`Ticket`] before
+//! it cancels the take, and a receive try that finds a ticket outstanding
+//! neither starts nor resumes a take, so a thread that re-arms its receive
+//! at once cannot win the lock back from the send (or the access) that
+//! cancelled it. The try waits instead, with its waker registered, and the
+//! ticket's drop wakes it (which also raises the descriptor of R11).
+//!
 //! ZeroMQ's own rule, "one thread at a time", thus becomes "the C layer
 //! serialises", without changing the Rust library. A caller that wants a
 //! receive and a send in flight at once splits the socket into its halves,
@@ -27,8 +34,9 @@
 
 use std::ffi::c_int;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 
 use tokio::sync::Mutex as AsyncMutex;
 use weida_c_core::{EAGAIN, Reactor, Tried, fail_abi};
@@ -76,9 +84,62 @@ enum Flight<T> {
     Waiting { forwarded: bool, take: Take<T> },
 }
 
+/// The calls that wait for the socket, and the receive try to wake once
+/// they have it.
+pub(crate) struct Gate {
+    writers: AtomicUsize,
+    waker: Mutex<Option<Waker>>,
+}
+
+/// A call's place ahead of the receives: held from before it cancels the
+/// take until it has the socket.
+pub(crate) struct Ticket(Arc<Gate>);
+
+impl Gate {
+    fn new() -> Arc<Gate> {
+        Arc::new(Gate {
+            writers: AtomicUsize::new(0),
+            waker: Mutex::new(None),
+        })
+    }
+
+    fn ticket(self: &Arc<Gate>) -> Ticket {
+        self.writers.fetch_add(1, Ordering::SeqCst);
+        Ticket(Arc::clone(self))
+    }
+
+    /// Whether a call is waiting for the socket; if so, `cx` is woken when
+    /// the last one has it. Registered before the count is read again, so
+    /// a ticket dropped in between is not missed.
+    fn closed(&self, cx: &mut Context<'_>) -> bool {
+        if self.writers.load(Ordering::SeqCst) == 0 {
+            return false;
+        }
+        *self.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
+        self.writers.load(Ordering::SeqCst) > 0
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        if self.0.writers.fetch_sub(1, Ordering::SeqCst) == 1 {
+            let waker = self
+                .0
+                .waker
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+        }
+    }
+}
+
 /// The state of a handle's receive: the take in flight.
 pub(crate) struct Takes<T> {
     flight: Flight<T>,
+    gate: Arc<Gate>,
 }
 
 fn take_of<S: Receives>(slot: &Slot<S>, forwarded: bool) -> Take<S::Item> {
@@ -99,6 +160,11 @@ impl<T> Takes<T> {
         forwarded: bool,
         cx: &mut Context<'_>,
     ) -> Poll<Result<T>> {
+        if self.gate.closed(cx) {
+            // A call is waiting for the socket: it goes first.
+            self.flight = Flight::Idle;
+            return Poll::Pending;
+        }
         let mut take = match std::mem::replace(&mut self.flight, Flight::Idle) {
             Flight::Waiting {
                 forwarded: kind,
@@ -148,16 +214,20 @@ pub(crate) struct Held<S, T = ()> {
     reactor: Reactor,
     slot: Slot<S>,
     takes: Tried<Takes<T>, Zmq>,
+    gate: Arc<Gate>,
 }
 
 impl<S: Send + 'static, T> Held<S, T> {
     pub(crate) fn new(reactor: Reactor, socket: S) -> Held<S, T> {
+        let gate = Gate::new();
         Held {
             reactor,
             slot: Arc::new(AsyncMutex::new(Some(socket))),
             takes: Tried::new(Takes {
                 flight: Flight::Idle,
+                gate: Arc::clone(&gate),
             }),
+            gate,
         }
     }
 
@@ -187,6 +257,7 @@ impl<S: Send + 'static, T> Held<S, T> {
     /// once the handle was dropped, and the library's `ENOTSOCK` when the
     /// socket was split.
     pub(crate) fn with<R>(&self, f: impl FnOnce(&mut S) -> R) -> std::result::Result<R, c_int> {
+        let _first = self.gate.ticket();
         self.free()?;
         let mut guard = self.slot.try_lock().map_err(|_| busy())?;
         let socket = guard.as_mut().ok_or_else(|| fail(retired()))?;
@@ -198,6 +269,7 @@ impl<S: Send + 'static, T> Held<S, T> {
     /// access waits: the handle is consumed (R6), so there is no failing
     /// without losing it.
     pub(crate) fn take_out(&self) -> std::result::Result<S, c_int> {
+        let _first = self.gate.ticket();
         drop(self.takes.close());
         self.slot
             .blocking_lock()
@@ -225,10 +297,12 @@ impl<S: Transmits, T> Held<S, T> {
     /// The op of a blocking send (R3b): its task owns the socket while the
     /// send waits for room.
     pub(crate) fn send_op(&self, message: Multipart) -> std::result::Result<Arc<Op<()>>, c_int> {
+        let ticket = self.gate.ticket();
         self.free()?;
         let slot = Arc::clone(&self.slot);
         Ok(self.start(async move {
             let mut guard = slot.lock_owned().await;
+            drop(ticket);
             guard.as_mut().ok_or_else(retired)?.transmit(message).await
         }))
     }
@@ -240,10 +314,12 @@ impl<S: Reports, T> Held<S, T> {
         &self,
         message: Multipart,
     ) -> std::result::Result<Arc<Op<Sent>>, c_int> {
+        let ticket = self.gate.ticket();
         self.free()?;
         let slot = Arc::clone(&self.slot);
         Ok(self.start(async move {
             let mut guard = slot.lock_owned().await;
+            drop(ticket);
             guard.as_mut().ok_or_else(retired)?.report(message).await
         }))
     }
@@ -395,6 +471,54 @@ mod tests {
         assert_eq!(
             rig.out.try_recv().expect("sent").frames()[0].as_slice(),
             b"hello"
+        );
+    }
+
+    #[test]
+    fn a_receive_try_does_not_take_the_socket_back_from_a_call_that_waits_for_it() {
+        let rig = rig();
+        assert_eq!(rig.held.recv(0, false), Err(-EAGAIN));
+        let first = rig.held.gate.ticket();
+        rig.held.free().expect("the handle lives");
+        // The receive that re-arms at once, which used to win the lock back.
+        assert_eq!(rig.held.recv(0, false), Err(-EAGAIN));
+        assert!(
+            rig.held.slot().try_lock().is_ok(),
+            "the try left the socket to the call that waits"
+        );
+        drop(first);
+        rig.tx.send(5).expect("the socket lives");
+        assert_eq!(rig.held.recv(0, false), Ok(5), "and resumes once it has it");
+    }
+
+    #[test]
+    fn a_send_gets_the_socket_from_a_receive_that_re_arms_at_once() {
+        let mut rig = rig();
+        let held = Arc::new(rig.held);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let spinner = {
+            let (held, stop) = (Arc::clone(&held), Arc::clone(&stop));
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    let _ = held.recv(1, false);
+                }
+            })
+        };
+        weida_testkit::poll_until("the receive is waiting", WAIT, || {
+            held.slot().try_lock().is_err()
+        });
+        let op = held.send_op(frame("first")).expect("started");
+        rig.go
+            .take()
+            .expect("not sent yet")
+            .send(())
+            .expect("the op waits");
+        assert_eq!(op.wait(-1), Ok(()), "the send is not starved");
+        stop.store(true, Ordering::SeqCst);
+        spinner.join().expect("the spinner ends");
+        assert_eq!(
+            rig.out.try_recv().expect("sent").frames()[0].as_slice(),
+            b"first"
         );
     }
 

@@ -27,10 +27,6 @@ def expired(what: str = "the call's timeout ran out") -> ZmqError:
     return build(lib.WEIDA_ZMQ_EAGAIN, what, expired=True)
 
 
-# How long a blocking wait lets go of the socket between two slices, in seconds.
-YIELD = 0.001
-
-
 def sliced(attempt: Callable[[int], int], timeout: Optional[float], closed: Optional[Callable[[], None]] = None) -> int:
     """`call_sync`, except that `closed()` is asked between slices of
     `SLICE` seconds and may raise: the C library does not end a wait that
@@ -49,11 +45,6 @@ def sliced(attempt: Callable[[int], int], timeout: Optional[float], closed: Opti
             # is not, until the caller's own deadline has passed.
             if not waited.expired or (deadline is not None and time.monotonic() >= deadline):
                 raise
-            # A receive in flight holds the socket and the next slice would
-            # take it again at once, which starves the send another thread
-            # started in the meantime (it cancelled the take and waits for the
-            # socket): give it up for a moment between two slices.
-            time.sleep(YIELD)
 
 
 class Spec:

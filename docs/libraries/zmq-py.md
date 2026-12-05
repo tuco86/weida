@@ -155,7 +155,7 @@ a wheel or a build); where it is absent every test skips with its install comman
 - **The asyncio surface** against libzmq as well as the synchronous one.
 - **Nothing disagreed.** No pairing needed a workaround, and no frame layout differed.
 
-The suite as run for this document: **222 tests** (105 unit, 117 integration), **0 skipped**, on CPython
+The suite as run for this document: **223 tests** (105 unit, 118 integration), **0 skipped**, on CPython
 3.13.14, free-threaded CPython 3.14.7 and PyPy 3.11.15, each through `develop.sh`.
 
 ### 8.1 What a round trip costs
@@ -184,10 +184,9 @@ process with no reactor thread; over loopback `tcp://` the synchronous surface i
    keeps the rule the PyO3 binding documented. On the **asyncio** surface a receive is polled, not held,
    so a coroutine parked in `await sock.recv()` does *not* stop `connect`, `subscribe` or a `send` on the
    same object (`tests/integration/test_waits.py`); what a parked receive cannot be is concurrent with a
-   **send that waits for room** on the same object, which holds the socket. On the **blocking** surface a
-   thread parked in `recv` takes the socket again at every 50 ms slice, so a `send` from a second thread on the
-   same object may wait a long time or starve (observed on free-threaded CPython, and not reliably
-   reproducible: no test pins either outcome). pyzmq allows the
+   **send that waits for room** on the same object, which holds the socket. On the **blocking** surface a thread parked in `recv` re-arms its receive every 50 ms slice, and the library
+   gives the socket to the call that waits for it first, so a `send` from a second thread goes through
+   (`test_a_send_from_another_thread_goes_through_a_blocking_receive`). pyzmq allows the
    overlap, so the five socket types whose two directions are independent have `await sock.split()`: it
    returns `(send_half, recv_half)` onto the same connections, usable from two coroutines at once, and retires
    the object it was called on (`ENOTSOCK` naming the split). DEALER, ROUTER, PAIR, XPUB and XSUB have it;
@@ -278,14 +277,13 @@ GSSAPI, pyzmq's `Poller`/`sock.events`, `send_string` and `send_pyobj`, the auth
 `zmq.devices`, and a reading back of options. None is a hole in the Python package: each is absent or refused
 in the library ([`zmq.md`](zmq.md)).
 
-### 9.6 What the C library does that its documentation does not say
+### 9.6 What the C library lacked: a call that waits goes first
 
-`docs/c/zmq.md` says that "any other call on the socket cancels [a waiting take] first". On the asyncio
-surface a parked `recv` does not stop a `send` on the same object (`tests/integration/test_waits.py`). On the
-blocking surface, whose receive re-arms every 50 ms slice, a send from another thread was seen to wait behind
-it for seconds on free-threaded CPython and to get through on CPython 3.13: a race, so unspecified. The wait
-yields the socket for 1 ms between slices (`_ops.YIELD`) and the rule for callers is the conservative one:
-one thread per blocking socket, or `split()` on the asyncio surface. Reported to the owner of the C library.
+`docs/c/zmq.md` promised that "any other call on the socket cancels [a waiting take] first", but a blocking
+receive that re-armed at once won the lock back from the send that had cancelled it, and the send starved
+(seen for seconds on free-threaded CPython). `held.rs` now makes a receive try yield to a call that waits for
+the socket ([`../c/zmq.md`](../c/zmq.md), "Sockets and threads"), so the blocking surface needs no pause
+between slices and a thread may send on a socket another thread is receiving on.
 
 ## 10. The definition of done
 
@@ -298,9 +296,9 @@ one thread per blocking socket, or `split()` on the asyncio surface. Reported to
 | Security in both directions, ZAP handler in the package's language | yes | §4, §8 |
 | Interop in both roles against the reference implementation | yes, 32 pairings plus security both ways, pyzmq 27.3.0 | §8 |
 | Payload boundary measured rather than assumed | yes | §8.1 |
-| `develop.sh` passes both tiers on CPython, 3.14t and PyPy 3.11 | yes: 222 passed, 0 skipped, each | §8 |
+| `develop.sh` passes both tiers on CPython, 3.14t and PyPy 3.11 | yes: 223 passed, 0 skipped, each | §8 |
 | The wheel builds and runs with no Rust toolchain | yes: `package.sh` builds the `py3-none` wheel, installs it into a fresh virtualenv and runs `smoke.py` with `PATH` scrubbed to `/usr/bin:/bin` | `package.sh`, `smoke.py` |
-| `weida`, `weida-native-full` and `weida-zmq` share one `libweida_full` | yes, once `libweida_full` links `weida-zmq-c` (WP-17 has not yet added it): `combine.sh` passed with that one dependency line added temporarily, `combination.py` and the unit tier over the shared library | `combine.sh`, `combination.py` |
+| `weida`, `weida-native-full` and `weida-zmq` share one `libweida_full` | yes: `combine.sh` passes, `combination.py` and the unit tier over the shared library | `combine.sh`, `combination.py` |
 | No row says "partial" | yes: §7 and §9 name what a caller does not get | §7, §9 |
 
 ## 11. Sources, and the commands behind every count
@@ -308,7 +306,7 @@ one thread per blocking socket, or `split()` on the asyncio surface. Reported to
 | Count | Command | Result |
 | --- | --- | --- |
 | collected tests, unit tier | `./crates/zmq/weida-zmq-py/develop.sh tests/unit --collect-only -q` | **105** |
-| collected tests, integration tier | `./crates/zmq/weida-zmq-py/develop.sh tests/integration --collect-only -q` | **117** |
+| collected tests, integration tier | `./crates/zmq/weida-zmq-py/develop.sh tests/integration --collect-only -q` | **118** |
 | option rows | `len(weida_zmq.OPTIONS)` | **98** |
 | exception classes | `weida_zmq._errors` | **19** errnos, **4** for the ABI, and the base |
 | names in `weida_zmq.__all__` | `len(weida_zmq.__all__)` | **77** |
