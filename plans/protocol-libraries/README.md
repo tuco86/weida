@@ -1,0 +1,247 @@
+# Protocol libraries in every language: plans
+
+Working plans for bringing the foreign-protocol libraries (`weida-zmq`, `weida-nng`,
+`weida-mqtt`, `weida-amqp`, `weida-nats`, `weida-http`) to every language weida binds, through
+the C ABI, the way decision 0045 already did for weida itself. Not normative documentation:
+`docs/` is imported by the website, these files are not. They are deleted when the work is done
+and the decision note (WP-00) holds what stays true.
+
+Each `WP-*.md` file is a brief a worker can execute without the conversation that produced it. A
+worker reads this README first, then its own file, then the files its file names.
+
+## 1. The target, as agreed
+
+**Native libraries** (all built from this workspace, one set per platform):
+
+| Library | Contents | Exports |
+| --- | --- | --- |
+| `libweida` | weida only (today's `crates/weida-c`) | `weida_*` |
+| `libweida_<p>` for p in mqtt, amqp, nats, nng, zmq, http | one protocol library, standalone, no weida | `weida_<p>_*` |
+| `libweida_full` | weida and every protocol | `weida_*` and every `weida_<p>_*` |
+
+A protocol's symbols are the same functions in `libweida_<p>` and in `libweida_full`, so one glue
+source per protocol and language works against either. File names use underscores because rustc
+derives them from the Rust lib name (`libweida_mqtt.so`, `weida_mqtt.dll`); never a feature
+combination beyond these three kinds.
+
+**Packages per language**, Python spelled out (each language plan maps it to its registry):
+
+| Package | Native library | Purpose |
+| --- | --- | --- |
+| `weida` | `libweida` | weida only, the lean default |
+| `weida[mqtt]`, `weida[amqp]`, ..., `weida[full]` | adds `weida-native-full` and the protocol packages | weida plus the chosen protocols on one native library |
+| `weida-mqtt`, `weida-amqp`, ... | `libweida_<p>` | one protocol, standalone, small |
+| `weida-native-full` | `libweida_full` only, no Python code | the native library the extras share |
+
+**The loader rule** (Python, JS, JVM, BEAM): a package's loader uses `libweida_full` when the
+full native package is installed **at exactly the same version**, and its own bundled library
+otherwise (a full package at another version is ignored, not an error). So `import weida` and
+`import weida_mqtt` in a process with `weida[mqtt]` installed both use the one `libweida_full`;
+`weida.mqtt` is the protocol module re-exported under weida's namespace. Go and Swift link
+statically and have no loader (rule 4).
+
+## 2. Rules every work package follows
+
+These came out of the code survey and its review; a worker that finds one wrong stops and
+reports instead of working around it.
+
+1. **Every exported symbol of a protocol library carries its prefix**, the machinery included:
+   `weida_mqtt_last_error_message`, `weida_mqtt_poll`, `weida_mqtt_strerror`,
+   `weida_mqtt_version`, `WEIDA_MQTT_E*`. Reason: `libweida_full` exports weida's machinery and
+   every protocol's in one library, where a name can exist once; and a C file of glue that
+   includes two headers needs distinct names. `libweida`'s own names do not change.
+2. **The C ABI rules R1-R13 (`docs/c/README.md`) apply to every library unchanged**, with the
+   prefix in place of `weida_`. The deviations the survey found are resolved once in WP-01, not
+   per protocol: synchronous callbacks become a request queue with a blocking bridge (WP-01 step
+   5), `&mut self` takes become tries under the handle's lock (R3a, R5), per-socket timeouts stay
+   options beside R4's per-call timeout.
+3. **The shared machinery exists once**, in `crates/weida-c-core` (WP-01): handles, errors and
+   the thread-local record, readiness, tries, ops, poll, panics, value helpers, TLS values,
+   version. Each C crate exports it under its prefix through one file, `src/machinery.rs`, of
+   explicit one-line exports delegating to the core (cbindgen does not see macro output on a
+   stable compiler); `docs/c/implementing.md` (WP-01) has the template.
+4. **Statically linked languages (Go, Swift) use `libweida_full.a` only.** Two Rust static
+   archives in one binary collide on Rust's own symbols (`rust_eh_personality`, the allocator
+   shims) and on the machinery. So Go and Swift have no standalone protocol archives: every
+   package is glue over the one full archive, and the linker's dead-code removal keeps unused
+   protocols out of the binary. WP-17, WP-70 and WP-80 measure what that costs and record it;
+   the rule holds unless the owner changes it after seeing the numbers.
+5. **No runtime sharing between weida and a protocol yet.** Each protocol library owns its
+   reactor through its context, as the Rust crates do (`crates/mqtt/weida-mqtt/src/client.rs`,
+   `Context { exec, reactor }`). Inside `libweida_full` that means one reactor per context; a
+   shared reactor is a later, additive step (WP-01 keeps the door open).
+6. **One version for everything**, the workspace version. A loader ignores a full package of
+   another version (the loader rule) and refuses a native library whose `<prefix>_version()`
+   differs from its own package's, with an error naming both.
+7. **Existing behaviour is the acceptance floor.** A migrated Python package keeps every test
+   case of its existing suite (moving a test between tiers is allowed; changing what it asserts
+   only where the API changes on purpose, recorded in the parity document). Nothing a package
+   exposes today disappears silently.
+8. **Repository conventions hold.** Tests per `skill://testing` and `AGENTS.md`: the unit tier has
+   no I/O (no sockets, no socket pairs, no real clock waits), round trips through the C exports
+   are I/O tests (`mod io`, `tests/io/`, a Python `tests/integration/`), no hard time limit in a
+   test on a real clock (waits through `weida-testkit` in Rust; no per-test timeout in new Python
+   suites); `unsafe_op_in_unsafe_fn` as in `weida-c`; `publish = false` on every new C crate;
+   docs in `docs/c/` and `docs/libraries/` as **flat files** (the website's import reads only
+   the files directly in those directories); English, no emojis.
+
+## 3. Work packages and order
+
+```mermaid
+flowchart TD
+  WP00[WP-00 decision note] --> WP01[WP-01 C ABI core]
+  WP01 --> WP11[WP-11 mqtt C, reference]
+  WP11 --> C[WP-12..16 nats, amqp, nng, zmq, http C]
+  WP11 --> WP17a[WP-17 first cut: weida + mqtt]
+  C --> WP17[WP-17 complete]
+  WP17a --> WP20[WP-20 Python loader + weida-native-full]
+  WP11 --> WP22[WP-22 mqtt Python, reference]
+  WP20 --> WP22
+  WP22 --> PY[WP-23..27 nats, amqp, nng, zmq, http Python]
+  C --> PY
+  WP17 --> WP30[WP-30 CI native matrix]
+  WP30 --> WP28[WP-28 retire PyO3]
+  PY --> WP28
+  PY --> WP31[WP-31 CI Python]
+  WP30 --> WP31
+  WP31 --> GATE1{{Python done: CI green on 4 platforms}}
+  GATE1 --> WP32[WP-32 interop peers, deferred]
+  GATE1 --> WP02[WP-02 dynamic loader stubs]
+  WP02 --> WP40[WP-40 JavaScript]
+  WP40 --> GATE2{{JS done}}
+  GATE2 --> WP50[WP-50 JVM + Android]
+  GATE2 --> WP60[WP-60 Erlang/Elixir]
+  GATE1 --> WP70[WP-70 Go]
+  GATE1 --> WP80[WP-80 Swift]
+  WP00 --> WP90[WP-90 Rust features + crates.io]
+```
+
+| WP | File | Depends on | Parallel with |
+| --- | --- | --- | --- |
+| 00 | [WP-00-decision-note.md](WP-00-decision-note.md) | the owner's answers to §5 | nothing; first |
+| 01 | [WP-01-c-abi-core.md](WP-01-c-abi-core.md) | 00 | 90 |
+| 10 | [WP-10-protocol-c-common.md](WP-10-protocol-c-common.md) | shared brief of 11-16 | |
+| 11 | [WP-11-mqtt-c.md](WP-11-mqtt-c.md) | 01 | 90; alone, it is the reference |
+| 12-16 | [nats](WP-12-nats-c.md), [amqp](WP-13-amqp-c.md), [nng](WP-14-nng-c.md), [zmq](WP-15-zmq-c.md), [http](WP-16-http-c.md) | 11 reviewed | each other, 17, 20, 22 |
+| 17 | [WP-17-libweida-full.md](WP-17-libweida-full.md) | first cut: 11; complete: 11-16 | 12-16, 20, 22-27 |
+| 20 | [WP-20-python-loader.md](WP-20-python-loader.md) | 01, 17 first cut | 12-16 |
+| 21 | [WP-21-python-protocol-common.md](WP-21-python-protocol-common.md) | shared brief of 22-27 | |
+| 22 | [WP-22-mqtt-py.md](WP-22-mqtt-py.md) | 11, 20 | 12-16; alone, it is the reference |
+| 23-27 | [nats](WP-23-nats-py.md), [amqp](WP-24-amqp-py.md), [nng](WP-25-nng-py.md), [zmq](WP-26-zmq-py.md), [http](WP-27-http-py.md) | 22 reviewed, its C library | each other |
+| 30 | [WP-30-ci-native.md](WP-30-ci-native.md) | 17 complete | 23-27 |
+| 28 | [WP-28-retire-pyo3.md](WP-28-retire-pyo3.md) | 22-26, 30 | 31 |
+| 31 | [WP-31-ci-python.md](WP-31-ci-python.md) | 20-27, 30 | 28 |
+| 32 | [WP-32-ci-interop-peers.md](WP-32-ci-interop-peers.md) | 28, 31 | languages |
+| 02 | [WP-02-loader-stubs.md](WP-02-loader-stubs.md) | Python done | 70, 80 |
+| 40 | [WP-40-javascript.md](WP-40-javascript.md) | 02 | 70, 80 |
+| 50 | [WP-50-jvm-android.md](WP-50-jvm-android.md) | 02, JS done | 60 |
+| 60 | [WP-60-beam.md](WP-60-beam.md) | 02, JS done | 50 |
+| 70 | [WP-70-go.md](WP-70-go.md) | Python done | 40 |
+| 80 | [WP-80-swift.md](WP-80-swift.md) | Python done | 40 |
+| 90 | [WP-90-rust-features.md](WP-90-rust-features.md) | 00 | anything |
+
+## 4. How to run it in vibe mode
+
+**Waves.** One wave per gate in the graph: Python first (00, 01, 11-17, 20, 22-28, 30, 31), then
+the languages one at a time as the owner decides. A wave ends with the CI green on every
+platform the wave touches; then the next wave starts.
+
+**Workers.** One worker per work package: a `good` worker for 00, 01, 02, 17, 20 and phase A of
+every language package (design judgement), `fast` or `good` workers for the per-protocol
+packages once the first protocol of a kind (WP-11 for C, WP-22 for Python, the first protocol of
+each language's phase B) has set the pattern: run the first protocol alone, review it, then fan
+out the rest with the reviewed one as the reference.
+
+**One git worktree per worker.** Parallel workers in one working tree break each other: every
+cargo run rewrites `Cargo.lock`, a half-created crate breaks every other worker's cargo command,
+and the Python packages share one virtualenv. So each worker works in its own worktree, a
+sibling directory of the checkout on its own branch, created by the director before the spawn:
+`git worktree add ../weida-wp<NN> -b wp/<NN> main` (after the packages it depends on are merged
+into `main`). The worker addresses every file by absolute path in that worktree (`AGENTS.md`,
+"Environment"), builds with that worktree's own `target/` (a separate workspace, so no target
+directory is shared and no `CARGO_TARGET_DIR` is needed), and commits on its branch. The director
+merges the branches into `main` in dependency order, resolves `Cargo.lock` with
+`cargo update -w --offline`, and removes the worktree. Each worktree builds from scratch once
+(minutes: aws-lc, quinn, tokio); that is the price of isolation.
+
+**The brief to a worker** is: "Your worktree is `/abs/path/weida-wp<NN>` on branch `wp/<NN>`.
+Read `plans/protocol-libraries/README.md`, then `plans/protocol-libraries/WP-<NN>-*.md` and the
+files it names, there. Execute it, committing on your branch. Report what you changed, the
+checks you ran with their output, every acceptance item met or missed, and the lines you need in
+files you do not own."
+
+**Ownership.** Each work package names the files it owns; in worktrees an overlap becomes a
+merge conflict, so the owner lists still matter. Files no package owns belong to the director,
+who applies the lines workers report: `.gitignore` (every package's build outputs), the root
+`README.md` crates table and published-crates paragraph, `docs/ARCHITECTURE.md` (crate list),
+`docs/IMPLEMENTATION.md`, `docs/STATUS.md` and `docs/status/architecture.svg`,
+`docs/libraries/README.md` (index rows), and `docs/c/README.md` after WP-00. The director does
+that docs pass at the end of each wave.
+
+**Checks.** A worker runs only the checks its file names, scoped to its crates and packages:
+`cargo clippy -p <crate> --all-targets -- -D warnings`, `cargo nextest run -p <crate>` (the unit
+tier), `cargo doc -p <crate> --no-deps` for a new crate, its header verification, its C smoke,
+its Python unit tier. The integration tier never runs locally (`AGENTS.md`): a worker that needs
+it uses `run_jobs` of the platform's check job with its test command switched to the integration
+tier and filtered to its crates (a temporary job edit on its branch, reverted before its last
+commit; `skill://zeughaus-ci` §4). The director runs the workspace gate on `main` once per wave
+(`AGENTS.md`, "Before a push"), then pushes; the push pipeline is the wave's last check. Never a
+nightly.
+
+**Commits.** Each worker commits on its branch; messages follow the repository's history (a
+plain imperative subject, a body of `-` lines; no `type(scope):` prefix outside the release
+commits).
+
+## 5. The owner's answers (2026-12-05)
+
+1. **Go and Swift use the full archive only** (rule 4); no standalone Go or Swift protocol
+   packages.
+2. **The full native package** is `weida-native-full` (PyPI, npm),
+   `net.doodleshnookie:weida-native-full` (Maven), `weida_native_full` (Hex).
+3. **Yes to `weida` crate features** `mqtt`, `amqp`, `nats`, `nng`, `zmq`, `http`, `full`
+   re-exporting the protocol crates: decision 0013 §4.2 is amended for optional re-exports, and
+   `weida-zmq`, `weida-nng`, `weida-mqtt`, `weida-amqp`, `weida-nats` and their codecs are
+   published to crates.io (WP-90).
+4. **Interop peers in the CI: later.** WP-32 is deferred; interop tests keep skipping in the CI
+   when their peer is absent, and the packages that need a peer for their acceptance run it
+   locally (WP-22, WP-24).
+5. **HTTP is part of the Python wave** (WP-27).
+6. **Publishing is part of "done" per language**: each language wave ends with its packages
+   published to its registry (npm for JS, Maven Central and an Android AAR for the JVM, Hex for
+   BEAM, module tags plus prebuilt archives for Go, a remote binary target for Swift). Each needs
+   the owner's registry account and a token in the CI's secrets before the wave's publish job
+   can run; the language worker names exactly what it needs at the start of its phase C.
+7. **Platform gaps: later.** Windows for BEAM, Go and Swift and macOS/Windows for the JVM stay
+   out of this effort; the language waves keep today's platforms.
+
+## 6. Facts the plans rest on
+
+From the survey of 2026-12-05 (paths at that commit):
+
+- `crates/weida-c`: machinery in `src/{handle,error,ready,try_handle,op,poll}.rs`, op helpers in
+  `src/runtime.rs:42-114`, value helpers in `src/config.rs:112-175`; coupled to weida only
+  through `weida_core::Error` (re-exported as `weida_rs::Error`) and `weida_runtime::Exec`.
+  `error.rs:118-142` maps the 24 `weida_core::Error` variants to codes 1-24; ABI codes 100-104.
+  Its manifest sets `doc = false`, `doctest = false` and renames the `weida` dependency, because a
+  lib named like the crate it wraps collides in `cargo doc` (`crates/weida-c/Cargo.toml:24-34`).
+- Headers: cbindgen (`crates/weida-c/cbindgen.toml`, `cbindgen-cffi.toml`), `header.sh --verify`
+  in the `c_abi` CI function; the cffi cdef is committed at
+  `crates/py/weida-py/src/weida/_cdef.h`. No soname, no ABI version constant; macOS install name
+  set in `build.rs`; `staticlib` built by `cargo rustc --crate-type staticlib`, not the manifest
+  (Windows PDB clash).
+- CI: `c-abi-linux-*` build `libweida` (dynamic, static, header, the weida wheel) and hand it to
+  the linux language jobs; darwin and Windows language jobs build their own. The five PyO3
+  packages are built, tested and published by no job. A push runs the unit tier and the doc step
+  (`cargo doc --workspace`); the nightly both test tiers.
+- Protocol libraries depend on `weida-core` and `weida-runtime`, never on `weida`; only
+  `weida-http` is published. Four TLS shapes (rustls `Arc<ClientConfig>` for mqtt, amqp, nats,
+  http; a PEM `TlsConfig` for nng; none for zmq). Three synchronous callbacks: mqtt
+  `Authenticator` (`connection.rs:100-128`), nats `SignNonce` (`options.rs:321`), nng
+  `PipeCallback` (`engine.rs:235`).
+- Measured release sizes, stripped (linux-amd64), by building the crates in release, stripping
+  copies (`strip --strip-all`) and summing `nm -C --size-sort -S --defined-only` per crate
+  prefix: `libweida` 10.6 MiB (aws-lc 1.8, weida 1.7, tokio 0.9, rustls 0.55, quinn 0.4); the
+  PyO3 wheels' libraries 2.0 (mqtt, no TLS) to 7.0 MiB (nng).
+- Language packages: JS maps the whole ABI; JVM, BEAM, Go and Swift map the Req/Rep slice
+  (`docs/libraries/weida-{jvm,beam,go,swift}.md`). Only `weida` on PyPI and npm and the Rust
+  crates are published.
