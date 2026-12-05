@@ -17,15 +17,14 @@ the stream is iterated by its own task (asyncio) or thread (blocking).
 
 import asyncio
 import collections
-import threading
 from typing import Any, Deque, Optional, Tuple
 
 from weida_nng._convert import c_string, millis, text
-from weida_nng._errors import AGAIN, Closed, check
+from weida_nng._errors import Closed, check
 from weida_nng._handle import Handle
 from weida_nng._native import ffi, lib
 from weida_nng._values import PROTOCOL_NAMES, _Value
-from weida_nng._wait import SLICE_MS, call_sync, proactor
+from weida_nng._wait import call_sync, in_thread, proactor
 
 _ROLES = {lib.WEIDA_NNG_ROLE_DIAL: "dial", lib.WEIDA_NNG_ROLE_LISTEN: "listen"}
 _KINDS = {
@@ -248,7 +247,7 @@ class PipeEventsBase(Handle):
         loop = asyncio.get_running_loop()
         try:
             if proactor(loop):
-                await _in_thread(loop, attempt)
+                await in_thread(loop, attempt)
             else:
                 await self._waiters().wait(attempt)
         except asyncio.CancelledError:
@@ -268,46 +267,3 @@ class PipeEventsBase(Handle):
         """Keeps an event that was taken in the instant its waiter went away."""
         if out[0] != ffi.NULL:
             self._kept.append(decode(out[0]))
-
-
-async def _in_thread(loop: asyncio.AbstractEventLoop, attempt) -> None:
-    """The wait of a loop that cannot watch a descriptor (the Windows Proactor
-    loop): short tries in an executor thread, which a cancel ends within one
-    slice. A cancel waits for the thread to end, not for the executor's future
-    (which a cancel completes at once), so a take that finished meanwhile is in
-    the caller's `out` when it looks."""
-    stop = threading.Event()
-    ended: "asyncio.Future[None]" = loop.create_future()
-
-    def settle(failure: Optional[BaseException]) -> None:
-        if not ended.done():
-            if failure is None:
-                ended.set_result(None)
-            else:
-                ended.set_exception(failure)
-
-    def run() -> None:
-        failure = None
-        try:
-            while not stop.is_set():
-                rc = attempt(SLICE_MS)
-                if rc != AGAIN:
-                    check(rc)
-                    break
-        except BaseException as raised:  # noqa: BLE001 - handed to the awaiting task
-            failure = raised
-        try:
-            loop.call_soon_threadsafe(settle, failure)
-        except RuntimeError:
-            pass  # the loop closed: nobody is awaiting
-
-    loop.run_in_executor(None, run)
-    try:
-        await asyncio.shield(ended)
-    except asyncio.CancelledError:
-        stop.set()
-        try:
-            await ended
-        except Exception:  # noqa: BLE001 - the wait failed as it was cancelled; the cancel wins
-            pass
-        raise

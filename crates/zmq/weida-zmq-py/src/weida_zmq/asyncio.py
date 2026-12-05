@@ -43,66 +43,22 @@ module.
 """
 
 import asyncio
-import threading
 from typing import Callable, Optional
 
 from weida_zmq._context import ContextBase
 from weida_zmq._convert import binary, byte_args, c_string, timeout as checked_timeout
 from weida_zmq._devices import start as start_device
 from weida_zmq._devices import statistics
-from weida_zmq._errors import AGAIN, ENOTSOCK, check, is_busy
+from weida_zmq._errors import ENOTSOCK, check, is_busy
 from weida_zmq._handle import Handle
 from weida_zmq._monitor import SERVE_PAIR, MonitorBase, decode
 from weida_zmq._native import ffi, lib
 from weida_zmq._ops import Op, Spec, expired
 from weida_zmq._sockets import HALVES, SOCKETS, Port, SocketBase, SocketShape, endpoint_text, peers_of
 from weida_zmq._values import Discarded, MonitorEvent, Multipart, ProxyStatistics, Published, Sent, from_c, to_c
-from weida_zmq._wait import SLICE_MS, proactor
+from weida_zmq._wait import in_thread, proactor, run_in_thread
 
 __all__ = ["Context", "Monitor", "proxy", "proxy_steerable"]
-
-
-async def _in_thread(loop: asyncio.AbstractEventLoop, attempt) -> None:
-    """The wait of a loop that cannot watch a descriptor (the Windows
-    Proactor loop): short tries in an executor thread, which a cancel ends
-    within one slice. A cancel waits for the thread to end, not for the
-    executor's future (which a cancel completes at once), so a take that
-    finished meanwhile is in the caller's `out` when it looks."""
-    stop = threading.Event()
-    ended: "asyncio.Future[None]" = loop.create_future()
-
-    def settle(failure: Optional[BaseException]) -> None:
-        if not ended.done():
-            if failure is None:
-                ended.set_result(None)
-            else:
-                ended.set_exception(failure)
-
-    def run() -> None:
-        failure = None
-        try:
-            while not stop.is_set():
-                rc = attempt(SLICE_MS)
-                if rc != AGAIN:
-                    check(rc)
-                    break
-        except BaseException as raised:  # noqa: BLE001 - handed to the awaiting task
-            failure = raised
-        try:
-            loop.call_soon_threadsafe(settle, failure)
-        except RuntimeError:
-            pass  # the loop closed: nobody is awaiting
-
-    loop.run_in_executor(None, run)
-    try:
-        await asyncio.shield(ended)
-    except asyncio.CancelledError:
-        stop.set()
-        try:
-            await ended
-        except Exception:  # noqa: BLE001 - the wait failed as it was cancelled; the cancel wins
-            pass
-        raise
 
 
 async def _waiting(handle: Handle, attempt, limit: Optional[float]) -> None:
@@ -110,7 +66,7 @@ async def _waiting(handle: Handle, attempt, limit: Optional[float]) -> None:
     seconds (`None` waits as long as the library's own timeouts allow)."""
     loop = asyncio.get_running_loop()
     if proactor(loop):
-        waiting = _in_thread(loop, attempt)
+        waiting = in_thread(loop, attempt)
     else:
         waiting = handle._waiters().wait(attempt)
     if limit is None:
@@ -260,10 +216,9 @@ class _Split:
         pointer = self._p()
         send, receive = ffi.new(f"weida_zmq_{self._halves[0]} **"), ffi.new(f"weida_zmq_{self._halves[1]} **")
         split = self._fn("split")
-        loop = asyncio.get_running_loop()
         try:
             # It waits for an op in flight, so not on the loop's thread.
-            await loop.run_in_executor(None, lambda: check(split(pointer, send, receive)))
+            await run_in_thread(lambda: check(split(pointer, send, receive)))
         finally:
             self._consumed(
                 "this socket was split into a sending and a receiving half; use the halves split() returned"
