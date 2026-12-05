@@ -3585,6 +3585,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "weida-http-c"
+version = "0.1.0-alpha.18-dev"
+dependencies = [
+ "bytes",
+ "rcgen",
+ "rustls",
+ "tokio",
+ "weida-c-core",
+ "weida-core",
+ "weida-http",
+ "weida-http-codec",
+ "weida-testkit",
+]
+
+[[package]]
 name = "weida-http-codec"
 version = "0.1.0-alpha.18-dev"
 

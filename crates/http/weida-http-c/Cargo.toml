@@ -1,0 +1,64 @@
+[package]
+name = "weida-http-c"
+description = "The C ABI of weida-http: libweida_http and weida_http.h, an HTTP/1.1, HTTP/2 and HTTP/3 client and server for every language"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Shipped as a library file and a header, not as a crate
+# (docs/decisions/0049, docs/c/implementing.md).
+publish = false
+
+# The library is `libweida_http.so`, `libweida_http.dylib` or
+# `weida_http.dll`, linked with `-lweida_http`. The `rlib` lets this crate's
+# own tests call the exports directly. The lib is named like the Rust crate
+# it wraps (`weida-http` is `weida_http` too), so `cargo doc --workspace`
+# would write both to one directory: docs are off here, as in `weida-c`. On
+# Windows the DLL's PDB would collide with another `weida_http.pdb`, which is
+# why build.rs moves it into OUT_DIR. The static archive that Go and Swift
+# link is `libweida_full.a`, never this crate's (plans/protocol-libraries
+# README rule 4), so there is no `staticlib` here.
+[lib]
+name = "weida_http"
+crate-type = ["cdylib", "rlib"]
+doc = false
+doctest = false
+
+[dependencies]
+# The Rust crate itself, renamed so that it does not collide with this lib
+# target's own name. `h3` (which includes `tls`) so that the C ABI has one
+# shape on every platform: HTTP/3 in `libweida_full` shares `quinn` with
+# weida (WP-16).
+weida_http_rs = { package = "weida-http", path = "../weida-http", default-features = false, features = ["h3"] }
+# The machinery every C library shares: handles, errors, readiness, tries,
+# ops, poll, TLS values (docs/c/implementing.md).
+weida-c-core = { workspace = true, features = ["tls"] }
+# `Error::Runtime` carries the machine room's error.
+weida-core.workspace = true
+# The configurations the core's TLS builders make, named where they are
+# handed to the Rust library (the same rustls the core builds on).
+rustls.workspace = true
+# A body is `Bytes`; the shared body and request handles are guarded by an
+# async mutex so that an op can hold them across an await.
+bytes.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+# The codec's own error values, which the mapping tests build errors from.
+weida-http-codec.workspace = true
+# Waits that report instead of killing (B-389).
+weida-testkit.workspace = true
+# The paused clock of the unit tests that need a runtime.
+tokio = { workspace = true, features = ["test-util"] }
+# The certificate of the TLS round trips.
+rcgen.workspace = true
+
+[lints.rust]
+# An FFI crate: every export is an `unsafe extern "C" fn`, and every `unsafe`
+# block in it states what it relies on. `unsafe_op_in_unsafe_fn` keeps a block
+# from hiding inside an `unsafe fn`.
+unsafe_op_in_unsafe_fn = "forbid"
