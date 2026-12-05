@@ -1,0 +1,25 @@
+# The C handle types weida-mqtt-jvm maps, without the weida_mqtt_ prefix:
+# the n-th is kind n of the generated Kind.java and kinds.c
+# (crates/jvm/shared/tools/Kinds.java). The builders (limits to
+# subscription) live for one call and are dropped through their kind.
+# Append; a kind's number is internal, but reordering churns every
+# generated file for nothing.
+context
+auth_queue
+auth_request
+client_connect_op
+client
+client_publish_op
+client_subscribe_op
+client_unsubscribe_op
+client_ping_op
+client_disconnect_op
+client_reauthenticate_op
+events
+session
+limits
+message
+will
+tls_client
+connect_options
+subscription
