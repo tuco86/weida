@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import net.doodleshnookie.weida.testing.Waits;
 import org.junit.jupiter.api.Test;
@@ -98,5 +99,36 @@ class WaitTest {
                 () -> Wait.get(library, Wait.onOp(library, null, 3, never(100)), 10, TimeUnit.MILLISECONDS));
         assertEquals(NativeException.EAGAIN, e.errno());
         assertEquals(1, library.awaitDropped(3, 100));
+    }
+
+    @Test
+    void aResultNoCallerReceivesGoesBackToItsAttempt() throws Exception {
+        FakeLibrary library = new FakeLibrary("fake-unclaimed");
+        try (FakeLibrary.FakeHandle handle = library.new FakeHandle(10)) {
+            AtomicReference<CompletableFuture<Object>> taking = new AtomicReference<>();
+            CompletableFuture<Object> given = new CompletableFuture<>();
+            AtomicBoolean ready = new AtomicBoolean();
+            Wait.Attempt attempt = new Wait.Attempt() {
+                @Override
+                protected Object attempt(long ptr) {
+                    if (!ready.get()) {
+                        return Wait.AGAIN;
+                    }
+                    // The caller gives up in the instant the take succeeds.
+                    taking.get().cancel(false);
+                    return "taken";
+                }
+
+                @Override
+                protected void unclaimed(Object result, Throwable error) {
+                    given.complete(result);
+                }
+            };
+            taking.set(Wait.onTry(handle, attempt));
+            ready.set(true);
+            library.markReady(10);
+            assertEquals("taken", Waits.within("the result no caller received", given));
+            assertTrue(taking.get().isCancelled());
+        }
     }
 }
