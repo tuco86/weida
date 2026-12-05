@@ -4,7 +4,9 @@
 // libweida_full (the loader rule, plans/protocol-libraries/README.md
 // section 1) and share its instance, which a round trip from weida-twin's
 // requester to weida's replier proves, since the in-process buses live in
-// the library. On Linux the process maps no other weida library.
+// the library. On Linux, under node and bun, the process maps no other weida
+// library; Deno lets a script read /proc/self only with --allow-all, more
+// than the package needs, so its run checks the rest.
 //
 // Usage: WEIDA_WORKSPACE_VERSION=<version> node|bun <name>.combination.mjs
 //        deno run --allow-read --allow-env --allow-ffi <name>.combination.mjs
@@ -60,7 +62,7 @@ for (const handle of [requester, replier, binding, listener]) {
 await twinRuntime.shutdown();
 await runtime.shutdown();
 
-if (process.platform === "linux") {
+if (process.platform === "linux" && !globalThis.Deno) {
   const mapped = new Set(
     readFileSync("/proc/self/maps", "utf8")
       .split("\n")
