@@ -47,6 +47,29 @@ impl Default for Settings {
     }
 }
 
+/// The largest capacity of a bounded channel (`usize::MAX >> 3`): a queue
+/// asked for above it cannot be built, so it is refused as configuration
+/// rather than reaching a channel that panics.
+pub(crate) const MAX_QUEUE: usize = usize::MAX >> 3;
+
+impl Settings {
+    /// Refuses a queue length no channel can hold (`subscription_queue`,
+    /// `outgoing_queue`), naming the option.
+    pub(crate) fn check_queues(&self) -> Result<(), Error> {
+        for (name, length) in [
+            ("subscription_queue", self.options.subscription_queue),
+            ("outgoing_queue", self.options.outgoing_queue),
+        ] {
+            if length > MAX_QUEUE {
+                return Err(configuration(format!(
+                    "{name} must be at most {MAX_QUEUE}, and is {length}: a queue of that length cannot be built"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Settings {
     /// The Rust options a connect runs with: the credential form made whole
     /// with `signer`, which is the connect's nonce queue. A form that needs a
@@ -54,6 +77,7 @@ impl Settings {
     /// `Error::Configuration`: the second is a queue that would never be
     /// asked, which is a mistake worth a name.
     pub(crate) fn into_options(self, signer: Option<Signer>) -> Result<ConnectionOptions, Error> {
+        self.check_queues()?;
         let Settings {
             mut options,
             credentials,
@@ -705,7 +729,9 @@ pub unsafe extern "C" fn weida_nats_connection_options_validate(
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let o = unsafe { borrow(o) }?;
-        o.get().options.validate().map_err(fail)?;
+        let settings = o.get();
+        settings.check_queues().map_err(fail)?;
+        settings.options.validate().map_err(fail)?;
         Ok(0)
     })
 }
@@ -1037,5 +1063,44 @@ mod tests {
             );
             weida_nats_connection_options_drop(o);
         }
+    }
+
+    #[test]
+    fn a_queue_no_channel_can_hold_is_refused_by_validation_and_the_connect() {
+        let o = options();
+        // SAFETY: live options.
+        unsafe {
+            assert_eq!(
+                weida_nats_connection_options_set_subscription_queue(o, MAX_QUEUE as u64),
+                0
+            );
+            assert_eq!(weida_nats_connection_options_validate(o), 0);
+            assert_eq!(
+                weida_nats_connection_options_set_subscription_queue(o, MAX_QUEUE as u64 + 1),
+                0
+            );
+            assert_eq!(
+                weida_nats_connection_options_validate(o),
+                -WEIDA_NATS_ECONFIGURATION
+            );
+            let text = std::ffi::CStr::from_ptr(crate::weida_nats_last_error_message());
+            assert!(text.to_str().expect("UTF-8").contains("subscription_queue"));
+            assert_eq!(weida_nats_connection_options_set_subscription_queue(o, 8), 0);
+            assert_eq!(
+                weida_nats_connection_options_set_outgoing_queue(o, u64::MAX),
+                0
+            );
+            assert_eq!(
+                weida_nats_connection_options_validate(o),
+                -WEIDA_NATS_ECONFIGURATION
+            );
+            weida_nats_connection_options_drop(o);
+        }
+        let mut settings = Settings::default();
+        settings.options.subscription_queue = MAX_QUEUE + 1;
+        assert!(matches!(
+            settings.into_options(None),
+            Err(Error::Configuration(_))
+        ));
     }
 }

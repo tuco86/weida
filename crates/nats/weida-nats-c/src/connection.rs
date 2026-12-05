@@ -12,12 +12,12 @@ use weida_c_core::{
 use weida_nats_rs::{Connection, Message, State};
 
 use crate::context::weida_nats_context;
-use crate::error::Nats;
+use crate::error::{Nats, configuration};
 use crate::info::{weida_nats_info, weida_nats_state};
 use crate::message::{headers_in, weida_nats_headers, weida_nats_message, weida_nats_replies};
 use crate::nonce::weida_nats_nonce_queue;
 use crate::op::{Op, op_drop, op_fd};
-use crate::options::weida_nats_connection_options;
+use crate::options::{MAX_QUEUE, weida_nats_connection_options};
 use crate::refusal::weida_nats_refusals;
 use crate::subscription::weida_nats_subscription;
 use crate::tls::{build, weida_nats_tls_client};
@@ -860,6 +860,11 @@ pub unsafe extern "C" fn weida_nats_connection_request_many(
         let reactor = c.reactor.clone();
         let (window, max) = (ms(window_ms), count(max_responses));
         let op = Op::start(reactor.exec(), async move {
+            if max > MAX_QUEUE {
+                return Err(configuration(format!(
+                    "max_responses must be at most {MAX_QUEUE}, and is {max}: a collection of that size cannot be built"
+                )));
+            }
             connection.request_many(subject, payload, window, max).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -1319,6 +1324,7 @@ mod tests {
         weida_nats_connection_options_drop, weida_nats_connection_options_new,
         weida_nats_connection_options_set_credentials_nkey,
         weida_nats_connection_options_set_require_tls,
+        weida_nats_connection_options_set_subscription_queue,
     };
     use std::time::Duration;
 
@@ -1449,6 +1455,39 @@ mod tests {
         unsafe {
             assert_eq!(weida_nats_connection_options_new(&mut options), 0);
             assert_eq!(weida_nats_connection_options_set_require_tls(options, 1), 0);
+            assert_eq!(
+                weida_nats_connection_connect(
+                    ctx,
+                    c"127.0.0.1".as_ptr(),
+                    1,
+                    options,
+                    std::ptr::null(),
+                    &mut op
+                ),
+                0
+            );
+        }
+        assert_eq!(failure_of(op), -WEIDA_NATS_ECONFIGURATION);
+        // SAFETY: live handles, dropped once.
+        unsafe {
+            weida_nats_connection_options_drop(options);
+            weida_nats_context_drop(ctx);
+        }
+    }
+
+    /// A queue no channel can hold is refused by the op, before a socket.
+    #[test]
+    fn a_queue_no_channel_can_hold_fails_the_connect_op() {
+        let ctx = context();
+        let mut options = std::ptr::null_mut();
+        let mut op = std::ptr::null_mut();
+        // SAFETY: live handles and writable out-parameters.
+        unsafe {
+            assert_eq!(weida_nats_connection_options_new(&mut options), 0);
+            assert_eq!(
+                weida_nats_connection_options_set_subscription_queue(options, 1 << 62),
+                0
+            );
             assert_eq!(
                 weida_nats_connection_connect(
                     ctx,
