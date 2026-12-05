@@ -24,7 +24,8 @@ identities, ZAP's messages, shapes, conversions, the loader; no socket beyond wh
 no wait) and `test/integration/` (113 tests: every socket type over `inproc://`, `tcp://` and
 `ipc://`, the waits, security, the monitor and the devices, and 37 against libzmq through pyzmq),
 run with `node --test`; neither tier has a per-test time limit (`AGENTS.md`), and the integration
-waits report "still waiting for ..." on stderr at every ten seconds instead (`waits.js`).
+waits report "still waiting for ..." on stderr at every ten seconds instead
+(`crates/js/shared/testing/waits.js`, every package's, and `test/integration/settle.js`).
 `smoke.mjs` runs under node, bun and deno, and `package.sh` runs it from a fresh project that
 installed the packed tarball. Measured on Node 24.22, Bun 1.4.5 and Deno 2.9.8 on darwin-arm64,
 locally, and in the four js jobs (§9).
@@ -145,7 +146,7 @@ error it is, where the Python package swaps it for a deferred code (`telling_the
 | A plain call (`connect`, `subscribe`, `peers`, a publish, the start of a send or a bind, ...) that finds the socket held by an op in flight (a send waiting for room, a device, `servePair`) answers `AGAIN`, which nothing signals the end of; the call is repeated after a pause growing from 1 to 10 ms, as the Python package's asyncio surface does (`_Awaiting._ready`) | present; `monitor.test.js` "a steerable proxy pauses, resumes, reports and terminates" (calls on the sockets after the device gave them back) |
 | Every waiting method takes `{ signal }`; aborting rejects with `signal.reason` and drops the operation: a receive leaves the message queued for the next one, a send that has not left is withdrawn, a device ends and gives its sockets back | present; `messages.test.js` "an aborted receive leaves the socket usable", "an aborted receive does not swallow the message it did not take", `waits.test.js` "an aborted send is not sent", `monitor.test.js` (the devices and `servePair` end by abort) |
 | An aborted receive loses nothing: a try that gives up leaves the take in flight in the library, and a JavaScript try returns its message to the same synchronous call, so there is no instant where a message was taken and its caller gone (the Python package keeps such a message in a buffer) | present; `messages.test.js` "an aborted receive does not swallow the message it did not take", "two receives parked on one socket share it" |
-| `close()` ends a receive or a send parked on the socket with kind `"ENOTSOCK"`, and every later call on it is `"ENOTSOCK"`, as libzmq answers | present once `libweida_zmq` ends the waits a close makes pointless (the finding of §10.1); `waits.test.js` "close ends a receive parked on the socket with enotsock", "close ends a send that has no room with enotsock", `messages.test.js` "a socket is an async iterator of its messages until it is closed" |
+| `close()` ends a receive or a send parked on the socket with kind `"ENOTSOCK"`, and every later call on it is `"ENOTSOCK"`, as libzmq answers | present, from the library: `_close` ends a take in flight with `-WEIDA_ZMQ_ENOTSOCK` and raises its descriptor, and every send, receive and publish on a closed socket answers it (§10.1); no package-side flag; `waits.test.js` "close ends a receive parked on the socket with enotsock", "close ends a send that has no room with enotsock", `messages.test.js` "a socket is an async iterator of its messages until it is closed" |
 | An idle process exits: a watch keeps the process alive only while it is pending | present; `smoke.mjs` exits on its own under all three runtimes |
 
 ## 5. Options
@@ -193,7 +194,6 @@ nothing of the library.
 | `__repr__` of every class; an exception survives `pickle` | `toString` where Python's says something (`Multipart`, `RoutingId`, a redacted `CurveKey`); no pickling | Node's `util.inspect` shows a value's fields, and `structuredClone` keeps an error's message but not its class or fields |
 | `sock.fileno()` | — | refused, §2 |
 | the Proactor fallback (`test_proactor.py`) | — | it serves an asyncio loop that cannot watch a descriptor (Windows); here the waiter thread watches every descriptor with the library's own `weida_zmq_poll` on every platform, one path, run by `js-windows-amd64`. Its cases are here where they are not already: "an aborted send is not sent" |
-| a sync `close()` from another thread ends a parked call through the package's `_closed` flag, polled every 50 ms | `close()` relies on the library ending the waits (§4); no package-side flag | the library's behaviour is fixed at its root (§10.1) |
 | the readiness descriptor's stale wakes are the caller's (`fileno`) | not visible | the shared waiter tries again after every wake |
 
 What the package adds over Python, each from the C ABI: `routingKeys`, `subscriptions`,
@@ -289,17 +289,17 @@ pyzmq's range. The Python package's asyncio surface measured 86 µs (`inproc://`
 | `weida_zmq_curve_secret_key_parse`, `_secret_key_to_z85` | present through `_public_key_parse` and `_to_z85`, which read and write any 32 octets: `CurveKey` is one type for both halves, as the Python package's is |
 | `weida_zmq_zap_name`, `_zap_version`, `_zap_status_parse`, `_zap_status_code`, `_zap_status_is_allowed` | present inside `ZapRequest` and `ZapReply` (`status` a number, `isAllowed`); the `"ZAP"` name and `"1.0"` are the library's to write |
 
-### 10.1 A finding in the C library
+### 10.1 A finding in the C library, fixed there
 
-**A receive or a send on a closed socket never ends.** Reproducer (C):
+**A receive or a send on a closed socket never ended.** Reproducer (C):
 `weida_zmq_pull_socket_new`; `_bind(s, "inproc://x")`; `_recv(s, 0, &m)` → `-WEIDA_ZMQ_EAGAIN`
 (a take in flight); `_close(s)` → 0; `_recv(s, 0, &m)` → `-WEIDA_ZMQ_EAGAIN` again, and the take
-started after the close waits forever: `engine.rs`'s `alive()` refuses a bind or connect with
-`ENOTSOCK` after a close, the receive and the send do not ask. libzmq answers `ENOTSOCK`. The Python
-package's synchronous surface works round it with a `_closed` flag (zmq-py.md §4); the fix belongs
-in the library and is being made there (send and receive on a closed socket answer `ENOTSOCK`, a
-close ends the takes in flight). The tests of §4's close row expect libzmq's behaviour and pass once
-the fix is in `main`.
+started after the close waited forever: `engine.rs`'s `alive()` refused a bind or connect with
+`ENOTSOCK` after a close, the receive and the send did not ask. libzmq answers `ENOTSOCK`. Fixed in
+the library (`crates/zmq/weida-zmq/tests/close.rs`): send, receive and publish on a closed socket
+answer `ENOTSOCK`, and a close ends the takes in flight and raises their descriptors, which is
+what the Python package's synchronous surface now relies on too (zmq-py.md §4). The tests of §4's
+close row expect libzmq's behaviour and pass with no workaround in this package.
 
 ## 11. Sources
 

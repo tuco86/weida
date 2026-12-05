@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 
 import * as zmq from "../../lib/index.js";
-import { scenario, sleep, track, within } from "./waits.js";
+import { scenario, within } from "../../../shared/testing/waits.js";
+import { sleep, track } from "./settle.js";
 
 const bytes = (s) => new TextEncoder().encode(s);
 

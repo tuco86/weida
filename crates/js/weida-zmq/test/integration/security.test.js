@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 
 import * as zmq from "../../lib/index.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const bytes = (s) => new TextEncoder().encode(s);
 const text = (b) => new TextDecoder().decode(b);

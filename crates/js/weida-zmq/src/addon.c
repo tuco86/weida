@@ -239,20 +239,6 @@ static napi_value error_with(napi_env env, napi_callback_info info) {
 
 /* ---- values in ---- */
 
-/* A JS array as its length, or false with a TypeError thrown. */
-static bool array_length(napi_env env, napi_value v, uint32_t *n, const char *what) {
-    bool is = false;
-    if (napi_is_array(env, v, &is) != napi_ok || !is) {
-        throw_type(env, what);
-        return false;
-    }
-    if (napi_get_array_length(env, v, n) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    return true;
-}
-
 /* A message handle of the frames in the JS array `v` (Uint8Arrays), which
  * the caller drops; NULL with an error thrown. A send copies it. */
 static weida_zmq_message *message_of(napi_env env, napi_value v) {
@@ -305,34 +291,6 @@ static weida_zmq_message *message_of(napi_env env, napi_value v) {
 
 /* ---- values out ---- */
 
-/* A new array of length `n`, filled with push. */
-static napi_value new_array(napi_env env, size_t n) {
-    napi_value arr;
-    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
-        return throw_napi(env);
-    return arr;
-}
-
-static bool push(napi_env env, napi_value arr, size_t i, napi_value v) {
-    if (!v || napi_set_element(env, arr, (uint32_t)i, v) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    return true;
-}
-
-static napi_value new_object(napi_env env) {
-    napi_value obj;
-    if (napi_create_object(env, &obj) != napi_ok)
-        return throw_napi(env);
-    return obj;
-}
-
-/* A text getter's answer (R7: the exact length, NULL as null). */
-static napi_value text_value(napi_env env, const char *s, size_t len) {
-    return s ? js_string(env, s, len) : js_null(env);
-}
-
 /* Copies a message out into an array of Uint8Arrays and drops it. */
 static napi_value frames_value(napi_env env, void *ptr) {
     weida_zmq_message *m = ptr;
@@ -384,10 +342,10 @@ static napi_value peer_value(napi_env env, const weida_zmq_peer *p) {
     if (!set(env, obj, "endpoint", endpoint))
         return NULL;
     const uint8_t *identity = weida_zmq_peer_identity(p, &len);
-    if (!set(env, obj, "identity", identity ? bytes_value(env, identity, len) : js_null(env)))
+    if (!set(env, obj, "identity", optional_bytes(env, identity, len)))
         return NULL;
     const char *user = weida_zmq_peer_user_id(p, &len);
-    if (!set(env, obj, "userId", text_value(env, user, len)))
+    if (!set(env, obj, "userId", js_string(env, user, len)))
         return NULL;
     rc = weida_zmq_peer_credentials(p, &uid, &gid, &pid);
     if (rc < 0)
@@ -1286,7 +1244,7 @@ static bool option_index(napi_env env, napi_value v, size_t *out) {
         if (!option_index(env, argv[0], &index)) \
             return NULL; \
         const char *s = weida_zmq_option_##f(index, &len); \
-        return text_value(env, s, len); \
+        return js_string(env, s, len); \
     }
 OPTION_TEXT(name)
 OPTION_TEXT(binding)
@@ -1579,11 +1537,6 @@ static napi_value socket_options_set_router_bind_identity_to_user(napi_env env,
 }
 
 /* ---- ZAP ---- */
-
-/* A byte getter's answer (R8): copied out, NULL as null. */
-static napi_value optional_bytes(napi_env env, const uint8_t *data, size_t len) {
-    return data ? bytes_value(env, data, len) : js_null(env);
-}
 
 /* `zapRequestDecode(frames) -> request`: a request the library sent to the
  * handler, copied out into a plain object. */

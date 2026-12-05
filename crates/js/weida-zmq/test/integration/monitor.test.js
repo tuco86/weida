@@ -7,7 +7,8 @@
 import assert from "node:assert/strict";
 
 import * as zmq from "../../lib/index.js";
-import { scenario, until, within } from "./waits.js";
+import { scenario, within } from "../../../shared/testing/waits.js";
+import { until } from "./settle.js";
 
 const bytes = (s) => new TextEncoder().encode(s);
 
@@ -187,8 +188,13 @@ scenario("a steerable proxy pauses, resumes, reports and terminates", async () =
 
   // PAUSE stops reading; RESUME starts again and the paused message arrives
   // rather than being lost. Only STATISTICS answers: the other three
-  // commands are told, not asked, which is libzmq's shape.
+  // commands are told, not asked, which is libzmq's shape. A command and a
+  // message on another socket have no order between them, so the test asks
+  // for the counters after PAUSE: their answer says the PAUSE before it was
+  // read, and only then does it send the message the pause must hold.
   await steering.send(zmq.CONTROL_PAUSE);
+  await steering.send(zmq.CONTROL_STATISTICS);
+  assert.equal((await steering.recv()).length, 8, "a paused proxy still answers its control socket");
   await source.send(bytes("two"));
   await assert.rejects(sink.recv({ timeoutMs: 200 }), { kind: "EAGAIN" });
   await steering.send(zmq.CONTROL_RESUME);

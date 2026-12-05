@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 
 import * as zmq from "../../lib/index.js";
 import { Pyzmq, needsCurve, needsPyzmq } from "./pyzmq.js";
-import { scenario, sleep } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { sleep } from "./settle.js";
 
 const bytes = (s) => new TextEncoder().encode(s);
 const text = (b) => new TextDecoder().decode(b);

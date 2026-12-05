@@ -10,7 +10,7 @@ import { join } from "node:path";
 import process from "node:process";
 
 import * as zmq from "../../lib/index.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const bytes = (s) => new TextEncoder().encode(s);
 const windows = process.platform === "win32";
