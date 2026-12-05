@@ -3604,6 +3604,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "weida-mqtt-c"
+version = "0.1.0-alpha.18-dev"
+dependencies = [
+ "rcgen",
+ "rustls",
+ "tokio",
+ "weida-c-core",
+ "weida-mqtt",
+ "weida-mqtt-codec",
+ "weida-testkit",
+]
+
+[[package]]
 name = "weida-mqtt-codec"
 version = "0.1.0-alpha.18-dev"
 
