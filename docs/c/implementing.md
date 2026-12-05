@@ -233,6 +233,124 @@ builder is `Clone`, so a handle holds it in a `Mutex` and `Builder::get` hands a
 call that takes it (R7). The library with its own PEM options (nng) uses the builders for the
 values it shares and its own struct for the rest.
 
+## The reference crate
+
+`crates/mqtt/weida-mqtt-c` (`libweida_mqtt`, [mqtt.md](mqtt.md)) is the crate the other protocol
+libraries copy: the plan's WP-12 to WP-16 start from its layout, its names and its tests. What
+follows is what it settled; where a protocol has no counterpart for a row, the row is skipped, not
+reinvented.
+
+**Layout.** One crate per library, named `weida-<p>-c`, in its protocol's directory:
+
+```text
+crates/<family>/weida-<p>-c/
+  Cargo.toml  build.rs  cbindgen.toml  cbindgen-cffi.toml  header.sh  smoke.sh
+  include/weida_<p>.h                    generated, committed
+  src/lib.rs                             module table, `mod x; pub use x::*;`
+  src/error.rs                           the marker, the codes, the `Abi` impl
+  src/machinery.rs                       the template of this page, with the prefix
+  src/builder.rs  src/op.rs              private helpers (below)
+  src/values.rs                          enumerations and reason-code constants
+  src/<area>.rs                          one module per area of the Rust API
+  tests/main.rs  tests/io/abi.rs  tests/io/broker.rs  tests/c/smoke.c
+  examples/smoke_broker.rs               only where the smoke needs a peer
+```
+
+The cffi declarations are written to `crates/<family>/weida-<p>-py/src/weida_<p>/_cdef.h` by
+`header.sh`, which regenerates both headers and checks them with `--verify`; the two warnings it
+prints, `Skip <crate>::_ - (not pub)`, are the compile-time assertions (`const _: () = ..`) and
+`weida-c` prints them too. The manifest has the renamed Rust dependency
+(`weida_<p>_rs = { package = "weida-<p>", .. }`), `weida-c-core` with `tls` where the library has
+TLS, `unsafe_op_in_unsafe_fn = "forbid"`, and `[lib]` as WP-10 says (`doc = false`,
+`doctest = false`, `cdylib` and `rlib`, no `staticlib`: Go and Swift link `libweida_full.a`).
+`build.rs` is `weida-c`'s with the library's own names.
+
+**Names.** A handle is a struct named exactly as its C type, `weida_<p>_<snake(T)>` (R1); an op
+of method `m` on type `T` is `weida_<p>_<t>_<m>_op` with `_fd`, `_wait` and `_drop`, one type per
+method, and an op that two Rust methods share (`subscribe` and `subscribe_with`) is one type.
+Every public name starts with `weida_<p>_` or `WEIDA_<P>_`; the error codes are
+`WEIDA_<P>_E<VARIANT>` in the Rust variant's declaration order. A Rust variant whose name
+resembles an ABI code but means something else gets a distinct name (`ECONNECTION_CLOSED`, not
+`ECLOSED`; `ETIMEOUT`, not `EAGAIN`) and the table in `docs/c/<p>.md` says so.
+Setters are `_set_<field>`, a list field is `_add_<item>`, a duration field `_<field>_ms`, an
+optional one takes a negative value for none, an optional string NULL, optional bytes NULL with a
+length of 0.
+
+**Widths.** A setter takes the Rust field's own width: `uint16_t` for a `u16`, `uint32_t` for a
+`u32`, `uint64_t` for a `u64` or a `usize` (a count, R7). Only an argument whose range the C type
+cannot express is checked (`-EINVAL`, R7); a value the Rust library refuses is its own error
+(`ECONFIGURATION` here), raised where the owning call runs, so a start function never fails for a
+value the library will judge.
+
+**The five kinds of handle**, each with its pattern in the reference crate:
+
+| Kind | Pattern | Example |
+| --- | --- | --- |
+| builder | `Mutex<Value>` and `impl Builder`; `create`, `update` and `try_update` of `builder.rs` write the setters; the call that takes it copies it (`Builder::get`); NULL stands for the default where R7 says | `weida_mqtt_limits`, `weida_mqtt_connect_options` |
+| read only | the Rust value, with a `CText` made at construction for every string or bytes getter; a getter past the end returns -1 or NULL | `weida_mqtt_delivery`, `weida_mqtt_server_limits` |
+| shared state | the Rust handle (`Session` is `Clone` over shared state), shared by every connection that uses it | `weida_mqtt_session` |
+| try | `Tried<Lent<State, Item>>` for a `&mut self` receive (`events.rs`), `Tried<State>` for a `&self` one; its `_fd` raises the descriptor once (a take not yet started registers no waker) | `weida_mqtt_events` |
+| op | `Op::start(reactor.exec(), async move { .. })`, the handle holds the `Reactor`; `AsOp` and the three exports | `weida_mqtt_client_publish_op` |
+
+A start function validates its handles and out-parameter with `out_ptr` **before** it spawns, and
+a `_wait` checks every out-parameter **before** it takes the result (the result is taken once, so
+failing after would lose it). Every handle that spawns work or serves a try holds a clone of the
+`Reactor` (R13), which is why dropping the context first is safe.
+
+**The context** wraps the core `Reactor` (`Reactor::owned(worker_threads, "weida-<p>")`). A library
+whose Rust crate has its own context type makes it on the reactor with the reactor entered
+(`let _entered = reactor.exec().enter(); Context::new()`), so R12 and R13 are implemented once
+and the Rust constructors `new` and `with_handle` have no counterpart; a crate with no context
+type uses the `Reactor` directly.
+
+**Private helpers a crate keeps for itself.** `builder.rs` (`create`, `update`, `try_update`,
+`value_or_default`, `optional_str`, `optional_bytes`) and `op.rs` (the `Op<T>` alias over the
+core's) are the same in every crate; they are copied rather than moved into the core because the
+core is shared by `libweida`, whose own `config.rs` already has the first three. A later change
+may move them there.
+
+**Tests.** Each module ends in a `mod tests` of the unit tier, named for what it proves: the
+mapping at the Rust level (every variant has its own code and a description, every setter lands on
+its field, every constant equals the Rust library's value or the byte of the codec's variant, with
+the family's count so a new variant fails the test), the exports at timeout 0 and on a handle made
+without a connection (a read-only handle built from a Rust value, a request queue on a
+multi-thread runtime with `weida_testkit::until`). The integration tier, `tests/io/abi.rs`,
+calls the exports as a C program does against a **loopback peer** the crate carries
+(`tests/io/broker.rs`: a minimal server for the handful of packets the tests exercise, plans for
+the faults a test needs, a TLS plan). It cannot reuse the Rust library's own scripted server: that
+one is another crate's test code, and the Rust lib's name (`weida_<p>`) is also this crate's.
+`smoke.c` is one real round trip of the protocol through the C ABI alone; `smoke.sh` builds the
+library and the peer (`examples/smoke_broker.rs`, a few lines over the same module), starts the
+peer with its port on a FIFO (no sleep), compiles the program with `-Wall -Wextra -Werror`
+against the committed header, runs it, and kills the peer. Every wait of the integration tests
+goes through `weida_testkit` and reports past its expected time; none kills.
+
+**Documentation.** `docs/c/<p>.md` holds the library's tables in this order: handles, context,
+errors (with the record fields and the names that read like ABI codes), constants, TLS, options,
+connecting, the client, messages, events, the callback queue, readiness, and "Decisions this
+mapping took". `docs/libraries/<p>-c.md` has one row per public item of the Rust library, in the
+order of the Rust crate's own modules, each present with the test that proves it, refused with the
+rule, or absent with why; it never says "partial".
+
+### What the reference crate decided where the plan left it open
+
+- **Per-method op types**, as R1 names them, over one shared op type per result shape: a binding
+  maps the C types one to one, and a type per method keeps `_wait`'s outputs in its signature.
+- **A result that is a list is a read-only handle with `_len` and `_at`** (`weida_mqtt_reason_codes`),
+  not a caller buffer: the op's result is taken once, and a buffer too small would lose it.
+- **An `Option` accessor on a connected object is `1`/`0` with an out-parameter** (R2); a getter
+  of a plain value past the end is -1 or NULL.
+- **A function that is a pure computation over the caller's own values** (`ConnectOptions::keep_alive_seconds`,
+  `effective_ping_timeout`) is mapped as a getter on the builder, because it is part of the
+  Rust API and costs one export each; the ones that the parity document calls a loop over what
+  the C side has already (`Subscriptions::matching`) are refused.
+- **Rust's internal-facing public items are refused with the item named**: the connection's alias
+  tables, the session's retransmission bookkeeping, the types that wrap a codec packet.
+- **A `Session`-like state shared with a connection is a handle on the shared state**, so the
+  application reads the live counts while connected.
+- **The default bound of a request queue is the caller's argument** (`_queue_new(bound_ms, ..)`):
+  a default belongs in the documentation where the protocol knows what an interactive answer is.
+
 ## Tests
 
 The unit tier of a C crate has no I/O: the record and the panic guard, a try or an op at timeout
