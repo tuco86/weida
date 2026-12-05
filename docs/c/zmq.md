@@ -61,6 +61,7 @@ Releasing is always `_drop`, which does nothing for NULL.
 | Function | Returns |
 | --- | --- |
 | `int weida_zmq_context_owned(const weida_zmq_context_config *config, weida_zmq_context **out)` | 0; `-WEIDA_ZMQ_EINVALID_VALUE` for 0 sockets or 0 workers, `-WEIDA_ZMQ_EMTHREAD` when the OS refuses the threads |
+| `int weida_zmq_context_clone(const weida_zmq_context *ctx, weida_zmq_context **out)` | 0; another handle to the same context (same reactor, namespace and ceiling), so one that must be shut down more than once, or read after a shutdown, hands `_shutdown` a clone each time |
 | `int weida_zmq_context_shutdown(weida_zmq_context *ctx, weida_zmq_context_shutdown_op **out)` | **consumes** `ctx` (R6); the op's wait writes how many sockets were still open |
 | `void weida_zmq_context_drop(weida_zmq_context *ctx)` | |
 

@@ -161,6 +161,38 @@ pub unsafe extern "C" fn weida_zmq_context_owned(
     })
 }
 
+/// Makes another handle to the same context: the same reactor, the same
+/// `inproc://` namespace and the same socket ceiling (`Context` and the
+/// core's `Reactor` are reference counted, so this copies two references).
+/// Shutting one handle down (it is consumed, R6) terminates the context for
+/// every handle, and the others stay usable for what still works: the
+/// getters, and a shutdown that reports the sockets still open. A binding
+/// whose `Context` object may be shut down more than once, or read after a
+/// shutdown, hands `weida_zmq_context_shutdown` a clone each time.
+///
+/// # Safety
+///
+/// `ctx` is NULL or a live context; `out` is NULL or writable. Release the
+/// result with `weida_zmq_context_drop`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_zmq_context_clone(
+    ctx: *const weida_zmq_context,
+    out: *mut *mut weida_zmq_context,
+) -> c_int {
+    guard(|| {
+        let out = out_ptr(out)?;
+        // SAFETY: forwarded from this function's contract.
+        let ctx = unsafe { borrow(ctx) }?;
+        let copy = weida_zmq_context {
+            reactor: ctx.reactor.clone(),
+            context: ctx.context.clone(),
+        };
+        // SAFETY: `out` passed `out_ptr`.
+        unsafe { write_out(out, into_handle(copy)) };
+        Ok(0)
+    })
+}
+
 /// `Context::config().max_sockets`: sockets the context may hold at once.
 /// 0 for NULL.
 ///
@@ -396,6 +428,44 @@ mod tests {
             assert_eq!(weida_zmq_context_close_budget_ms(ctx), 250);
             weida_zmq_context_drop(ctx);
             weida_zmq_context_config_drop(c);
+        }
+    }
+
+    #[test]
+    fn a_clone_is_the_same_context_and_survives_the_shutdown_of_another() {
+        // SAFETY: live handles, writable out-parameters, NULL on purpose.
+        unsafe {
+            let mut ctx = null_mut();
+            assert_eq!(weida_zmq_context_owned(null(), &mut ctx), 0);
+            let mut copy = null_mut();
+            assert_eq!(weida_zmq_context_clone(ctx, &mut copy), 0);
+            assert_eq!(
+                weida_zmq_context_max_sockets(copy),
+                weida_zmq_context_max_sockets(ctx)
+            );
+            assert_eq!(weida_zmq_context_is_terminated(ctx), 0);
+
+            let mut op = null_mut();
+            assert_eq!(weida_zmq_context_shutdown(copy, &mut op), 0);
+            let mut outstanding = 99;
+            assert_eq!(
+                weida_zmq_context_shutdown_op_wait(op, -1, &mut outstanding),
+                0
+            );
+            assert_eq!(outstanding, 0);
+            weida_zmq_context_shutdown_op_drop(op);
+            assert_eq!(
+                weida_zmq_context_is_terminated(ctx),
+                1,
+                "the shutdown of a clone is the context's"
+            );
+            assert_eq!(
+                weida_zmq_context_max_sockets(ctx),
+                WEIDA_ZMQ_DEFAULT_MAX_SOCKETS
+            );
+            assert_eq!(weida_zmq_context_clone(null(), &mut copy), -WEIDA_ZMQ_EINVAL);
+            assert_eq!(weida_zmq_context_clone(ctx, null_mut()), -WEIDA_ZMQ_EINVAL);
+            weida_zmq_context_drop(ctx);
         }
     }
 

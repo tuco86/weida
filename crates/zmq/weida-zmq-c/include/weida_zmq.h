@@ -520,7 +520,7 @@
  * `DEFAULT_MAX_MESSAGE_SIZE`: `ZMQ_MAXMSGSIZE`'s default, in bytes. Finite,
  * unlike libzmq's.
  */
-#define WEIDA_ZMQ_DEFAULT_MAX_MESSAGE_SIZE (1024 * 1024)
+#define WEIDA_ZMQ_DEFAULT_MAX_MESSAGE_SIZE 1048576
 
 /**
  * `DEFAULT_MAX_MESSAGE_FRAMES`: frames one inbound message may have.
@@ -541,7 +541,7 @@
  * `DEFAULT_QUEUE_BYTES`: the byte ceiling of one direction of a peer's
  * queue, by default.
  */
-#define WEIDA_ZMQ_DEFAULT_QUEUE_BYTES ((8 * 1024) * 1024)
+#define WEIDA_ZMQ_DEFAULT_QUEUE_BYTES 8388608
 
 /**
  * `DEFAULT_MAX_SUBSCRIPTIONS`: distinct prefixes one peer may hold.
@@ -1144,6 +1144,23 @@ void weida_zmq_context_config_drop(weida_zmq_context_config *c);
  * Release the result with `weida_zmq_context_drop`.
  */
 int weida_zmq_context_owned(const weida_zmq_context_config *config, weida_zmq_context **out);
+
+/**
+ * Makes another handle to the same context: the same reactor, the same
+ * `inproc://` namespace and the same socket ceiling (`Context` and the
+ * core's `Reactor` are reference counted, so this copies two references).
+ * Shutting one handle down (it is consumed, R6) terminates the context for
+ * every handle, and the others stay usable for what still works: the
+ * getters, and a shutdown that reports the sockets still open. A binding
+ * whose `Context` object may be shut down more than once, or read after a
+ * shutdown, hands `weida_zmq_context_shutdown` a clone each time.
+ *
+ * # Safety
+ *
+ * `ctx` is NULL or a live context; `out` is NULL or writable. Release the
+ * result with `weida_zmq_context_drop`.
+ */
+int weida_zmq_context_clone(const weida_zmq_context *ctx, weida_zmq_context **out);
 
 /**
  * `Context::config().max_sockets`: sockets the context may hold at once.
