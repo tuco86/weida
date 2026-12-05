@@ -1,7 +1,6 @@
 [package]
 name = "weida-amqp"
 description = "An AMQP 1.0 client in Rust: connections, sessions and links, usable with no weida in the picture"
-publish = false
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true

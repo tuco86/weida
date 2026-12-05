@@ -3470,10 +3470,16 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "weida",
+ "weida-amqp",
  "weida-core",
+ "weida-http",
+ "weida-mqtt",
+ "weida-nats",
+ "weida-nng",
  "weida-protocol",
  "weida-runtime",
  "weida-testkit",
+ "weida-zmq",
  "zeroize",
 ]
 

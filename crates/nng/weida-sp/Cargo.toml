@@ -1,7 +1,6 @@
 [package]
 name = "weida-sp"
 description = "nanomsg/NNG Scalability Protocols (SP v1) codec: TCP protocol header, message framing and the per-protocol headers, sans-I/O"
-publish = false
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true

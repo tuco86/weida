@@ -138,6 +138,7 @@ commit that touches Rust therefore also runs, for each crate whose sources it to
 | crate | feature | commands |
 | --- | --- | --- |
 | `weida` | `swarm` | `clippy -p weida --features swarm --all-targets -- -D warnings`, `nextest run -p weida --features swarm` |
+| `weida` | `full` | the same two with `--features full` (the six protocol re-exports) |
 | `weida-zmq` | `blocking` | the same two with `-p weida-zmq` |
 | `weida-mqtt` | `blocking` | the same two with `-p weida-mqtt` |
 | `weida-nng` | `blocking` | the same two with `-p weida-nng` |

@@ -26,6 +26,18 @@ swarm = ["dep:blake3"]
 # (`docs/decisions/0042-simulated-network.md`). Off by default, because
 # production has the OS's network.
 test-util = []
+# Re-exports of the foreign-protocol libraries, one feature each, under
+# `weida::<protocol>` (`docs/decisions/0013-competitor-libraries.md` §4.2 as
+# amended by 0049). A protocol crate's own features are not passed through:
+# each is enabled with its defaults, and a caller who wants another
+# configuration depends on the protocol crate directly.
+mqtt = ["dep:weida-mqtt"]
+amqp = ["dep:weida-amqp"]
+nats = ["dep:weida-nats"]
+nng = ["dep:weida-nng"]
+zmq = ["dep:weida-zmq"]
+http = ["dep:weida-http"]
+full = ["mqtt", "amqp", "nats", "nng", "zmq", "http"]
 
 [dependencies]
 weida-core.workspace = true
@@ -58,6 +70,12 @@ zeroize.workspace = true
 rcgen = { workspace = true, optional = true }
 # The piece tree of SWARM: position-bound chaining values via `blake3::hazmat`.
 blake3 = { workspace = true, optional = true }
+weida-mqtt = { workspace = true, optional = true }
+weida-amqp = { workspace = true, optional = true }
+weida-nats = { workspace = true, optional = true }
+weida-nng = { workspace = true, optional = true }
+weida-zmq = { workspace = true, optional = true }
+weida-http = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Waits that report instead of killing (B-389).

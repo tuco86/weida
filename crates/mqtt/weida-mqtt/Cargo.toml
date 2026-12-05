@@ -1,7 +1,6 @@
 [package]
 name = "weida-mqtt"
 description = "An MQTT 5.0 client in Rust: connection, session, QoS and subscriptions, usable with no weida in the picture"
-publish = false
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true

@@ -199,8 +199,10 @@ answers of 2026-12-05, second round):
 
 ### 4.6 Renames on crates.io
 
-None so far. A crate published under another name than its directory's, and the reason (the
-name was taken), is listed here when WP-90 or a later run finds one:
+None so far. WP-90 checked all nine new names on crates.io (`cargo search`, 2026-12-05) and
+found them free; `weida-zmtp` is this project's own (alpha.2). A crate published under another
+name than its directory's, and the reason (the name was taken), is listed here when a later run
+finds one:
 
 | Crate in the workspace | Published as | Lib name | Reason |
 | --- | --- | --- | --- |

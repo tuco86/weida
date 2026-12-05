@@ -1,7 +1,6 @@
 [package]
 name = "weida-zmq"
 description = "A ZeroMQ implementation in Rust: contexts, sockets and endpoints, usable with no weida in the picture"
-publish = false
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
