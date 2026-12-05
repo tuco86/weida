@@ -40,6 +40,7 @@ members = [
     "crates/nats/weida-nats-py",
     "crates/http/weida-http-codec",
     "crates/http/weida-http",
+    "crates/http/weida-http-c",
     # The shared PyO3 foundation every Python binding sits on, with nothing
     # protocol-specific in it (0014 §2).
     "crates/py/weida-py-core",
