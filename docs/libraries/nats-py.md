@@ -234,11 +234,13 @@ documented API, and nothing here is evidence that nats-py and this client agree 
    ([0013](../decisions/0013-competitor-libraries.md) §4.4). nats-py has no synchronous surface, so this row
    has no reference implementation to differ from; `tests/integration/test_sync.py::test_the_two_surfaces_agree`
    is what keeps the two honest.
-10. **Two bounds are checked here because the library does not.** `subscription_queue`, `outgoing_queue` and
-    `request_many`'s `max_replies` above `2**61 - 1` are `Configuration` where they are given: the library
-    builds bounded channels of that capacity and a channel cannot hold more (`_convert.MAX_QUEUE`, as the PyO3
-    binding did). A duration that is negative, not finite or too large for a millisecond count is
-    `Configuration` for the same reason.
+10. **Two bounds are enforced by the library and checked here first.** `subscription_queue`, `outgoing_queue`
+    and `request_many`'s `max_replies` above `2**61 - 1` are `Configuration`: the library builds bounded
+    channels of that capacity and a channel cannot hold more, and it refuses such a value itself
+    (`weida_nats_connection_options_validate`, the connect op, the `request_many` op). Python checks the bound
+    earlier, where the value is given (`_convert.MAX_QUEUE`, as the PyO3 binding did), so that `sync.connect`
+    refuses in the caller's thread before anything is dialled. A duration that is negative, not finite or too large for a
+    millisecond count is `Configuration` for the same reason.
 
 ## 9. What changed from the PyO3 binding
 
@@ -262,10 +264,13 @@ what each deliberate change asserts differently is a row here.
 
 ### 9.1 What the C library lacked
 
-Nothing that stopped this package. Two things are Python's and say so: the **inbox prefix** is a Python
-literal (`INBOX_PREFIX`) because cbindgen cannot emit a string constant ([`nats-c.md`](nats-c.md)), and the
-**queue bound** of §8.10 is checked in `_convert` because `weida_nats_connection_options_validate` accepts a
-`subscription_queue` that a channel cannot hold. Both are named so a later C change can retire them.
+Nothing that stopped this package. The one thing that was Python's alone, the queue bound of §8.10, is now
+the library's too: `weida_nats_connection_options_validate` and the connect op refuse a `subscription_queue`
+or `outgoing_queue` above `usize::MAX >> 3`, and the `request_many` op refuses such a `max_responses`
+([`../c/nats.md`](../c/nats.md), "Options" and "The connection"), each as `Configuration`. Python checks the
+same bound earlier, where the value is given, so the refusal arrives in the caller's thread before anything is dialled;
+that check is redundant with the library's and harmless. The **inbox prefix** is a Python literal
+(`INBOX_PREFIX`) because cbindgen cannot emit a string constant ([`nats-c.md`](nats-c.md)).
 
 ## 10. The definition of done
 
