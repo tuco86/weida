@@ -27,7 +27,7 @@ across phases. A phase is `done`, `partial` (its row says what is missing) or `n
 | 7 | Broker clustering | not started | Nothing is built. `weida-raft` is the consensus transport it will use. |
 | 8 | Web binding | not started | Nothing is built. |
 | 9 | Standalone foreign-protocol libraries | partial | All six libraries with codecs, fuzzing and interop; the NATS interop is written and not run. |
-| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript, the JVM and Android, Erlang/Elixir, Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
+| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android, Erlang/Elixir, Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
 | 11 | CLI and administration | partial | The `weida` binary with `serve`, `request`, `send` and `sub`; no broker or cluster inspection. |
 | 12 | Documentation/site/stabilization | partial | [GUIDE.md](GUIDE.md) and the website, which lives in its own repository ([0033](decisions/0033-the-website-moves-out.md)). |
 
@@ -419,14 +419,27 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   Each python job hands on its wheel.
 - weida for JavaScript (`crates/js/weida-js`) is one Node-API addon written in C against
   `weida.h`, serving Node, Bun and Deno, with an ES module on top
-  ([libraries/weida-js.md](libraries/weida-js.md)). Every native call tries with
-  `timeout_ms = 0`; on `AGAIN` the handle's descriptor goes to one waiter thread per
+  ([libraries/weida-js.md](libraries/weida-js.md)). It links no library: it includes the loader
+  stub `weida_dyn.h` and opens, before its first call, `libweida_full` of the npm package
+  `weida-native-full` when that is installed at the same version, else the `libweida` beside it
+  ([c/implementing.md](c/implementing.md), "Loading a library at run time"). Every native call
+  tries with `timeout_ms = 0`; on `AGAIN` the handle's descriptor goes to one waiter thread per
   environment, which runs `weida_poll` and reports readiness through a
   `napi_threadsafe_function`, referenced only while a wait is pending so an idle process exits.
-  Waiting methods return Promises and take `{ signal }`; aborting drops the op. The
-  `js-linux-*` jobs build the addon against the handed-on `libweida`, run the tests under Node
-  and the smoke under Node, Bun and Deno, and on the nightly and tags pack the package and run
-  the smoke from a fresh project that installed the tarball.
+  Waiting methods return Promises and take `{ signal }`; aborting drops the op. The protocol
+  libraries have npm packages of the same shape, `weida-mqtt`, `weida-amqp`, `weida-nats`,
+  `weida-nng`, `weida-zmq` and `weida-http` (`crates/js/weida-<p>`): each an addon over its
+  `libweida_<p>` with its own waiter thread, the Python package's API in JavaScript idiom and
+  one error class whose `kind` is the Python class name. `weida` re-exports each as `weida/<p>`
+  and names them and `weida-native-full` as optional peer dependencies at its own version. Every
+  package shares `crates/js/shared` (the loader, the handle, wait and error bases, the waiter,
+  the build) and keeps its package contract, by which the CI finds it, so no job names a
+  package: the `js-linux-*` jobs build every package against the libraries `c-abi-linux-*`
+  handed on, `js-darwin-arm64` and `js-windows-amd64` against their own, and each runs the unit
+  tests under Node and the smoke under Node, Bun and Deno; on the nightly and tags also the
+  integration tests, the smoke from a fresh project that installed the tarball, and the
+  combination of every package in one project on one `libweida_full`. `publish-npm` publishes
+  every package.
 - weida for the JVM and Android (`crates/jvm/weida-jvm`) is one JNI library written in C
   against `weida.h`, shared by the desktop JVM and Android, with a Java API in
   `net.doodleshnookie.weida` on top ([libraries/weida-jvm.md](libraries/weida-jvm.md)). Every

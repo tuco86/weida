@@ -467,6 +467,7 @@ crates/
                                                     (decisions/0045); FFI `unsafe`
     weida-c-core/              →  weida-c-core      what every C library shares: handles, errors,
                                                     readiness, tries, ops, poll, request queues;
+                                                    tools/dynload, the loader stubs' generator;
                                                     never published
     weida-full-c/              →  weida-full-c      libweida_full: weida and every protocol in one
                                                     native library; never published
@@ -507,8 +508,17 @@ crates/
                                                     Python code
     py/weida-py/               →  weida (PyPI)      weida for Python, cffi over libweida;
                                                     not a Cargo member
+    js/shared/                 →  (no package)      the loader, handle, wait and error bases, the
+                                                    waiter thread, the build and the package
+                                                    contract the npm packages share
+    js/weida-native-full/      →  weida-native-full libweida_full as an npm package, no addon
     js/weida-js/               →  weida (npm)       weida for JavaScript, a Node-API addon
                                                     over libweida; not a Cargo member
+    js/weida-mqtt/             →  weida-mqtt (npm)  its npm package for MQTT, a Node-API addon
+                                                    over libweida_mqtt
+    js/weida-nats/             →  weida-nats (npm)  its npm package for NATS, over libweida_nats
+    js/weida-nng/              →  weida-nng (npm)   its npm package for SP, over libweida_nng
+    js/weida-http/             →  weida-http (npm)  its npm package for HTTP, over libweida_http
     jvm/weida-jvm/             →  net.doodleshnookie.weida
                                                     weida for the JVM and Android, JNI over
                                                     libweida; not a Cargo member
@@ -527,7 +537,9 @@ each foreign protocol keeps its codec, standalone library and bindings together.
 is complete against [libraries/zmq.md](libraries/zmq.md), and `weida-nng` exists beside it
 ([libraries/nng.md](libraries/nng.md)). Directories are named for the **protocol family**
 rather than for a role in a weida deployment, so the directory list answers “does this
-repository ship a ZeroMQ implementation?”
+repository ship a ZeroMQ implementation?” The npm packages are the exception: they live in
+`crates/js/`, beside the shared sources whose package contract the CI finds every package by,
+so no CI job names a package.
 
 `weida-zmtp` depends on **nothing at all** — not even `weida-core`. That is deliberate and
 stronger than the dependency rule below: code checked byte-for-byte against a foreign

@@ -26,8 +26,8 @@
   <rect x="274" y="56" width="128" height="52" rx="4" class="built"/><text x="282" y="74" class="lbl">NNG C library</text><text x="282" y="88" class="sub">1.4.0-rc.0, nng crate</text><text x="282" y="100" class="sub">11 tests, both roles</text>
   <rect x="408" y="56" width="128" height="52" rx="4" class="built"/><text x="416" y="74" class="lbl">MQTT 5 brokers</text><text x="416" y="88" class="sub">rumqttd 0.20.0</text><text x="416" y="100" class="sub">rmqtt 0.23.1</text>
   <rect x="542" y="56" width="128" height="52" rx="4" class="built"/><text x="550" y="74" class="lbl">AMQP 1.0 peer</text><text x="550" y="88" class="sub">fe2o3-amqp 0.18.4</text><text x="550" y="100" class="sub">both roles</text>
-  <rect x="676" y="56" width="128" height="52" rx="4" class="missing"/><text x="684" y="74" class="lbl">nats-server</text><text x="684" y="88" class="sub">needed by its interop</text><text x="684" y="100" class="sub">interop written, not run</text>
-  <rect x="810" y="56" width="128" height="52" rx="4" class="built"/><text x="818" y="74" class="lbl">Python programs</text><text x="818" y="88" class="sub">six bindings, each</text><text x="818" y="100" class="sub">asyncio + synchronous</text>
+  <rect x="676" y="56" width="128" height="52" rx="4" class="partial"/><text x="684" y="74" class="lbl">nats-server</text><text x="684" y="88" class="sub">2.15.3: JS run locally</text><text x="684" y="100" class="sub">Rust suite not run</text>
+  <rect x="810" y="56" width="128" height="52" rx="4" class="built"/><text x="818" y="74" class="lbl">Python + JS</text><text x="818" y="88" class="sub">six packages in each</text><text x="818" y="100" class="sub">over the C libraries</text>
 
   <!-- band 2: the competitor libraries -->
   <rect x="20" y="132" width="920" height="182" class="band"/>
@@ -57,7 +57,7 @@
   <rect x="788" y="144" width="152" height="38" rx="4" class="built"/><text x="796" y="160" class="lbl">weida-nats-codec</text><text x="796" y="174" class="sub">12 verbs, empty deps</text>
   <rect x="788" y="188" width="152" height="50" rx="4" class="built"/><text x="796" y="204" class="lbl">weida-nats</text><text x="796" y="218" class="sub">core client, both wildcards</text><text x="796" y="231" class="sub">queue groups, inbox reply</text>
   <rect x="788" y="244" width="118" height="34" rx="4" class="built"/><text x="796" y="259" class="lbl">weida-nats-py</text><text x="796" y="272" class="sub">asyncio + sync</text>
-  <rect x="140" y="284" width="800" height="26" rx="4" class="built"/><text x="148" y="300" class="lbl">C libraries: libweida_mqtt · nats · amqp · nng · zmq · http</text><text x="520" y="300" class="sub">weida-&lt;p&gt;-c, cffi packages weida-&lt;p&gt;-py, all in libweida_full</text>
+  <rect x="140" y="284" width="800" height="26" rx="4" class="built"/><text x="148" y="300" class="lbl">C libraries: libweida_mqtt · nats · amqp · nng · zmq · http</text><text x="520" y="300" class="sub">weida-&lt;p&gt;-c · cffi weida-&lt;p&gt;-py · npm weida-&lt;p&gt; · all in libweida_full</text>
 
   <!-- libraries -> shared foundation -->
   <path d="M216,314 L216,334" class="arrow"/>
