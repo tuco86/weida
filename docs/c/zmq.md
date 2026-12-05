@@ -61,6 +61,7 @@ Releasing is always `_drop`, which does nothing for NULL.
 | Function | Returns |
 | --- | --- |
 | `int weida_zmq_context_owned(const weida_zmq_context_config *config, weida_zmq_context **out)` | 0; `-WEIDA_ZMQ_EINVALID_VALUE` for 0 sockets or 0 workers, `-WEIDA_ZMQ_EMTHREAD` when the OS refuses the threads |
+| `int weida_zmq_context_clone(const weida_zmq_context *ctx, weida_zmq_context **out)` | 0; another handle to the same context (same reactor, namespace and ceiling), so one that must be shut down more than once, or read after a shutdown, hands `_shutdown` a clone each time |
 | `int weida_zmq_context_shutdown(weida_zmq_context *ctx, weida_zmq_context_shutdown_op **out)` | **consumes** `ctx` (R6); the op's wait writes how many sockets were still open |
 | `void weida_zmq_context_drop(weida_zmq_context *ctx)` | |
 
@@ -242,6 +243,11 @@ serialises", without changing the Rust library (`src/held.rs`):
   lock. **While an op in flight holds the socket the call answers `-WEIDA_ZMQ_EAGAIN`** (`errno`
   NULL): wait for the op or drop it, then call again. Nothing ever blocks on the lock except
   `_split`, which waits for an op in flight because the handle it consumes cannot be given back.
+- **A call that needs the socket goes first.** A send, an access or a split takes a ticket before it
+  cancels the take, and a receive try that finds a ticket outstanding neither starts nor resumes a take: it
+  waits (within its timeout) with its waker registered, and the ticket's drop wakes it and raises the
+  descriptor. A thread that re-arms its receive at once, in a loop of short tries, therefore cannot win the
+  lock back from the call it made wait (`held::tests::a_send_gets_the_socket_from_a_receive_that_re_arms_at_once`).
 - **Concurrent send and receive on one socket: split it.** The halves of DEALER, ROUTER, PAIR, XPUB
   and XSUB (`weida_zmq_<t>_socket_split(s, &first, &second)`, **consumes** `s`, R6) are handles with
   locks of their own, so a receive in flight on one does not hold up the other. REQ and REP have no

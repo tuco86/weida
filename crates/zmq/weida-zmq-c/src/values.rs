@@ -141,7 +141,7 @@ pub const WEIDA_ZMQ_MAX_INPROC_NAME_BYTES: u64 = 256;
 pub const WEIDA_ZMQ_MAX_IPC_ENDPOINT_BYTES: u64 = 113;
 /// `DEFAULT_MAX_MESSAGE_SIZE`: `ZMQ_MAXMSGSIZE`'s default, in bytes. Finite,
 /// unlike libzmq's.
-pub const WEIDA_ZMQ_DEFAULT_MAX_MESSAGE_SIZE: u64 = 1024 * 1024;
+pub const WEIDA_ZMQ_DEFAULT_MAX_MESSAGE_SIZE: u64 = 1_048_576;
 /// `DEFAULT_MAX_MESSAGE_FRAMES`: frames one inbound message may have.
 pub const WEIDA_ZMQ_DEFAULT_MAX_MESSAGE_FRAMES: u64 = 1024;
 /// `DEFAULT_SNDHWM`: `ZMQ_SNDHWM`'s default, in messages.
@@ -150,7 +150,7 @@ pub const WEIDA_ZMQ_DEFAULT_SNDHWM: u64 = 1000;
 pub const WEIDA_ZMQ_DEFAULT_RCVHWM: u64 = 1000;
 /// `DEFAULT_QUEUE_BYTES`: the byte ceiling of one direction of a peer's
 /// queue, by default.
-pub const WEIDA_ZMQ_DEFAULT_QUEUE_BYTES: u64 = 8 * 1024 * 1024;
+pub const WEIDA_ZMQ_DEFAULT_QUEUE_BYTES: u64 = 8_388_608;
 /// `DEFAULT_MAX_SUBSCRIPTIONS`: distinct prefixes one peer may hold.
 pub const WEIDA_ZMQ_DEFAULT_MAX_SUBSCRIPTIONS: u64 = 1024;
 /// `DEFAULT_MAX_SUBSCRIPTION_BYTES`: the longest subscription prefix.

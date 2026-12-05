@@ -70,7 +70,7 @@ def test_the_monitor_ends_the_iteration_when_its_socket_is_gone():
 
         # Dropping the socket ends the stream, which for `async for` is the end
         # of the iteration rather than an exception.
-        del socket
+        socket.drop()  # `del` where CPython would do; PyPy collects when it likes
         collected = [event.name async for event in events]
         assert collected, "the LISTENING event arrived before the end"
 
