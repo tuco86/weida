@@ -64,12 +64,7 @@ function Install-Download([string]$Final, [string]$Probe, [scriptblock]$Fetch) {
     Remove-Item -Recurse -Force -LiteralPath $tmp
 }
 
-# wohnzimmer has no Python; the bindings' test binaries link libpython.
-$exclude = @(
-    '--exclude', 'weida-py-core', '--exclude', 'weida-zmq-py',
-    '--exclude', 'weida-nng-py', '--exclude', 'weida-mqtt-py', '--exclude', 'weida-amqp-py',
-    '--exclude', 'weida-nats-py'
-)
+$exclude = @()
 
 # The native libraries of build.sh's native_build, built in one cargo
 # invocation into "$env:CARGO_TARGET_DIR\release": weida.dll, weida_<p>.dll for

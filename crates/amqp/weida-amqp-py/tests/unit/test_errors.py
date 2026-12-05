@@ -17,7 +17,7 @@ CLIENT = [
     "HandshakeTimeout", "ConnectionGone", "Configuration",
 ]  # fmt: skip
 
-# What the C ABI adds to the family the PyO3 binding had: its own codes.
+# What the C ABI adds to the family the previous binding had: its own codes.
 ABI = ["Timeout", "Interrupted", "InvalidArgument", "HandleClosed", "Panic"]
 
 CONDITIONS = {
@@ -65,7 +65,7 @@ def family():
 
 def test_the_family_is_the_17_variants_the_28_conditions_and_the_abi_codes():
     assert {cls.__name__ for cls in family()} == set(CLIENT) | set(CONDITIONS) | set(ABI)
-    assert len(CLIENT) + len(CONDITIONS) + 1 == 46, "the 45 subclasses and the base of the PyO3 binding"
+    assert len(CLIENT) + len(CONDITIONS) + 1 == 46, "the 45 subclasses and the base of the previous binding"
 
 
 def test_the_condition_table_is_the_specifications():

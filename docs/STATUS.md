@@ -141,9 +141,8 @@ libraries — ZeroMQ, nanomsg SP, MQTT 5, AMQP 1.0, Core NATS and HTTP — has a
 [libraries/](libraries/README.md) and, where a peer exists to measure against, an interop
 suite; the NATS suite is written and not run, which its parity table records as a clause **not
 met** rather than rounding up. HTTP speaks HTTP/1.1, HTTP/2 and HTTP/3 in both roles, and
-`weida-openbao` uses it in place of `reqwest`. The first five libraries have **PyO3 bindings**,
-each with an asyncio and a synchronous surface on the shared `weida-py-core` foundation; HTTP's
-is filed (B-371).
+`weida-openbao` uses it in place of `reqwest`. The first five libraries have Python packages, cffi over their C libraries,
+each with an asyncio and a synchronous surface; HTTP's is filed (B-371).
 
 weida's own Python package is cffi over `libweida`, synchronous and asyncio, and reaches what
 the C ABI maps so far: the runtime, TLS values and streamed Req/Rep. One wheel per platform
@@ -192,7 +191,7 @@ environment and the full results are in [IMPLEMENTATION.md](IMPLEMENTATION.md) �
 ![Latency by transport](status/transport-latency.svg)
 
 More measurements shape a decision outside the table: the Python boundary and round trip
-([IMPLEMENTATION.md](IMPLEMENTATION.md) §4.14, §4.15) keep the PyO3 bindings' copies, and the
+([IMPLEMENTATION.md](IMPLEMENTATION.md) §4.14, §4.15) describe the earlier compiled bindings, and the
 second Python client for PyPy they argued against became unnecessary once weida's own package
 moved onto cffi over `libweida` ([0045](decisions/0045-the-c-abi-is-the-boundary.md)); the
 fan-out at width ([IMPLEMENTATION.md](IMPLEMENTATION.md) §4.11) shows the delivery rate, not

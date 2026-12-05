@@ -151,9 +151,7 @@ Two features are **excluded on purpose**, with the reason: `nng-interop` and `li
 need a foreign C library present at run time, so they belong to the item that touches them and
 to the interop suites that are `#[ignore]`d without it — `clippy -p weida-nng --features
 nng-interop --all-targets` and the `weida-zmq` equivalent still compile in 2 s each and are
-worth running when either protocol library changes. `extension-module` on the five `weida-*-py` crates is
-turned on by maturin, never by cargo: a cargo run with it fails to link, and the wheel is proved
-by `develop.sh` and `package.sh` instead.
+worth running when either protocol library changes.
 
 **The doc step is blind in two directions.** An intra-doc link to a `#[cfg(feature = "…")]`
 item resolves when the feature is on and is a **hard rustdoc error** when it is off, so the
@@ -276,8 +274,8 @@ implementation taught, or open the next protocol's unknowns.
 **Phase C — bindings.** A foreign-protocol library's binding follows its own library, per
 [0014](decisions/0014-parallel-libraries.md): the library's interop slice is green, then the
 binding — **asyncio first, then a sync surface** over that library's blocking facade, which is
-the order that builds the facade once — on the shared PyO3 foundation `weida-py-core` (error
-mapping, the Runtime/Context bridge to asyncio, the `bytes` boundary), which no binding
+the order that builds the facade once — as a cffi package over that protocol's C library
+([0049](decisions/0049-protocol-libraries-in-every-language.md)), which no binding
 re-derives. Each reuses the library's interop suite: binding client against the Rust
 implementation and a named upstream peer, and later binding against binding. weida itself is
 reached only through its C ABI, `libweida` ([0045](decisions/0045-the-c-abi-is-the-boundary.md)):

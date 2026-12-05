@@ -66,7 +66,7 @@ A protocol package (WP-22 on) calls `load(ffi, dir, "weida_<p>", "weida_<p>", CA
   stream shared by both surfaces), `_auth` (a request queue served while an op is awaited; the protocols
   with a callback copy it), `_connection` (the base classes: every start and every getter, once), and
   `asyncio.py` and `sync.py`, which add **only the waiting**. The top-level names of the package are the
-  asyncio classes, as in the PyO3 bindings; `weida_<p>.sync` is a real submodule.
+  asyncio classes, as in the previous bindings; `weida_<p>.sync` is a real submodule.
 - **Errors.** One class per name under `<P>Error`, each with `errno` (the class name, set by
   `__init_subclass__`), `cause`, `reason_code` and `condition`; the class is chosen from the library's
   positive code and the reason it recorded, read right after the failing call on the same thread, and ABI
@@ -84,7 +84,7 @@ A protocol package (WP-22 on) calls `load(ffi, dir, "weida_<p>", "weida_<p>", CA
   process; `tests/integration/` has the broker fixture that skips with the command that starts it, scripted
   peers (`peer.py`: a socket and a few packets), throwaway certificates made with `openssl`
   (`tls_material.py`; the packages have no `cryptography` dependency), and `waits.py`. No per-test time
-  limit anywhere. Each test of the PyO3 suite is kept; each changed assertion is a row of the parity
+  limit anywhere. Each test of the previous suite is kept; each changed assertion is a row of the parity
   document.
 - **What differs per protocol:** the C crate and its prefix, the error table, the values, the ops and their
   out-parameters (`Spec`), the events, whether a callback queue exists, and the peer the integration tier

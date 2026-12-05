@@ -103,7 +103,7 @@ def test_the_defaults_are_the_librarys_own_numbers():
 
 
 def test_every_option_is_read_back_as_written():
-    """The attributes are the library's values, so the six that the PyO3
+    """The attributes are the library's values, so the six that the previous
     binding had no getter for are readable too."""
     options = weida_nng.SocketOptions(
         recv_max_size=4096,

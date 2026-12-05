@@ -78,8 +78,6 @@ Both commits touch the same places:
 
 - `Cargo.toml`: `[workspace.package] version` and every `weida*` entry in
   `[workspace.dependencies]`.
-- `crates/mqtt/weida-mqtt-py/Cargo.toml`: the `weida-mqtt` path dependency
-  names its version itself (it cannot inherit through `workspace = true`).
 - Lockfiles: `cargo update -w --offline` in the root and with
   `--manifest-path` in each fuzz workspace (`crates/*/*/fuzz`,
   `crates/protocol/fuzz`).

@@ -471,23 +471,22 @@ crates/
     zmq/weida-zmtp/            →  weida-zmtp        ZMTP 3.1 codec, no I/O and no
                                                     weida dependency
     zmq/weida-zmq/             →  weida-zmq         the ZeroMQ implementation
-    zmq/weida-zmq-py/          →  weida-zmq-py      its Python binding
+    zmq/weida-zmq-py/          →  weida-zmq-py      its Python package, cffi over libweida_zmq
     nng/weida-sp/              →  weida-sp          SP codec, no I/O and no weida
                                                     dependency
     nng/weida-nng/             →  weida-nng         the NNG implementation
-    nng/weida-nng-py/          →  weida-nng-py      its Python binding
+    nng/weida-nng-py/          →  weida-nng-py      its Python package, cffi over libweida_nng
     mqtt/weida-mqtt-codec/     →  weida-mqtt-codec  MQTT 5 codec, no I/O
     mqtt/weida-mqtt/           →  weida-mqtt        the MQTT client
-    mqtt/weida-mqtt-py/        →  weida-mqtt-py     its Python binding
+    mqtt/weida-mqtt-py/        →  weida-mqtt-py     its Python package, cffi over libweida_mqtt
     amqp/weida-amqp-codec/     →  weida-amqp-codec  AMQP 1.0 codec, no I/O
     amqp/weida-amqp/           →  weida-amqp        the AMQP 1.0 client
-    amqp/weida-amqp-py/        →  weida-amqp-py     its Python binding
+    amqp/weida-amqp-py/        →  weida-amqp-py     its Python package, cffi over libweida_amqp
     nats/weida-nats-codec/     →  weida-nats-codec  NATS codec, no I/O
     nats/weida-nats/           →  weida-nats        the NATS client
-    nats/weida-nats-py/        →  weida-nats-py     its Python binding
+    nats/weida-nats-py/        →  weida-nats-py     its Python package, cffi over libweida_nats
     http/weida-http-codec/     →  weida-http-codec  HTTP/1.1, HPACK, h2 and h3 framing, QPACK, no I/O
     http/weida-http/           →  weida-http        the HTTP client and server (h1, h2, h3)
-    py/weida-py-core/          →  weida-py-core     the shared PyO3 foundation
     py/weida-py/               →  weida (PyPI)      weida for Python, cffi over libweida;
                                                     not a Cargo member
     js/weida-js/               →  weida (npm)       weida for JavaScript, a Node-API addon
