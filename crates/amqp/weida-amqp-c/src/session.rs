@@ -470,9 +470,9 @@ pub unsafe extern "C" fn weida_amqp_session_may_send(h: *const weida_amqp_sessio
 }
 
 /// The readiness descriptor of the session's event take (R11): readable from
-/// a wake until a try returns `-WEIDA_AMQP_EAGAIN`. It is raised once when
-/// first asked for, so an event that arrived before the first try is not
-/// missed.
+/// a wake until a try returns `-WEIDA_AMQP_EAGAIN`. Asking for it starts the
+/// take when none is in flight, so an event that arrived before the first
+/// try raises it; asking never raises it by itself.
 ///
 /// # Safety
 ///

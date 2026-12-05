@@ -291,8 +291,9 @@ returns 0 and NULL.
 ## Readiness
 
 Every op has `_fd`, readable once it finished (R11); a link's and a session's `_events_fd` is
-readable from a wake until a try returns `-WEIDA_AMQP_EAGAIN`, raised once when first asked for so
-an event that arrived earlier is not missed. `weida_amqp_poll` waits on any of them.
+readable from a wake until a try returns `-WEIDA_AMQP_EAGAIN`. Asking for it starts the take when
+none is in flight, so an event that arrived earlier is not missed, and asking never raises it by
+itself. `weida_amqp_poll` waits on any of them.
 
 ## Decisions this mapping took
 
