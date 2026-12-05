@@ -2,6 +2,8 @@ package net.doodleshnookie.weida;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import net.doodleshnookie.weida.core.Handle;
+import net.doodleshnookie.weida.core.Wait;
 
 /**
  * One accepted request: its body and the right to reply. Closed without a
@@ -9,7 +11,7 @@ import java.util.concurrent.TimeUnit;
  */
 public final class IncomingRequest extends Handle {
     IncomingRequest(long ptr) {
-        super(Native.INCOMING_REQUEST, ptr);
+        super(Native.LIBRARY, Kind.INCOMING_REQUEST, ptr);
     }
 
     /** The request's metadata, copied out. */
@@ -38,21 +40,21 @@ public final class IncomingRequest extends Handle {
      * Consumes the request; a body not taken is refused.
      */
     public CompletableFuture<OutgoingTransfer> replyAsync(final TransferMeta meta) {
-        return Wait.onOp(null, Native.REPLY_OP, new Wait.OpAttempt() {
+        return Wait.onOp(Native.LIBRARY, null, Kind.INCOMING_REQUEST_REPLY_OP, new Wait.OpAttempt() {
             @Override
-            long start() {
+            protected long start() {
                 long handle = TransferMeta.handle(meta);
                 try {
                     return Native.incomingRequestReply(consume(), handle);
                 } finally {
                     if (handle != 0) {
-                        Native.drop(Native.TRANSFER_META, handle);
+                        Native.LIBRARY.drop(Kind.TRANSFER_META, handle);
                     }
                 }
             }
 
             @Override
-            Object attempt(long op) {
+            protected Object attempt(long op) {
                 long transfer = Native.incomingRequestReplyOpWait(op);
                 return transfer == 0 ? Wait.AGAIN : new OutgoingTransfer(transfer);
             }
@@ -61,6 +63,6 @@ public final class IncomingRequest extends Handle {
 
     /** {@link #replyAsync}, waiting up to {@code timeout}. */
     public OutgoingTransfer reply(TransferMeta meta, long timeout, TimeUnit unit) throws InterruptedException {
-        return Wait.get(replyAsync(meta), timeout, unit);
+        return Wait.get(Native.LIBRARY, replyAsync(meta), timeout, unit);
     }
 }

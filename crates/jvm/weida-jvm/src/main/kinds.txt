@@ -1,0 +1,28 @@
+# The C handle types weida for the JVM maps, without the weida_ prefix: the
+# n-th is kind n of the generated Kind.java and kinds.c
+# (crates/jvm/shared/tools/Kinds.java). Append; a kind's number is internal,
+# but reordering churns every generated file for nothing.
+runtime_config
+runtime
+runtime_shutdown_op
+trust
+identity
+client_tls
+server_tls
+transfer_meta
+listener
+listener_bind_quic_op
+binding
+local_binding
+replier
+incoming_request
+incoming_request_reply_op
+requester
+requester_connect_op
+requester_request_op
+incoming_meta
+incoming_transfer
+incoming_transfer_collect_op
+outgoing_transfer
+delivery
+delivery_delivered_op

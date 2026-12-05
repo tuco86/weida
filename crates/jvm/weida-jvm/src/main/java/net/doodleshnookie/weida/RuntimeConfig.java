@@ -1,6 +1,7 @@
 package net.doodleshnookie.weida;
 
 import java.util.concurrent.TimeUnit;
+import net.doodleshnookie.weida.core.Args;
 
 /** {@code RuntimeConfig}: the fields set here, weida's defaults for the rest. */
 public final class RuntimeConfig {
@@ -11,19 +12,13 @@ public final class RuntimeConfig {
 
     /** The reactor's worker threads; 0 is refused by {@link Runtime#owned(RuntimeConfig)}. */
     public RuntimeConfig workerThreads(int threads) {
-        if (threads < 0) {
-            throw new IllegalArgumentException("worker threads must not be negative: " + threads);
-        }
-        workerThreads = threads;
+        workerThreads = Args.nonNegative("worker threads", threads);
         return this;
     }
 
     /** The bound on {@link Runtime#shutdownAsync()}, in whole milliseconds. */
     public RuntimeConfig shutdownTimeout(long timeout, TimeUnit unit) {
-        if (timeout < 0) {
-            throw new IllegalArgumentException("the shutdown timeout must not be negative: " + timeout);
-        }
-        shutdownTimeoutMs = unit.toMillis(timeout);
+        shutdownTimeoutMs = Args.millis("the shutdown timeout", timeout, unit);
         return this;
     }
 
@@ -38,7 +33,7 @@ public final class RuntimeConfig {
                 Native.runtimeConfigSetShutdownTimeoutMs(cfg, shutdownTimeoutMs);
             }
         } catch (RuntimeException e) {
-            Native.drop(Native.RUNTIME_CONFIG, cfg);
+            Native.LIBRARY.drop(Kind.RUNTIME_CONFIG, cfg);
             throw e;
         }
         return cfg;

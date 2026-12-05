@@ -3,11 +3,13 @@ package net.doodleshnookie.weida;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import net.doodleshnookie.weida.core.Handle;
+import net.doodleshnookie.weida.core.Wait;
 
 /** The requesting half of Req/Rep: dials repliers and sends them requests. */
 public final class Requester extends Handle {
     Requester(long ptr) {
-        super(Native.REQUESTER, ptr);
+        super(Native.LIBRARY, Kind.REQUESTER, ptr);
     }
 
     /**
@@ -18,9 +20,9 @@ public final class Requester extends Handle {
      */
     public CompletableFuture<Void> connectAsync(final String url) {
         Objects.requireNonNull(url, "url");
-        return Wait.onOp(this, Native.CONNECT_OP, new Wait.OpAttempt() {
+        return Wait.onOp(Native.LIBRARY, this, Kind.REQUESTER_CONNECT_OP, new Wait.OpAttempt() {
             @Override
-            long start() {
+            protected long start() {
                 long r = acquire();
                 try {
                     return Native.requesterConnect(r, url);
@@ -30,7 +32,7 @@ public final class Requester extends Handle {
             }
 
             @Override
-            Object attempt(long op) {
+            protected Object attempt(long op) {
                 return Native.requesterConnectOpWait(op) == 0 ? Wait.AGAIN : null;
             }
         });
@@ -38,7 +40,7 @@ public final class Requester extends Handle {
 
     /** {@link #connectAsync}, waiting up to {@code timeout}. */
     public void connect(String url, long timeout, TimeUnit unit) throws InterruptedException {
-        Wait.get(connectAsync(url), timeout, unit);
+        Wait.get(Native.LIBRARY, connectAsync(url), timeout, unit);
     }
 
     /**
@@ -47,9 +49,9 @@ public final class Requester extends Handle {
      */
     public CompletableFuture<IncomingTransfer> requestAsync(final byte[] body) {
         Objects.requireNonNull(body, "body");
-        return Wait.onOp(this, Native.REQUEST_OP, new Wait.OpAttempt() {
+        return Wait.onOp(Native.LIBRARY, this, Kind.REQUESTER_REQUEST_OP, new Wait.OpAttempt() {
             @Override
-            long start() {
+            protected long start() {
                 long r = acquire();
                 try {
                     return Native.requesterRequest(r, body);
@@ -59,7 +61,7 @@ public final class Requester extends Handle {
             }
 
             @Override
-            Object attempt(long op) {
+            protected Object attempt(long op) {
                 long transfer = Native.requesterRequestOpWait(op);
                 return transfer == 0 ? Wait.AGAIN : new IncomingTransfer(transfer);
             }
@@ -68,6 +70,6 @@ public final class Requester extends Handle {
 
     /** {@link #requestAsync}, waiting up to {@code timeout}. */
     public IncomingTransfer request(byte[] body, long timeout, TimeUnit unit) throws InterruptedException {
-        return Wait.get(requestAsync(body), timeout, unit);
+        return Wait.get(Native.LIBRARY, requestAsync(body), timeout, unit);
     }
 }

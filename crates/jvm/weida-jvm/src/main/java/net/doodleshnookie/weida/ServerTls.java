@@ -1,19 +1,20 @@
 package net.doodleshnookie.weida;
 
 import java.util.Objects;
+import net.doodleshnookie.weida.core.Handle;
 
 /** The TLS terms a QUIC binding serves on: presenting an {@link Identity}, which is copied. */
 public final class ServerTls extends Handle {
     public ServerTls(Identity identity) {
-        super(Native.SERVER_TLS, create(identity));
+        super(Native.LIBRARY, Kind.SERVER_TLS, create(identity));
     }
 
     private static long create(Identity identity) {
-        long id = identity.acquire();
+        long id = acquire(identity);
         try {
             return Native.serverTlsNew(id);
         } finally {
-            identity.release();
+            release(identity);
         }
     }
 
@@ -27,11 +28,11 @@ public final class ServerTls extends Handle {
         Objects.requireNonNull(trust, "trust");
         long tls = acquire();
         try {
-            long t = trust.acquire();
+            long t = acquire(trust);
             try {
                 Native.serverTlsRequireClient(tls, t);
             } finally {
-                trust.release();
+                release(trust);
             }
         } finally {
             release();

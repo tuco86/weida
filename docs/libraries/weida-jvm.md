@@ -12,15 +12,23 @@ a row below says otherwise, and every row absent there is absent here for the sa
 document lists what the Java surface adds or changes. Verdicts are **present** (with the test),
 **refused** (with the reason) or **absent** (with the reason); there is no "partial".
 
+The infrastructure the package shares with the protocol packages (handles, waits, the waiter,
+the exception base, the loader) is `weida-jvm-core` (`crates/jvm/weida-jvm-core`, Java package
+`net.doodleshnookie.weida.core`), and the build, the JNI C helpers and the test helpers are
+`crates/jvm/shared` (its `README.md`: the package contract, the loader rule, the kind tables).
+
 The tests are `crates/jvm/weida-jvm/src/test/java/net/doodleshnookie/weida/`: `ErrorsTest`,
-`IdentityTest` and `InprocTest` (no files or sockets, in-process transport only, one second each)
-and `QuicTest` and `MtlsTest`, tagged `io` (QUIC on
-localhost, ten seconds each). `test.sh` runs them with the JUnit Platform Console Standalone
-6.1.3 and `-Xcheck:jni`, the unit tier on every push and both on the nightly and tags;
-`smoke/Smoke.java` makes one QUIC round trip, and `package.sh` runs it from a fresh directory
-holding only the jar and the native libraries. Measured on Temurin 25 on linux-amd64 and
-linux-arm64 (the `jvm-linux-*` jobs) and OpenJDK 27 on linux-amd64. Android is built and
-compiled against, not run (§5).
+`IdentityTest` and `InprocTest` (no files or sockets, in-process transport only) and `QuicTest`
+and `MtlsTest`, tagged `io` (QUIC on localhost, certificates from files); the core's are
+`crates/jvm/weida-jvm-core/src/test/` (`LoaderTest`, `WaitTest` over a stand-in library,
+`PemTest`). `test.sh` runs them against the package's jar, its natives extracted into
+`build/cache`, with the JUnit Platform Console Standalone 6.1.3 and `-Xcheck:jni`, the unit
+tier on every push and both on the nightly and tags. No test has a time limit: a blocking call
+takes the shared `Waits.WAIT` (an hour), and the shared `StillWaiting` extension reports a test
+running past ten seconds at every multiple of it. `smoke/Smoke.java` makes one QUIC round trip,
+and `package.sh` runs it from a fresh directory holding only the jar and `weida-jvm-core`'s.
+Measured on Temurin 25 on linux-amd64 and linux-arm64 (the `jvm-linux-*` jobs) and on
+darwin-arm64 (atik, by hand). Android is built and compiled against, not run (§5).
 
 ## 2. Classes
 
@@ -45,7 +53,7 @@ compiled against, not run (§5).
 | `weida_pem` | not exposed: copied into a `byte[]` and dropped (which wipes its bytes) inside the native call | refused: a Java caller needs the bytes, not a handle |
 | the ops (`*_op`) | not exposed: a waiting method starts its op, waits, and closes it when the wait ends, which cancels it only when it did not finish | refused: an op is the C caller's way to wait, not a value a Java caller needs |
 | the `_fd` functions, `weida_poll` | not exposed: the waiter thread polls the descriptors (§4) | refused: the JVM has no API that watches a raw descriptor; NIO selectors take channels only |
-| `weida_version`, `weida_strerror` | `Weida.version()`, `Weida.strerror(int)` | present; `smoke/Smoke.java`, `ErrorsTest.strerrorOfAnUnknownCodeIsUnknownError` |
+| `weida_version`, `weida_strerror` | `Weida.version()`, `Weida.strerror(int)`; `Weida.libraryPath()` names the native library weida opened (§6) | present; `smoke/Smoke.java`, `ErrorsTest.strerrorOfAnUnknownCodeIsUnknownError`, `combination/Combination.java` |
 
 The conversions follow [0047](../decisions/0047-key-material-in-the-language-packages.md): a key
 whose `getEncoded()` is `null` (an Android Keystore key) is case 2 and `Identity.from` refuses
@@ -64,13 +72,16 @@ the daemon thread `weida-cleaner` once the garbage collector finds it unreachabl
 
 ## 3. Errors
 
-One class, `WeidaException extends RuntimeException`, with `code()` (the enum
-`WeidaException.Code`, one constant per R9 code: `RUNTIME` to `TRANSPORT`, then `AGAIN`, `INTR`,
-`INVAL`, `CLOSED`, `PANIC`), `errno()` (the positive code), `getMessage()` (the `Display` text),
-and the thread-local record as `lossCause()` (`WeidaException.LossCause` or `null`),
-`fingerprint()` (`String` or `null`), `max()` (`OptionalLong`) and `osCode()` (`OptionalInt`),
-read by the JNI glue in the same native call that failed. A Java caller branches on `code()`,
-so there are no subclasses. Present; `ErrorsTest.everyStatusCodeHasItsOwnConstantAndLibweidasText`,
+One class, `WeidaException`, with `code()` (the enum `WeidaException.Code`, one constant per R9
+code: `RUNTIME` to `TRANSPORT`, then `AGAIN`, `INTR`, `INVAL`, `CLOSED`, `PANIC`), `errno()` (the
+positive code), `getMessage()` (the `Display` text), and the thread-local record as
+`lossCause()` (`WeidaException.LossCause` or `null`), `fingerprint()` (`String` or `null`),
+`max()` (`OptionalLong`) and `osCode()` (`OptionalInt`), read by the JNI glue in the same native
+call that failed. A Java caller branches on `code()`, so there are no subclasses. It extends
+`net.doodleshnookie.weida.core.NativeException` (a `RuntimeException` with `errno()` and the
+ABI's own codes as constants), the base every weida package's exception shares, so one `catch`
+handles weida and the protocol packages alike. Present;
+`ErrorsTest.everyStatusCodeHasItsOwnConstantAndLibweidasText`,
 `QuicTest.aWrongPinIsUntrustedCarryingTheFingerprint`.
 
 Strings cross as UTF-8, converted by the glue rather than through JNI's modified UTF-8: a Java
@@ -83,7 +94,7 @@ a surrogate pair. Present; `ErrorsTest.aStringHoldingANulIsAnInvalidArgument`.
 | Behaviour | Verdict |
 | --- | --- |
 | No Java thread blocks inside C: every native call passes `timeout_ms = 0`, and the glue returns `AGAIN` as a value (0, -1 or "not done") instead of throwing it | present by construction (`src/main/c/weida_jni.c`) |
-| One daemon thread per process, `weida-waiter`, runs `weida_poll` over the descriptors of every pending wait plus a wake pipe; a registration is one-shot, and when its descriptor turns readable the timeout-0 attempt runs again there. A result completes the future through `ForkJoinPool.commonPool()`, so no user stage runs on the waiter thread | present; every `InprocTest` past its first `AGAIN` |
+| One daemon thread per library, `weida-waiter` for weida's (each protocol package runs its own, `<name>-waiter`, over its library's poll), runs the library's poll over the descriptors of every pending wait on its handles plus a wake pipe; a registration is one-shot, and when its descriptor turns readable the timeout-0 attempt runs again there. A result completes the future through `ForkJoinPool.commonPool()`, so no user stage runs on a waiter thread. A waiter starts at its library's first wait and costs one thread and one pipe | present; every `InprocTest` past its first `AGAIN`, `WaitTest.aTryThatWouldBlockCompletesOnTheWaiterOnceItsDescriptorTurnsReadable` |
 | A registration holds a lease on its handle until the poll round after it was removed has returned, so no descriptor is closed while it is polled | present by construction (`Waiter.java`) |
 | Two waits on one handle (two `acceptAsync` on a replier) both watch its descriptor and are both retried; the one that finds nothing watches again | present; `InprocTest.twoConcurrentAcceptsOnOneReplierServeTwoRequests` |
 | Every waiting operation twice: `xAsync(..)` returns a `CompletableFuture`, `x(.., timeout, unit)` waits for it; a passed timeout cancels the operation and throws `AGAIN`, an interrupt cancels it and rethrows `InterruptedException` | present; `InprocTest.anAcceptThatTimesOutThrowsAgainAndTheNextOneServes` |
@@ -95,24 +106,28 @@ a surrogate pair. Present; `ErrorsTest.aStringHoldingANulIsAnInvalidArgument`.
 
 | Row | Verdict |
 | --- | --- |
-| The JNI library for arm64-v8a, armeabi-v7a, x86_64 and x86, compiled with the NDK's clang for API 24 against that ABI's `libweida.so`, `jni.h` from the NDK's sysroot, each checked for its ELF machine and its `NEEDED libweida.so` | present; `android-libweida` (nightly and tags), handed on as `jniLibs/<abi>/libweida_jni.so` beside `libweida.so` |
-| The Java sources use only what Android API 24 has: no `java.time`, `java.lang.ref.Cleaner`, `java.lang.foreign` or records, and no lambdas in the main sources, because API 24's `android.jar` has no `java.lang.invoke` | present; `android-libweida` compiles them against `platforms/android-24/android.jar`, which fails on any class or method API 24 lacks. That compile is at language level 8: javac compiles for 9 and up only against a modular platform, which `android.jar` is not |
-| Loading on Android: `System.loadLibrary("weida_jni")` from the APK's `jniLibs`, `libweida.so` beside it | present by construction (`Native.java`); not run |
+| Every package's C library (today `libweida` and `libweida_full`) for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24, and beside it the package's JNI library compiled with the NDK's clang (`jni.h` from the NDK's sysroot) over the loader stub, so it links no weida library; each library checked for its ELF machine, each JNI library for having no `NEEDED` entry for a weida library | present; `android-libweida` (nightly and tags, `crates/jvm/shared/android.sh` over every package), handed on as `android/<name>/jni/<abi>/` |
+| The Java sources of every package (`weida-jvm-core`, `weida-native-full`, `weida-jvm`, and each protocol package) use only what Android API 24 has: no `java.time`, `java.nio.file`, `java.lang.ref.Cleaner`, `java.lang.foreign` or records, and no lambdas in the main sources, because API 24's `android.jar` has no `java.lang.invoke` | present; `android-libweida` compiles them against `platforms/android-24/android.jar`, which fails on any class or method API 24 lacks, and hands the classes on as `android/<name>/classes.jar`. That compile is at language level 8: javac compiles for 9 and up only against a modular platform, which `android.jar` is not |
+| Loading on Android: `System.loadLibrary("weida_jni")` from the APK's `jniLibs`, which then opens its C library by file name, not path: `libweida_full.so` when weida-native-full's class is in the app at weida's version, else `libweida.so`. APKs keep native libraries unextracted (`extractNativeLibs=false`), and the app's linker namespace finds a name in the APK | present by construction (`weida-jvm-core`'s `Loader`, `NativeFull.libraryPath()`); not run |
 | Run on a device or an emulator | absent: no job has one |
-| Paths are `java.io.File` and PEM is encoded by `Pem.java`, because API 24 has no `java.nio.file` and no `java.util.Base64` | present; `android-libweida` |
-| An AAR | absent: no Gradle in this repository's CI, so 0019 §4.5's Gradle build is not done; the libraries and sources are what an app's build takes |
+| Paths are `java.io.File` and PEM is encoded by `weida-jvm-core`'s `Pem`, because API 24 has no `java.nio.file` and no `java.util.Base64` | present; `android-libweida` |
+| An AAR | absent until the publish job: no Gradle in this repository's CI, so 0019 §4.5's Gradle build is not done; `android-libweida` hands on each package's `jni/` and `classes.jar`, what its AAR holds |
 
 ## 6. Packaging
 
 | Row | Verdict |
 | --- | --- |
-| `build/weida-jvm.jar` (class files for Java 17, `--release 17`), with the native libraries beside it in `build/native/`: `libweida_jni.so` with the rpath `$ORIGIN` (`@loader_path` on macOS) and `libweida.so` | present; `build.sh` |
-| The jar's `Implementation-Version` is the workspace version; no version is committed in the package | present; `smoke/Smoke.java` checks it against `Weida.version()` |
-| The jar and the native libraries run alone with no Rust toolchain on `PATH` | present; `package.sh` runs `smoke/Smoke.java` from a fresh directory with `PATH` reduced to `$JAVA_HOME/bin:/usr/bin:/bin` |
-| The JNI library is found through the system property `weida.jni.path`, else `java.library.path` | present; every test run and `package.sh` |
-| The native libraries inside the jar, extracted at load | absent: they ship beside the jar |
-| Maven Central | absent: nothing of this repository is published there |
-| macOS | absent: `build.sh` has the macOS include directory and link flags, but no job builds or runs the package there |
+| `build/weida-jvm.jar` (class files for Java 17, `--release 17`), carrying the natives of the platform it was built on as resources `native/<platform>/libweida_jni.<ext>` and `native/<platform>/libweida.<ext>`, each with `<file>.sha256` beside it; `<platform>` is `linux-amd64`, `linux-arm64` or `darwin-arm64` | present; `build.sh` (`crates/jvm/shared/build.sh`), `package.sh` checks what the jar carries |
+| The JNI library links no weida library: it is compiled against the loader stub `weida_dyn.h` and opens its C library at run time, refusing one that reports another version than its own (naming both) | present; `build.sh` checks the JNI library's `NEEDED` entries (ELF) or load commands (Mach-O), `android-libweida` the Android ones |
+| The natives are extracted at first use into the cache directory `<cache>/<version>/<platform>/<first 16 hex digits of the file's sha256>/<file>`, `<version>` the jar's `Implementation-Version`. `<cache>` is the system property `weida.native.cache`; else `$XDG_CACHE_HOME/weida` (an absolute `XDG_CACHE_HOME`) or `~/.cache/weida` on Linux and `~/Library/Caches/weida` on macOS; when that cannot be made or written, a fresh directory under `java.io.tmpdir` with a random name, which only that process uses and which is removed at exit (made with `mkdir`, so never one another user made first). Whatever the umask, every directory the loader makes is writable by its owner only and every file it writes by nobody (`r-xr-xr-x` and `r--r--r--` under the usual umask 022), so no other user can put a library where the loader looks; read access is the umask's, as the libraries are no secret (`java.io.File` takes a permission from others only by taking it from the owner for a moment, which a directory on the virtiofs share of the linux-arm64 containers does not survive). A file is written under a temporary name in its directory, checked against its sha256 and renamed into place, so a file at its final name is complete and two processes extracting at once both end with the same bytes; a file already there is used as it is. Per process each file is extracted once; on Android nothing is extracted | present; `weida-jvm-core`'s `Natives`, `LoaderTest.theDefaultCacheIsTheUsersCacheDirectory`, every test run (`weida.native.cache` set to `build/cache`), `package.sh` (the default rule) |
+| The loader rule: weida opens `libweida_full` of weida-native-full (`net.doodleshnookie:weida-native-full`, the class `net.doodleshnookie.weida.nativefull.NativeFull`) when that is on weida's class path at exactly weida's version, else its own libweida; a weida-native-full of another version is ignored, not an error. `Weida.libraryPath()` says which | present; `LoaderTest`, `combination/Combination.java` |
+| weida-native-full: a jar of `libweida_full` per platform and no Java but `NativeFull.version()` and `NativeFull.libraryPath()` (its extracted path, the same for every caller; on Android the file name `libweida_full.so`) | present; its `smoke/Smoke.java` checks the version and the path and, opening the library through the JDK's foreign function API, that weida and every protocol report the version |
+| weida-jvm and weida-native-full on one class path open `libweida_full` once and share its instance with a second consumer of that file | present; `crates/jvm/shared/combine.sh` on the nightly and a release tag runs `combination/Combination.java`: weida reports weida-native-full's `libraryPath()` and makes an in-process round trip; the foreign function API, standing in for a protocol package's JNI library until those exist, opens the same path and reads the error record a failing call of weida left on the same thread; the process maps exactly one weida library (`/proc/self/maps`, dyld's image list on macOS) |
+| The system properties `weida.jni.path` and `weida.native.path` override where the JNI library and libweida come from; without natives for the platform in the jar, the JNI library comes from `java.library.path` and libweida by its file name | present; `LoaderTest.aJarWithoutNativesLoadsThemByName` |
+| The jar's `Implementation-Version` is the workspace version; no version is committed in the package | present; `smoke/Smoke.java` checks it against `Weida.version()` and `WEIDA_WORKSPACE_VERSION` |
+| The jars run alone with no Rust toolchain on `PATH` | present; `package.sh` runs `smoke/Smoke.java` from a fresh directory holding only `weida-jvm.jar` and `weida-jvm-core.jar`, with `PATH` reduced to `$JAVA_HOME/bin:/usr/bin:/bin` |
+| Maven Central | absent: nothing of this repository is published there yet; the `jvm-linux-*` jobs hand each jar on as `jars/<name>.jar` for a publish job |
+| macOS | present on arm64 by hand: `build.sh`, the tests, `package.sh` and the combination run on darwin-arm64; no job builds or runs the package there |
 | Windows | absent: no Windows JVM job, and the waiter's wake pipe is POSIX |
 
 ## 7. What is not mapped
@@ -187,11 +202,17 @@ The C ABI's *swarm* area is absent here: `weida_runtime_swarm`, `weida_swarm`,
 
 ## 8. Sources
 
-`crates/jvm/weida-jvm/src/main/c/weida_jni.c`, `src/main/java/net/doodleshnookie/weida/`
-(`Native.java`, `Handle.java`, `Waiter.java`, `Wait.java`, `WeidaException.java` and one file
-per class), `build.sh`, `test.sh`, `develop.sh`, `package.sh`, `smoke/Smoke.java`,
-`src/test/`; `.zeughaus-ci/jvm-linux-amd64.sh`, `.zeughaus-ci/jvm-linux-arm64.sh`,
-`.zeughaus-ci/android-libweida.sh`, `.zeughaus-ci/jvm.Containerfile`,
-`.zeughaus-ci/android.Containerfile`; [weida-c.md](weida-c.md); [docs/c/](../c/README.md);
+`crates/jvm/weida-jvm/`: `src/main/c/` (`weida_jni.c`, `glue.h`), `src/main/kinds.txt`,
+`src/main/java/net/doodleshnookie/weida/` (`Native.java`, `WeidaException.java` and one file per
+class), `package.properties`, `build.sh`, `test.sh`, `develop.sh`, `package.sh`,
+`smoke/Smoke.java`, `combination/Combination.java`, `src/test/`; `crates/jvm/weida-jvm-core/`
+(`Library.java`, `Loader.java`, `Natives.java`, `Handle.java`, `Wait.java`, `Waiter.java`,
+`NativeException.java`, `Pem.java`, `Args.java`, `src/test/`); `crates/jvm/weida-native-full/`;
+`crates/jvm/shared/` (its `README.md`: the package contract, the loader rule, the kind tables,
+the JNI C side, the combination; `src/`, `tools/Kinds.java`, the scripts, `testing/`);
+`.zeughaus-ci/jvm-linux-amd64.sh`, `.zeughaus-ci/jvm-linux-arm64.sh`,
+`.zeughaus-ci/android-libweida.sh`, `jvm_check` in `.zeughaus-ci/build.sh`,
+`.zeughaus-ci/jvm.Containerfile`, `.zeughaus-ci/android.Containerfile`;
+[weida-c.md](weida-c.md); [docs/c/](../c/README.md);
 [decisions/0046](../decisions/0046-how-each-language-binds-libweida.md),
 [decisions/0019](../decisions/0019-jvm-binding.md).

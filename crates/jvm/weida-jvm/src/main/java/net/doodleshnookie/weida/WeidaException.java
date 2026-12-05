@@ -2,13 +2,15 @@ package net.doodleshnookie.weida;
 
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import net.doodleshnookie.weida.core.NativeException;
 
 /**
  * A failed call of libweida (docs/c/README.md R9): its status code, the
  * library's text for this failure, and the thread-local record the JNI glue
- * read in the same native call that failed.
+ * read in the same native call that failed. A {@link NativeException}, the
+ * base every weida package's exception shares.
  */
-public final class WeidaException extends RuntimeException {
+public final class WeidaException extends NativeException {
     private static final long serialVersionUID = 1L;
 
     /** One constant per status code of the C ABI, in R9's order. */
@@ -85,16 +87,14 @@ public final class WeidaException extends RuntimeException {
         }
     }
 
-    private final int errno;
     private final LossCause lossCause;
     private final String fingerprint;
     private final long max;
     private final int osCode;
 
-    /** Called by the JNI glue; the signature is cached in its JNI_OnLoad. */
+    /** Called by the JNI glue; the signature is cached in its glue_init. */
     WeidaException(int errno, String message, int lossCause, String fingerprint, long max, int osCode) {
-        super(message);
-        this.errno = errno;
+        super(errno, message);
         this.lossCause = LossCause.of(lossCause);
         this.fingerprint = fingerprint;
         this.max = max;
@@ -103,17 +103,22 @@ public final class WeidaException extends RuntimeException {
 
     /** A failure no C call reported, so without a record: its text is libweida's. */
     static WeidaException of(Code code) {
-        return new WeidaException(code.errno(), Native.strerror(code.errno()), 0, null, -1, 0);
+        return of(code.errno());
+    }
+
+    /** {@link #of(Code)} of a positive {@code WEIDA_E*} value. */
+    static WeidaException of(int errno) {
+        return new WeidaException(errno, Native.strerror(errno), 0, null, -1, 0);
+    }
+
+    /** A {@code TLS} failure no C call reported, with its own text. */
+    static WeidaException tls(String message) {
+        return new WeidaException(Code.TLS.errno(), message, 0, null, -1, 0);
     }
 
     /** The code, or {@code null} for a value this binding does not know ({@link #errno()} has it). */
     public Code code() {
-        return Code.of(errno);
-    }
-
-    /** The positive {@code WEIDA_E*} value. */
-    public int errno() {
-        return errno;
+        return Code.of(errno());
     }
 
     /** Why the connection was lost, for {@link Code#CONNECTION_LOST}; otherwise {@code null}. */

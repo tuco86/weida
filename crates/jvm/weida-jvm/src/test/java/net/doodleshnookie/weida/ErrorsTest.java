@@ -7,10 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.EnumSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 
 /** Status codes to exceptions, and the failures that need no descriptor. */
-@Timeout(1)
 class ErrorsTest {
     // docs/c/README.md R9: the 24 variants and the ABI's own five codes.
     private static final Object[][] R9 = {

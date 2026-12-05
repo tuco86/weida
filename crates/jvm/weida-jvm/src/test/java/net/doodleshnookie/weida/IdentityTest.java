@@ -17,10 +17,8 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 
 /** Key material in and out of an identity, in Java's key types: no files, no sockets. */
-@Timeout(1)
 class IdentityTest {
     /** A key that never leaves its store: no encoding. */
     static final class NonExportableKey implements PrivateKey {

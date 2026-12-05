@@ -424,3 +424,18 @@ js_check() {
     step cc --version
     step node crates/js/shared/check.mjs "$(tier)" "$1" "$CI_OUTPUT"
 }
+
+# The JVM packages' check (docs/libraries/weida-jvm.md) against the native
+# libraries in the directory $1: crates/jvm/shared/check.sh finds every
+# package of crates/jvm and checks each by the package contract of
+# crates/jvm/shared/README.md (its build, natives inside its jar, and its
+# unit tests; the nightly and a release tag add its io tests and its jar
+# alone in a fresh directory with its smoke, then the combination of all of
+# them), so a new package needs no job edit. Each package's jar, with this
+# platform's natives inside, is handed on as $CI_OUTPUT/jars/<name>.jar, which
+# a publish job reads as $CI_INPUTS/<job>/jars/<name>.jar.
+jvm_check() {
+    step java -version
+    step cc --version
+    step crates/jvm/shared/check.sh "$(tier)" "$1" "$CI_OUTPUT"
+}

@@ -1,22 +1,22 @@
-package net.doodleshnookie.weida;
+package net.doodleshnookie.weida.core;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The one waiter thread of the process, {@code weida-waiter}, started with
- * the first registration: it polls the readiness descriptors (R11) of every
- * pending wait plus a wake pipe with {@link Native#poll}, and runs the action
- * of each registration whose descriptor turned readable. Registrations are
- * one-shot. Each holds a lease on its handle, released only after a poll
- * round that no longer includes it, so no descriptor is closed while it is
- * polled.
+ * The waiter thread of one library, {@code <name>-waiter} (e.g.
+ * {@code weida-waiter}), started with its first registration: it polls the
+ * readiness descriptors (R11) of every pending wait on the library's handles
+ * plus a wake pipe with the library's poll, and runs the action of each
+ * registration whose descriptor turned readable. Registrations are one-shot.
+ * Each holds a lease on its handle, released only after a poll round that no
+ * longer includes it, so no descriptor is closed while it is polled. Every
+ * package runs its own, like each addon of the JavaScript packages
+ * (docs/libraries/weida-jvm.md section 4).
  */
 final class Waiter {
-    private Waiter() {}
-
     /** One pending registration: a descriptor, the lease that keeps it open, and the action. */
-    static final class Registration {
+    final class Registration {
         final long fd;
         final Handle.State state;
         final Runnable action;
@@ -27,86 +27,98 @@ final class Waiter {
             this.state = state;
             this.action = action;
         }
+
+        /** Drops the registration unless it fired already; its lease goes after the current poll round. */
+        void unregister() {
+            long wakeFd;
+            synchronized (lock) {
+                cancelled = true;
+                wakeFd = wakePipe[1];
+            }
+            library.wake(wakeFd);
+        }
     }
 
-    private static final Object LOCK = new Object();
-    private static final List<Registration> REGISTRATIONS = new ArrayList<>();
-    private static long[] wakePipe;
-    private static Thread thread;
+    /** The thread class, so that {@link #onWaiterThread()} knows every library's. */
+    private static final class WaiterThread extends Thread {
+        WaiterThread(Runnable body, String name) {
+            super(body, name);
+        }
+    }
 
-    /** Whether the caller runs on the waiter thread. */
+    private final Library library;
+    private final Object lock = new Object();
+    private final List<Registration> registrations = new ArrayList<Registration>();
+    private long[] wakePipe;
+    private Thread thread;
+
+    Waiter(Library library) {
+        this.library = library;
+    }
+
+    /** Whether the caller runs on a waiter thread, of any library. */
     static boolean onWaiterThread() {
-        return Thread.currentThread() == thread;
+        return Thread.currentThread() instanceof WaiterThread;
     }
 
     /**
      * Runs {@code action} once on the waiter thread when {@code handle}'s
-     * descriptor turns readable. Throws {@code CLOSED} when the handle is
+     * descriptor turns readable. Throws {@code ECLOSED} when the handle is
      * closed.
      */
-    static Registration register(Handle handle, Runnable action) {
+    Registration register(Handle handle, Runnable action) {
         long ptr = handle.acquire();
         Registration registration;
         try {
-            long fd = Native.fd(handle.state.kind, ptr);
+            long fd = library.fd(handle.state.kind, ptr);
             registration = new Registration(fd, handle.state, action);
         } catch (RuntimeException | Error e) {
             handle.release();
             throw e;
         }
         long wakeFd;
-        synchronized (LOCK) {
+        synchronized (lock) {
             start();
-            REGISTRATIONS.add(registration);
+            registrations.add(registration);
             wakeFd = wakePipe[1];
         }
-        Native.wake(wakeFd);
+        library.wake(wakeFd);
         return registration;
     }
 
-    /** Drops a registration unless it fired already; its lease goes after the current poll round. */
-    static void unregister(Registration registration) {
-        long wakeFd;
-        synchronized (LOCK) {
-            registration.cancelled = true;
-            wakeFd = wakePipe[1];
-        }
-        Native.wake(wakeFd);
-    }
-
-    /** Under LOCK. */
-    private static void start() {
+    /** Under the lock. */
+    private void start() {
         if (thread != null) {
             return;
         }
-        wakePipe = Native.wakeCreate();
-        thread = new Thread(new Runnable() {
+        wakePipe = library.wakeCreate();
+        thread = new WaiterThread(new Runnable() {
             @Override
             public void run() {
                 serve();
             }
-        }, "weida-waiter");
+        }, library.name() + "-waiter");
         thread.setDaemon(true);
         thread.start();
     }
 
-    private static void serve() {
+    private void serve() {
         long[] fds = new long[16];
         boolean[] ready = new boolean[16];
-        List<Registration> polled = new ArrayList<>();
-        List<Registration> done = new ArrayList<>();
-        List<Registration> fired = new ArrayList<>();
+        List<Registration> polled = new ArrayList<Registration>();
+        List<Registration> done = new ArrayList<Registration>();
+        List<Registration> fired = new ArrayList<Registration>();
         while (true) {
-            synchronized (LOCK) {
-                for (int i = REGISTRATIONS.size() - 1; i >= 0; i--) {
-                    Registration registration = REGISTRATIONS.get(i);
+            synchronized (lock) {
+                for (int i = registrations.size() - 1; i >= 0; i--) {
+                    Registration registration = registrations.get(i);
                     if (registration.cancelled) {
-                        REGISTRATIONS.remove(i);
+                        registrations.remove(i);
                         done.add(registration);
                     }
                 }
                 polled.clear();
-                polled.addAll(REGISTRATIONS);
+                polled.addAll(registrations);
             }
             // Out of the lock: a release may drop a handle.
             for (Registration registration : done) {
@@ -127,8 +139,8 @@ final class Waiter {
             ready[0] = false;
             int rc;
             try {
-                rc = Native.poll(fds, n, -1, ready);
-            } catch (WeidaException e) {
+                rc = library.poll(fds, n, -1, ready);
+            } catch (NativeException e) {
                 // poll(2) itself failed: back off instead of spinning; the next
                 // round polls a fresh copy of the registrations.
                 pause();
@@ -138,12 +150,12 @@ final class Waiter {
                 continue; // EINTR
             }
             if (ready[0]) {
-                Native.drain(wakePipe[0]);
+                library.drain(wakePipe[0]);
             }
-            synchronized (LOCK) {
+            synchronized (lock) {
                 for (int i = 1; i < n; i++) {
                     Registration registration = polled.get(i - 1);
-                    if (ready[i] && !registration.cancelled && REGISTRATIONS.remove(registration)) {
+                    if (ready[i] && !registration.cancelled && registrations.remove(registration)) {
                         fired.add(registration);
                     }
                 }

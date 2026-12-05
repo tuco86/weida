@@ -1,9 +1,11 @@
 package net.doodleshnookie.weida;
 
+import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.OptionalLong;
+import net.doodleshnookie.weida.core.Pem;
 
 /** The metadata of an inbound transfer or request: an immutable value, copied out of libweida at once. */
 public final class IncomingMeta {
@@ -40,7 +42,7 @@ public final class IncomingMeta {
                     (present & 2) != 0 ? OptionalLong.of(numbers[1]) : OptionalLong.empty(),
                     Native.incomingMetaPeerChain(meta));
         } finally {
-            Native.drop(Native.INCOMING_META, meta);
+            Native.LIBRARY.drop(Kind.INCOMING_META, meta);
         }
     }
 
@@ -75,7 +77,11 @@ public final class IncomingMeta {
         }
         X509Certificate[] out = new X509Certificate[peerChain.length];
         for (int i = 0; i < out.length; i++) {
-            out[i] = Pem.certificate(peerChain[i], i);
+            try {
+                out[i] = Pem.parseCertificate(peerChain[i], i);
+            } catch (CertificateException e) {
+                throw WeidaException.tls(e.getMessage());
+            }
         }
         return out;
     }

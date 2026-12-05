@@ -1,60 +1,69 @@
 package net.doodleshnookie.weida;
 
+import net.doodleshnookie.weida.core.Library;
+
 /**
- * Every native method of the JNI glue ({@code src/main/c/weida_jni.c}), one per
- * function of {@code weida.h} or a few of them. Handles are the C pointers as
- * {@code long}. No method blocks except {@link #poll}: every try and op wait
- * passes {@code timeout_ms = 0}. {@code -WEIDA_EAGAIN} is returned, not thrown:
- * a method returning a handle returns 0, one returning a count -1, one
+ * weida's JNI library ({@code src/main/c/weida_jni.c}) and the libweida it
+ * opens, the one {@link Library} of this package: its static natives are one
+ * per function of {@code weida.h} or a few of them; its instance natives,
+ * the overrides of {@link Library}, are the shared JNI sources'
+ * (crates/jvm/shared/src). Handles are the C pointers as {@code long}. No
+ * method blocks except {@link #poll}: every try and op wait passes
+ * {@code timeout_ms = 0}. {@code -WEIDA_EAGAIN} is returned, not thrown: a
+ * method returning a handle returns 0, one returning a count -1, one
  * returning nothing 0 (again) or 1 (done). Any other failure throws a
  * {@link WeidaException}.
  */
-final class Native {
-    private Native() {}
+final class Native extends Library {
+    /** Loaded and opened with the first use of this class (the loader rule of {@link Library#open}). */
+    static final Native LIBRARY = open(new Native());
 
-    static {
-        String path = System.getProperty("weida.jni.path");
-        if (path != null) {
-            System.load(path);
-        } else {
-            // On Android, the APK's jniLibs; libweida.so sits beside it.
-            System.loadLibrary("weida_jni");
-        }
+    private Native() {
+        super("weida", "weida");
     }
 
-    // The handle kinds of drop and fd: the numbers of weida_jni.c's enum kind.
-    static final int RUNTIME_CONFIG = 1;
-    static final int RUNTIME = 2;
-    static final int SHUTDOWN_OP = 3;
-    static final int TRUST = 4;
-    static final int IDENTITY = 5;
-    static final int CLIENT_TLS = 6;
-    static final int SERVER_TLS = 7;
-    static final int TRANSFER_META = 8;
-    static final int LISTENER = 9;
-    static final int BIND_QUIC_OP = 10;
-    static final int BINDING = 11;
-    static final int LOCAL_BINDING = 12;
-    static final int REPLIER = 13;
-    static final int INCOMING_REQUEST = 14;
-    static final int REPLY_OP = 15;
-    static final int REQUESTER = 16;
-    static final int CONNECT_OP = 17;
-    static final int REQUEST_OP = 18;
-    static final int INCOMING_META = 19;
-    static final int INCOMING_TRANSFER = 20;
-    static final int COLLECT_OP = 21;
-    static final int OUTGOING_TRANSFER = 22;
-    static final int DELIVERY = 23;
-    static final int DELIVERED_OP = 24;
+    @Override
+    protected native String expectedVersion();
+
+    @Override
+    protected native void load(String path);
+
+    @Override
+    protected native void drop(int kind, long handle);
+
+    @Override
+    protected native long fd(int kind, long handle);
+
+    @Override
+    protected native long[] wakeCreate();
+
+    @Override
+    protected native void wake(long fd);
+
+    @Override
+    protected native void drain(long fd);
+
+    @Override
+    protected native int poll(long[] fds, int n, long timeoutMs, boolean[] ready);
+
+    @Override
+    protected RuntimeException error(int code) {
+        return WeidaException.of(code);
+    }
+
+    @Override
+    protected void systemLoad(String path) {
+        System.load(path);
+    }
+
+    @Override
+    protected void systemLoadLibrary(String name) {
+        System.loadLibrary(name);
+    }
 
     static native String version();
 
     static native String strerror(int code);
-
-    static native void drop(int kind, long handle);
-
-    static native long fd(int kind, long handle);
 
     static native long runtimeConfigNew();
 
@@ -166,13 +175,4 @@ final class Native {
     static native long deliveryDelivered(long delivery);
 
     static native int deliveryDeliveredOpWait(long op);
-
-    static native long[] wakeCreate();
-
-    static native void wake(long fd);
-
-    static native void drain(long fd);
-
-    /** weida_poll: the number of ready descriptors, each marked in {@code ready}; -1 on EINTR. */
-    static native int poll(long[] fds, int n, long timeoutMs, boolean[] ready);
 }

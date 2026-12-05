@@ -6,15 +6,18 @@ import java.security.Key;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
-import java.security.cert.CertificateEncodingException;
+import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.Objects;
+import net.doodleshnookie.weida.core.Args;
+import net.doodleshnookie.weida.core.Handle;
+import net.doodleshnookie.weida.core.Pem;
 
 /** A certificate chain and its private key. */
 public final class Identity extends Handle {
     private Identity(long ptr) {
-        super(Native.IDENTITY, ptr);
+        super(Native.LIBRARY, Kind.IDENTITY, ptr);
     }
 
     /** A self-signed identity with a fresh key, held in memory: made for pinning by fingerprint. */
@@ -39,10 +42,7 @@ public final class Identity extends Handle {
      * is {@link #generate()}. A name holding a NUL character throws {@code INVAL}.
      */
     public static Identity generateFor(String... names) {
-        Objects.requireNonNull(names, "names");
-        for (String name : names) {
-            Objects.requireNonNull(name, "name");
-        }
+        Args.elements("names", names);
         return new Identity(Native.identityGenerateFor(names));
     }
 
@@ -78,40 +78,15 @@ public final class Identity extends Handle {
      */
     public static Identity from(PrivateKey key, X509Certificate... chain) {
         Objects.requireNonNull(key, "key");
-        Objects.requireNonNull(chain, "chain");
-        for (X509Certificate cert : chain) {
-            Objects.requireNonNull(cert, "chain element");
-        }
+        Args.elements("chain", chain);
         if (chain.length == 0) {
             throw new IllegalArgumentException("Identity.from needs at least one certificate, leaf first");
         }
-        byte[] pkcs8 = key.getEncoded();
-        if (pkcs8 == null || !"PKCS#8".equals(key.getFormat())) {
-            if (pkcs8 != null) {
-                Arrays.fill(pkcs8, (byte) 0);
-            }
-            throw new IllegalArgumentException("this private key cannot be exported (no PKCS#8 encoding): "
-                    + "a key that never leaves its store, such as an Android Keystore key, needs a signer handle, "
-                    + "which weida does not have yet (docs/decisions/0047, case 2)");
-        }
-        byte[] keyPem = null;
+        byte[] keyPem = Pem.privateKey(key);
         try {
-            byte[][] ders = new byte[chain.length][];
-            for (int i = 0; i < chain.length; i++) {
-                try {
-                    ders[i] = chain[i].getEncoded();
-                } catch (CertificateEncodingException e) {
-                    throw new IllegalArgumentException(e);
-                }
-            }
-            byte[] certPem = Pem.encode("CERTIFICATE", ders);
-            keyPem = Pem.encode("PRIVATE KEY", pkcs8);
-            return fromPem(certPem, keyPem);
+            return fromPem(Pem.certificates(chain), keyPem);
         } finally {
-            Arrays.fill(pkcs8, (byte) 0);
-            if (keyPem != null) {
-                Arrays.fill(keyPem, (byte) 0);
-            }
+            Arrays.fill(keyPem, (byte) 0);
         }
     }
 
@@ -178,6 +153,10 @@ public final class Identity extends Handle {
 
     /** The certificate chain, leaf first, as Java certificates. Throws {@code TLS} when one does not parse. */
     public X509Certificate[] certificates() {
-        return Pem.certificates(certificatePem());
+        try {
+            return Pem.parseCertificates(certificatePem());
+        } catch (CertificateException e) {
+            throw WeidaException.tls(e.getMessage());
+        }
     }
 }
