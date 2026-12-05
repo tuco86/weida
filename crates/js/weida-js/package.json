@@ -11,7 +11,36 @@
   "homepage": "https://weida.doodleshnookie.net",
   "keywords": ["messaging", "quic", "broker", "async", "protocol"],
   "type": "module",
-  "exports": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./mqtt": {
+      "types": "./lib/mqtt.d.ts",
+      "default": "./lib/mqtt.js"
+    },
+    "./amqp": {
+      "types": "./lib/amqp.d.ts",
+      "default": "./lib/amqp.js"
+    },
+    "./nats": {
+      "types": "./lib/nats.d.ts",
+      "default": "./lib/nats.js"
+    },
+    "./nng": {
+      "types": "./lib/nng.d.ts",
+      "default": "./lib/nng.js"
+    },
+    "./zmq": {
+      "types": "./lib/zmq.d.ts",
+      "default": "./lib/zmq.js"
+    },
+    "./http": {
+      "types": "./lib/http.d.ts",
+      "default": "./lib/http.js"
+    }
+  },
   "types": "./lib/index.d.ts",
   "files": [
     "lib",
@@ -22,5 +51,23 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "peerDependencies": {
+    "weida-amqp": "0.0.0-dev",
+    "weida-http": "0.0.0-dev",
+    "weida-mqtt": "0.0.0-dev",
+    "weida-native-full": "0.0.0-dev",
+    "weida-nats": "0.0.0-dev",
+    "weida-nng": "0.0.0-dev",
+    "weida-zmq": "0.0.0-dev"
+  },
+  "peerDependenciesMeta": {
+    "weida-amqp": { "optional": true },
+    "weida-http": { "optional": true },
+    "weida-mqtt": { "optional": true },
+    "weida-native-full": { "optional": true },
+    "weida-nats": { "optional": true },
+    "weida-nng": { "optional": true },
+    "weida-zmq": { "optional": true }
   }
 }
