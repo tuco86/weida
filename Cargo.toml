@@ -28,6 +28,7 @@ members = [
     # and language bindings together (0013 §4.1).
     "crates/zmq/weida-zmtp",
     "crates/zmq/weida-zmq",
+    "crates/zmq/weida-zmq-c",
     "crates/zmq/weida-zmq-py",
     "crates/nng/weida-sp",
     "crates/nng/weida-nng",
