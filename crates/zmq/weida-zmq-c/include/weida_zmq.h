@@ -1784,7 +1784,7 @@ int weida_zmq_router_socket_as_device(const weida_zmq_router_socket *s,
 int weida_zmq_endpoint_parse(const char *text, weida_zmq_endpoint **out);
 
 /**
- * The canonical text (`Display`): what a bind reports for `tcp://*:*` is
+ * The canonical text (`Display`): a bind of the wildcard port reports
  * `tcp://0.0.0.0:49152` here, the one way to learn the port. NUL-terminated,
  * with its exact length in `len_out` (NULL allowed) (R7). Valid until the
  * handle is dropped; NULL for NULL.
@@ -5224,6 +5224,16 @@ int weida_zmq_subscription_read_message_form(const uint8_t *data,
                                              int *out_subscribe,
                                              const uint8_t **out_prefix,
                                              size_t *out_prefix_len);
+
+/**
+ * `upstream_share`: how many distinct prefixes of a table of `capacity`
+ * prefixes one subscriber may have forwarded upstream by
+ * `weida_zmq_xpub_socket_recv_forwarded`, the table's capacity divided by
+ * `WEIDA_ZMQ_UPSTREAM_SHARE_DIVISOR`, never less than
+ * `WEIDA_ZMQ_UPSTREAM_SHARE_FLOOR` and never more than the table itself.
+ * Pure.
+ */
+uint64_t weida_zmq_upstream_share(uint64_t capacity);
 
 /**
  * Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `XPubSocket::with_options`, and `XPubSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.

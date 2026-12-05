@@ -1473,6 +1473,8 @@ int weida_zmq_subscription_read_message_form(const uint8_t *data,
                                              const uint8_t **out_prefix,
                                              size_t *out_prefix_len);
 
+uint64_t weida_zmq_upstream_share(uint64_t capacity);
+
 int weida_zmq_xpub_socket_new(const weida_zmq_context *ctx,
                               const weida_zmq_socket_options *options,
                               weida_zmq_xpub_socket **out);

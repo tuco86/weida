@@ -49,6 +49,7 @@ mod split;
 mod subscriptions;
 #[cfg(test)]
 mod testing;
+mod upstream;
 mod values;
 mod xpubxsub;
 mod zap;
@@ -72,6 +73,7 @@ pub use pubsub::*;
 pub use reqrep::*;
 pub use split::*;
 pub use subscriptions::*;
+pub use upstream::*;
 pub use values::*;
 pub use xpubxsub::*;
 pub use zap::*;

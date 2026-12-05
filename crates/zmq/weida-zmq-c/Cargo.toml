@@ -45,6 +45,9 @@ weida-zmtp.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync"] }
 
 [dev-dependencies]
+# The independent ZeroMQ the interop tests and the C smoke's peer measure
+# against (pure Rust, no libzmq).
+zeromq.workspace = true
 # Waits that report instead of killing (B-389).
 weida-testkit.workspace = true
 # The paused clock of the unit tests that need a runtime.

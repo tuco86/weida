@@ -74,7 +74,7 @@ pub unsafe extern "C" fn weida_zmq_endpoint_parse(
     })
 }
 
-/// The canonical text (`Display`): what a bind reports for `tcp://*:*` is
+/// The canonical text (`Display`): a bind of the wildcard port reports
 /// `tcp://0.0.0.0:49152` here, the one way to learn the port. NUL-terminated,
 /// with its exact length in `len_out` (NULL allowed) (R7). Valid until the
 /// handle is dropped; NULL for NULL.
