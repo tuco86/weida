@@ -1,0 +1,42 @@
+[package]
+name = "weida-full-c"
+description = "libweida_full: weida and every protocol library behind one C ABI, as one dynamic library and one static archive"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Shipped as a library file and headers, not as a crate
+# (plans/protocol-libraries/README.md, rule 4).
+publish = false
+
+# The library is `libweida_full.so`, `libweida_full.dylib` or
+# `weida_full.dll`, linked with `-lweida_full`. It carries no code of its
+# own: it links the C crates below as rlibs, and a cdylib exports the
+# `#[no_mangle]` functions of the rlibs it links (checked by `exports.sh`).
+# The static `libweida_full.a`, which Go and Swift link, is built on demand
+# with `cargo rustc -p weida-full-c --lib --crate-type staticlib`
+# (.zeughaus-ci/build.sh), never as a manifest crate type: on Windows a third
+# crate type made the debug links fail on the PDB (LNK1201, see
+# `crates/weida-c/Cargo.toml`). Docs are off: there is nothing to document. The
+# install name and PDB of the library are set in `weida-zz-full-link`, not in a
+# build script here (its docs say why).
+[lib]
+name = "weida_full"
+crate-type = ["cdylib", "rlib"]
+doc = false
+doctest = false
+
+# Adding a protocol: one line here (above `weida-zz-full-link`, which stays
+# last: cargo orders link arguments by package name), one `use` in src/lib.rs,
+# smoke.sh.
+[dependencies]
+weida-c = { path = "../weida-c" }
+weida-mqtt-c = { path = "../mqtt/weida-mqtt-c" }
+weida-zz-full-link = { path = "../weida-zz-full-link" }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "forbid"

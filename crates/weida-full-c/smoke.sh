@@ -1,0 +1,56 @@
+#!/bin/sh
+# Builds libweida_full in release and runs the C smoke of every library it
+# carries, unchanged, against it: each smoke.c is compiled with
+# -Wall -Wextra -Werror against include/ (the copies header.sh verifies) and
+# linked with -lweida_full only. Then the error-record test of this crate.
+#
+# Adding a protocol: a `smoke` line below, plus the broker or peer the
+# protocol's own smoke.sh starts, if its smoke needs one.
+set -eu
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+export CARGO_TARGET_DIR
+
+cd "$root"
+crates/weida-full-c/header.sh --verify
+cargo build --release --locked -p weida-full-c
+cargo build --release --locked -p weida-mqtt-c --example smoke_broker
+
+release="$CARGO_TARGET_DIR/release"
+include="crates/weida-full-c/include"
+
+# smoke <name> <source> [extra cc flags]: compiles one smoke program.
+smoke() {
+    name="$1" source="$2"
+    shift 2
+    cc -std=c11 -Wall -Wextra -Werror "$@" -I "$include" "$source" \
+        -L "$release" -lweida_full -o "$CARGO_TARGET_DIR/weida-full-$name"
+}
+
+# run <program> [args]: runs one with the library path of this platform.
+run() {
+    case "$(uname -s)" in
+    Darwin) DYLD_LIBRARY_PATH="$release" "$@" ;;
+    *) LD_LIBRARY_PATH="$release" "$@" ;;
+    esac
+}
+
+smoke weida crates/weida-c/tests/c/smoke.c
+smoke easy crates/weida-c/tests/c/easy.c -pthread
+smoke mqtt crates/mqtt/weida-mqtt-c/tests/c/smoke.c
+smoke errors crates/weida-full-c/tests/c/errors.c
+
+run "$CARGO_TARGET_DIR/weida-full-weida"
+run "$CARGO_TARGET_DIR/weida-full-easy"
+run "$CARGO_TARGET_DIR/weida-full-errors"
+
+# mqtt: the loopback broker tells its port through a FIFO.
+scratch="$(mktemp -d)"
+broker=""
+trap '[ -z "$broker" ] || kill "$broker" 2>/dev/null || true; rm -rf "$scratch"' EXIT
+mkfifo "$scratch/port"
+"$release/examples/smoke_broker" >"$scratch/port" &
+broker=$!
+read -r port <"$scratch/port"
+run "$CARGO_TARGET_DIR/weida-full-mqtt" "$port"
