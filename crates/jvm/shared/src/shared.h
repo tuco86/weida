@@ -151,6 +151,38 @@ void free_strings(char **strings, jsize n);
  * exceeds a Java array. */
 jbyteArray bytes_of(JNIEnv *env, const uint8_t *data, size_t len);
 
+/* ---- byte arrays in (shared.c) ---- */
+
+/* Byte arrays held for one call into the library, which copies what it
+ * keeps: a null array is none (NULL, R7), an empty one a non-NULL pointer of
+ * length 0. The arrays are not copied: held_take pins each with
+ * GetPrimitiveArrayCritical. Every length is read when the array is added,
+ * before any is held, because between held_take and held_release the glue
+ * calls no JNI function at all (JNI forbids one while a critical array is
+ * held); so the glue makes its library call in between, which never blocks,
+ * and converts or throws only after held_release. */
+#define HELD_MAX 4
+
+struct held {
+    int n;
+    jbyteArray array[HELD_MAX];
+    jsize len[HELD_MAX];
+    void *critical[HELD_MAX];
+    const uint8_t *data[HELD_MAX];
+};
+
+/* Adds `array` (null for none), at most HELD_MAX per struct held; its index
+ * in the held arrays. */
+int held_add(JNIEnv *env, struct held *h, jbyteArray array);
+
+/* Holds every added array: h->data[i] and h->len[i] are array i's bytes and
+ * length (data NULL for a null array). False with an exception pending, none
+ * held. */
+bool held_take(JNIEnv *env, struct held *h);
+
+/* Releases every held array, unchanged (JNI_ABORT). */
+void held_release(JNIEnv *env, struct held *h);
+
 #if defined(__GNUC__)
 #pragma GCC visibility pop
 #endif
