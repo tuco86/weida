@@ -35,7 +35,9 @@ doctest = false
 # smoke.sh.
 [dependencies]
 weida-c = { path = "../weida-c" }
+weida-http-c = { path = "../http/weida-http-c" }
 weida-mqtt-c = { path = "../mqtt/weida-mqtt-c" }
+weida-nats-c = { path = "../nats/weida-nats-c" }
 weida-zz-full-link = { path = "../weida-zz-full-link" }
 
 [lints.rust]

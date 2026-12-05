@@ -10,8 +10,17 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 # Not a library of anything: a dependency of weida-full-c for its build script.
+# The name sorts after every `weida-<p>-c` on purpose: cargo gives a cdylib
+# the `rustc-cdylib-link-arg` lines of its dependencies' build scripts ordered
+# by package name, and the linker takes the last install name (macOS) and PDB
+# path (MSVC), which must be libweida_full's and not libweida_mqtt's
+# (measured; see build.rs).
 publish = false
 
+# No cdylib target here, although cargo warns ("may become an error",
+# rust-lang/cargo#9562) about the `rustc-cdylib-link-arg` of a build script
+# in a package without one on macOS and Windows: a cdylib of this package
+# would link with the same /PDB path as libweida_full.dll's.
 [lib]
 doc = false
 doctest = false
