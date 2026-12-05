@@ -254,7 +254,13 @@ stale. After an `EAGAIN` the descriptor stays unreadable until there is news.
 - For an op, the descriptor is readable exactly while its result is waiting.
 - For a try handle, it is readable from a wake until a try returns `EAGAIN`.
 
-**The descriptor** is created lazily, on the first `_fd` or the first blocking wait.
+**The descriptor** is created lazily, on the first `_fd` or the first blocking wait. Every later
+`_fd` returns the same descriptor and changes no readiness, so a caller may ask in every wait
+round. Only the first ask may raise it: in a protocol library, a try handle whose take starts
+only at a try (a take not yet started registers no waker) raises it then
+(`Tried::fd_raised_once`), so what arrived before the first try is not missed, and that first try
+may find nothing, the stale wake above. `libweida`'s try handles are not raised by asking; their
+callers try first ([poll.md](poll.md)).
 
 - Unix: `std::os::unix::net::UnixStream::pair()`, non-blocking.
 - Windows: a loopback TCP pair. Bind `127.0.0.1:0`, connect, and accept until the accepted

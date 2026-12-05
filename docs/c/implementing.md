@@ -119,7 +119,11 @@ outputs only after `out_ptr` passed. Release functions run in `guard_void`.
 **Tries** (R3a): a handle that holds a stream or a queue is a `Tried<State, Demo>`, and a call
 is `tried.attempt(timeout_ms, |state, cx| state.poll_something(cx))`. The mutex is held while
 polling and not while waiting. `Tried::arm` polls a source once without consuming it, so a
-source that produces before the first try still raises the descriptor.
+source that produces before the first try still raises the descriptor; its `_fd` is
+`Tried::fd`, which changes no readiness. A take that starts only at a try (`Lent`) registers no
+waker before it, so its `_fd` is `Tried::fd_raised_once`: the first ask raises the descriptor
+(that first try may find nothing, the stale wake R11 allows) and no later ask does, so a caller
+that asks in every wait round does not spin.
 
 **Ops** (R3b): an operation is `Op::<T, Demo>::start(reactor.exec(), async move { ... })`, the
 handle wrapping it implements `AsOp` (`type Output`, `type Lib = Demo`, `fn op(&self)`), and its
@@ -292,7 +296,7 @@ value the library will judge.
 | builder | `Mutex<Value>` and `impl Builder`; `create`, `update` and `try_update` of `weida_c_core::value` write the setters; the call that takes it copies it (`Builder::get`); NULL stands for the default where R7 says | `weida_mqtt_limits`, `weida_mqtt_connect_options` |
 | read only | the Rust value, with a `CText` made at construction for every string or bytes getter; a getter past the end returns -1 or NULL | `weida_mqtt_delivery`, `weida_mqtt_server_limits` |
 | shared state | the Rust handle (`Session` is `Clone` over shared state), shared by every connection that uses it | `weida_mqtt_session` |
-| try | `Tried<Lent<State, Item>>` for a `&mut self` receive (`events.rs`), `Tried<State>` for a `&self` one; its `_fd` raises the descriptor once (a take not yet started registers no waker) | `weida_mqtt_events` |
+| try | `Tried<Lent<State, Item>>` for a `&mut self` receive (`events.rs`), `Tried<State>` for a `&self` one; its `_fd` is `Tried::fd_raised_once` (a take not yet started registers no waker) | `weida_mqtt_events` |
 | op | `Op::start(reactor.exec(), async move { .. })`, the handle holds the `Reactor`; `AsOp` and the three exports | `weida_mqtt_client_publish_op` |
 
 A start function validates its handles and out-parameter with `out_ptr` **before** it spawns, and

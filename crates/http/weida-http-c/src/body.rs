@@ -78,10 +78,7 @@ pub unsafe extern "C" fn weida_http_body_reader_fd(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let r = unsafe { borrow(r) }?;
-        let fd = r.tried.fd()?;
-        // A take that has not started registers no waker, so a first try is
-        // what starts it.
-        r.tried.wake();
+        let fd = r.tried.fd_raised_once()?;
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, fd) };
         Ok(0)

@@ -326,13 +326,10 @@ impl<S: Reports, T> Held<S, T> {
 }
 
 impl<S: Receives<Item = T>, T: Send + 'static> Held<S, T> {
-    /// The readiness descriptor (R11), raised once when first asked for: a
-    /// take that has not started registers no waker, so a first try is what
-    /// starts it.
+    /// The readiness descriptor (R11), raised once when first asked for
+    /// ([`Tried::fd_raised_once`]).
     pub(crate) fn fd(&self) -> std::result::Result<i64, c_int> {
-        let fd = self.takes.fd()?;
-        self.takes.wake();
-        Ok(fd)
+        self.takes.fd_raised_once()
     }
 
     /// Receives within `timeout_ms` (R4). The take that gave up stays in
