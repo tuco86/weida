@@ -206,16 +206,14 @@ export function hasAddon(dir) {
  * dependency (each a package of this workspace) pinned to it; a package with
  * an addon gets a fresh lib/shared/, whatever the directory holds (publish-npm
  * packs a checkout that never ran build.sh); every prebuild present is
- * packed. `name`, when given, replaces the package's name (combine.mjs's
- * stand-in).
+ * packed.
  */
-export function pack(dir, version, name) {
+export function pack(dir, version) {
   if (!existsSync(join(dir, "prebuilds"))) {
     throw new Error(`${join(dir, "prebuilds")} is missing; run the package's build.sh (build.ps1) first`);
   }
   return withFresh("weida-js-pack-", (staging) => {
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-    manifest.name = name ?? manifest.name;
     manifest.version = version;
     for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
       manifest.peerDependencies[peer] = version;

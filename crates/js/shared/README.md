@@ -77,8 +77,9 @@ the loader reads it with a synchronous `require` and no package needs a top-leve
 would break `require` of an ES module).
 
 Two addons that open the same path share one instance of the library (`dlopen` and
-`LoadLibraryExW` count references by path), each with its own table: `combine.mjs` proves it with
-a round trip between two packages over an in-process bus, which exists only inside the library.
+`LoadLibraryExW` count references by path), each with its own table: a protocol package's
+`combination.mjs` proves it by what the process maps, exactly one weida library
+(`crates/js/weida-mqtt/combination.mjs`).
 
 ## An addon's C side
 
