@@ -76,9 +76,10 @@ A protocol package (WP-22 on) calls `load(ffi, dir, "weida_<p>", "weida_<p>", CA
 - **Waiting.** Every wait goes through `_wait.py`: blocking `call_sync(attempt, timeout)`, asyncio
   `Waiters` over the descriptor. A try handle that can lose a take to a cancel keeps the taken event and
   hands it out first; the loop that cannot watch a descriptor (Windows Proactor) has its own path, forced
-  on Linux in `tests/integration/test_proactor.py` by making `_proactor` answer yes. The two waits that
-  serve something besides one descriptor (`_events.py`, `_auth.py`) import `_proactor`, `_SLICE_MS`,
-  `_WINDOWS` and `_run_signal_handlers` from `_wait.py`; a package that has neither needs none of them.
+  on Linux in `tests/integration/test_proactor.py` by making `proactor` answer yes. The two waits that
+  serve something besides one descriptor (`_events.py`, `_auth.py`) import the public `proactor`,
+  `SLICE_MS`, `WINDOWS` and `run_signal_handlers` from `_wait.py` (documented in its docstring); a
+  package that has neither needs none of them.
 - **Tests.** `tests/unit/` runs under `pytest-socket` with sockets disabled and calls the library in
   process; `tests/integration/` has the broker fixture that skips with the command that starts it, scripted
   peers (`peer.py`: a socket and a few packets), throwaway certificates made with `openssl`

@@ -3,6 +3,13 @@ asyncio loop through the readiness descriptors (docs/c/README.md R4, R11).
 
 An *attempt* is a callable `attempt(timeout_ms) -> int` that calls one C try
 or op wait with its out-parameters already bound.
+
+Public beyond `call_sync`, `Waiters` and `call_async`, for a package whose
+waits serve something besides one descriptor (a request queue, a take that a
+cancel can lose): `WINDOWS` (whether this is Windows), `SLICE_MS` (the longest
+an attempt waits there, so Python can run its signal handlers),
+`run_signal_handlers()` (runs the pending handlers after an `EINTR`) and
+`proactor(loop)` (whether the loop cannot watch a descriptor).
 """
 
 import asyncio
@@ -17,13 +24,13 @@ from ._errors import AGAIN, INTERRUPTED, check
 
 Attempt = Callable[[int], int]
 
-_WINDOWS = sys.platform == "win32"
+WINDOWS = sys.platform == "win32"
 # Windows has no EINTR, so a blocked call never lets Python run its signal
 # handlers; there each attempt waits at most this long.
-_SLICE_MS = 100
+SLICE_MS = 100
 
 
-def _run_signal_handlers() -> None:
+def run_signal_handlers() -> None:
     """Runs the Python handlers of the signals pending for this process now,
     when this is the main thread (`PyErr_CheckSignals`, which
     `pthread_sigmask` calls after changing nothing). CPython would run them
@@ -45,14 +52,14 @@ def call_sync(attempt: Attempt, timeout: Optional[float]) -> int:
             ms = -1
         else:
             ms = max(0, math.ceil((deadline - time.monotonic()) * 1000))
-        if _WINDOWS and (ms < 0 or ms > _SLICE_MS):
-            ms = _SLICE_MS
+        if WINDOWS and (ms < 0 or ms > SLICE_MS):
+            ms = SLICE_MS
         rc = attempt(ms)
         if rc == INTERRUPTED:
-            _run_signal_handlers()
+            run_signal_handlers()
             continue
         if (
-            _WINDOWS
+            WINDOWS
             and rc == AGAIN
             and (deadline is None or time.monotonic() < deadline)
         ):
@@ -124,11 +131,11 @@ class Waiters:
                     self._unregister()
 
 
-def _proactor(loop: asyncio.AbstractEventLoop) -> bool:
+def proactor(loop: asyncio.AbstractEventLoop) -> bool:
     """Whether `loop` cannot watch a descriptor: `add_reader` raises
     `NotImplementedError` on the Windows Proactor loop."""
-    proactor = getattr(asyncio, "ProactorEventLoop", None)
-    return proactor is not None and isinstance(loop, proactor)
+    loop_class = getattr(asyncio, "ProactorEventLoop", None)
+    return loop_class is not None and isinstance(loop, loop_class)
 
 
 async def call_async(
@@ -139,7 +146,7 @@ async def call_async(
     thread, and a cancellation ends it through `on_cancel`, which drops the
     handle so that thread's wait returns `Closed`."""
     loop = asyncio.get_running_loop()
-    if not _proactor(loop):
+    if not proactor(loop):
         return await waiters.wait(attempt)
     try:
         return await loop.run_in_executor(None, call_sync, attempt, None)
