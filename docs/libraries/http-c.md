@@ -17,8 +17,14 @@ Verdicts: **present** (C function, proof), **refused**, **absent**. Tests are un
 | `BodyReader::chunk`, `collect`, `content_length`, `trailers` | `weida_http_body_reader_chunk`, `_collect`, `_content_length`, `_trailers` | present; `abi::a_body_past_the_cap_is_refused_with_the_cap_recorded`, `smoke.c` |
 | `BodyWriter::write`, `finish`, `finish_with_trailers` | `weida_http_body_writer_*` | present; `abi::a_response_without_a_length_streams_in_chunks_and_ends_with_trailers` |
 | `Fields` (10 fns) | `weida_http_fields_*` (builder), `weida_http_field_list_*` (get, get_all, iter, len) | present; `fields::tests::*` |
-| `Method` | method as a token string | present; `abi::what_the_library_refuses_fails_the_op_with_its_own_code`. `Method` constants absent: strings cannot be header constants |
-| `Status` | `u16`, `WEIDA_HTTP_STATUS_*`, `weida_http_status_is_*` | present; `values::tests::*` |
+| `Method::from_bytes` | the method string argument, judged by the op (`-WEIDA_HTTP_EENCODE`) | present; `abi::what_the_library_refuses_fails_the_op_with_its_own_code` |
+| `Method` constants (`GET`, ..., `CONNECT`), `as_str`, `Debug`, `Display` | — | absent: a string constant is not a header constant; the caller writes the token, and `exchange_method` returns it |
+| `Status::new`, `as_u16`, `is_informational`, `is_success`, `is_redirection` | the `u16` argument, `weida_http_response_status`, `weida_http_status_is_*` | present; `values::tests::a_status_is_classified_by_its_hundreds_and_refused_outside_its_range` |
+| `Status` constants (6) | `WEIDA_HTTP_STATUS_*` | present; `values::tests::the_status_constants_are_the_rust_librarys` |
+| `ResponseHead::new`, `ResponseHead` fields | `status` and `fields` arguments of `weida_http_responder_respond*`; `weida_http_response_status`, `_fields` | present; `abi::a_response_without_a_length_streams_in_chunks_and_ends_with_trailers` |
+| `Url::parse`, `authority`, `Url` fields | `weida_http_url_parse`, `_authority`, `_scheme`, `_host`, `_port`, `_path_and_query` | present; `url::tests::a_url_reads_back_its_parts_with_the_schemes_default_port` |
+| `Client` `Clone`, `Debug`; `Server` `Debug` | — | refused: handles are shared by reference counting (R5); no formatting at the ABI |
+| `Exchange::peer`, `head.scheme`, `head.authority`, `head.path`, `head.method` | `weida_http_exchange_peer`, `_scheme`, `_authority`, `_path`, `_method` | present; `abi::a_plain_request_reads_back_its_head_fields_and_body` (via the app), `smoke.c` |
 | `Version`, `Protocol`, `Scheme` | `WEIDA_HTTP_VERSION_*`, `_PROTOCOL_*`, `_SCHEME_*` | present; `values::tests::*` |
 | `Url` | `weida_http_url_*` | present; `url::tests::*` |
 | `RequestHead`, `ResponseHead` | exchange getters; `status` + fields arguments | present; refused as separate builders |

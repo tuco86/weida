@@ -382,10 +382,9 @@ fn a_status_the_library_refuses_fails_the_respond_and_spends_the_responder() {
         weida_http_exchange_drop(exchange);
     }
     let (rc, response) = finish_request(op);
-    // The dropped responder answered 500 before the connection ended.
-    if rc == 0 {
-        assert_eq!(reply(response).status, 500);
-    }
+    // The refused respond dropped the responder, which answers 500.
+    ok(rc);
+    assert_eq!(reply(response).status, 500);
     // SAFETY: live handles, dropped once.
     unsafe {
         weida_http_client_drop(client);
