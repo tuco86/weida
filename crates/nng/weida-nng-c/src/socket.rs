@@ -153,9 +153,9 @@ pub(crate) fn take<S: Send + 'static, T: Send + 'static>(
 }
 
 /// `_recv_fd`: the readiness descriptor of a receive, raised once when first
-/// asked for, so an item that arrived before the first try is not missed:
-/// a take that has not started registers no waker, so a first try is what
-/// starts it, and that first try may find nothing, which R11 allows.
+/// asked for ([`Tried::fd_raised_once`]), so an item that arrived before the
+/// first try is not missed: that first try may find nothing, which R11
+/// allows.
 ///
 /// # Safety
 ///
@@ -165,8 +165,7 @@ pub(crate) unsafe fn receiver_fd<S, T>(
     out: *mut i64,
 ) -> Result<c_int, c_int> {
     let out = out_ptr(out)?;
-    let fd = receiver.fd()?;
-    receiver.wake();
+    let fd = receiver.fd_raised_once()?;
     // SAFETY: `out` passed `out_ptr`.
     unsafe { write_out(out, fd) };
     Ok(0)

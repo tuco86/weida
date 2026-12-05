@@ -20,6 +20,8 @@ pub struct Tried<S, L> {
     state: Mutex<Option<S>>,
     signal: Arc<Signal>,
     dropped: AtomicBool,
+    /// Whether `fd_raised_once` was called: only its first call raises.
+    asked: AtomicBool,
     library: PhantomData<fn() -> L>,
 }
 
@@ -29,6 +31,7 @@ impl<S, L: Abi> Tried<S, L> {
             state: Mutex::new(Some(state)),
             signal: Signal::new(),
             dropped: AtomicBool::new(false),
+            asked: AtomicBool::new(false),
             library: PhantomData,
         }
     }
@@ -37,9 +40,26 @@ impl<S, L: Abi> Tried<S, L> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The readiness descriptor.
+    /// The readiness descriptor; asking for it changes no readiness. For a
+    /// source that is armed ([`Tried::arm`]), or whose callers try first.
     pub fn fd(&self) -> Result<i64, c_int> {
         self.signal.fd::<L>()
+    }
+
+    /// The readiness descriptor of a take that starts at its first try
+    /// (R11), raised by the first call and by no later one.
+    ///
+    /// A take that has not started registers no waker, so what arrived
+    /// before the first try would otherwise never raise the descriptor; the
+    /// first try starts the take and may find nothing, the stale wake R11
+    /// allows. Every later call leaves the readiness as it is, so a caller
+    /// may ask in every wait round without the descriptor staying readable.
+    pub fn fd_raised_once(&self) -> Result<i64, c_int> {
+        let fd = self.signal.fd::<L>()?;
+        if !self.asked.swap(true, Ordering::AcqRel) {
+            self.signal.raise();
+        }
+        Ok(fd)
     }
 
     /// Runs `f` on the state without polling: a synchronous accessor.
@@ -314,5 +334,37 @@ mod tests {
         );
         assert_eq!(tried.attempt(0, lent_take), Ok(8));
         assert_eq!(tried.attempt(0, lent_take), Err(-EAGAIN));
+    }
+
+    mod io {
+        use super::*;
+
+        const WAIT: Duration = Duration::from_secs(5);
+
+        fn readable(fd: i64) -> bool {
+            wait_readable::<Test>(fd, 0).expect("a poll of a live descriptor")
+        }
+
+        #[test]
+        fn only_the_first_ask_raises_the_descriptor() {
+            let tried = Tried::<_, Test>::new(Source::default());
+            let fd = tried.fd_raised_once().expect("a descriptor");
+            weida_testkit::poll_until("the first ask raises it", WAIT, || readable(fd));
+
+            assert_eq!(tried.attempt(0, take), Err(-EAGAIN));
+            assert_eq!(tried.fd_raised_once(), Ok(fd));
+            assert_eq!(tried.fd_raised_once(), Ok(fd));
+            assert!(
+                !readable(fd),
+                "asking again after a try that found nothing raises nothing"
+            );
+
+            let waker = tried
+                .with(|s| s.waker.take())
+                .expect("open")
+                .expect("the pending poll kept a waker");
+            waker.wake();
+            weida_testkit::poll_until("news raises it", WAIT, || readable(fd));
+        }
     }
 }

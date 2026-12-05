@@ -270,7 +270,9 @@ impl<T: Send + 'static, E: Send + 'static> Held<T, E> {
         Ok(out)
     }
 
-    /// The readiness descriptor (R11), raised once when first asked for.
+    /// The readiness descriptor (R11), armed: asking starts the take when
+    /// none is in flight, so an event that came before the first try raises
+    /// it, and asking never raises it by itself.
     pub(crate) fn fd(&self) -> Result<i64, c_int> {
         let start = self.start;
         self.takes.arm(|takes, cx| takes.arm(cx, start))?;

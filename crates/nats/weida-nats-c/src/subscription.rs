@@ -190,10 +190,7 @@ pub unsafe extern "C" fn weida_nats_subscription_fd(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        let fd = s.tried.fd()?;
-        // A take that has not started registers no waker, so a first try is
-        // what starts it.
-        s.tried.wake();
+        let fd = s.tried.fd_raised_once()?;
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, fd) };
         Ok(0)
