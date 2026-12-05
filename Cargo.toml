@@ -29,29 +29,21 @@ members = [
     "crates/zmq/weida-zmtp",
     "crates/zmq/weida-zmq",
     "crates/zmq/weida-zmq-c",
-    "crates/zmq/weida-zmq-py",
     "crates/nng/weida-sp",
     "crates/nng/weida-nng",
     "crates/nng/weida-nng-c",
-    "crates/nng/weida-nng-py",
     "crates/mqtt/weida-mqtt-codec",
     "crates/mqtt/weida-mqtt",
     "crates/mqtt/weida-mqtt-c",
-    "crates/mqtt/weida-mqtt-py",
     "crates/amqp/weida-amqp-codec",
     "crates/amqp/weida-amqp",
     "crates/amqp/weida-amqp-c",
-    "crates/amqp/weida-amqp-py",
     "crates/nats/weida-nats-codec",
     "crates/nats/weida-nats",
     "crates/nats/weida-nats-c",
-    "crates/nats/weida-nats-py",
     "crates/http/weida-http-codec",
     "crates/http/weida-http",
     "crates/http/weida-http-c",
-    # The shared PyO3 foundation every Python binding sits on, with nothing
-    # protocol-specific in it (0014 §2).
-    "crates/py/weida-py-core",
     # The OpenBao client and the identity sources it drives, in its own
     # crate because of the two dependencies below
     # ([decisions/0032](docs/decisions/0032-identity-sources-and-the-handoff.md) §4.3).
@@ -80,8 +72,8 @@ keywords = ["messaging", "quic", "broker", "async", "protocol"]
 categories = ["network-programming", "asynchronous"]
 
 [workspace.lints.rust]
-# Inherited with `[lints] workspace = true`. `weida-winpipe` and the PyO3 crates
-# cannot forbid it and carry their own table.
+# Inherited with `[lints] workspace = true`. `weida-winpipe` and the C ABI
+# crates cannot forbid it and carry their own table.
 unsafe_code = "forbid"
 
 [workspace.dependencies]
@@ -94,7 +86,6 @@ weida-zmtp = { path = "crates/zmq/weida-zmtp", version = "0.1.0-alpha.18-dev" }
 weida-zmq = { path = "crates/zmq/weida-zmq", version = "0.1.0-alpha.18-dev" }
 weida-sp = { path = "crates/nng/weida-sp", version = "0.1.0-alpha.18-dev" }
 weida-nng = { path = "crates/nng/weida-nng", version = "0.1.0-alpha.18-dev" }
-weida-py-core = { path = "crates/py/weida-py-core", version = "0.1.0-alpha.18-dev" }
 weida-amqp-codec = { path = "crates/amqp/weida-amqp-codec", version = "0.1.0-alpha.18-dev" }
 weida-mqtt-codec = { path = "crates/mqtt/weida-mqtt-codec", version = "0.1.0-alpha.18-dev" }
 weida-mqtt = { path = "crates/mqtt/weida-mqtt", version = "0.1.0-alpha.18-dev" }
@@ -218,12 +209,6 @@ crypto_box = "0.9"
 crypto_secretbox = { version = "0.1", default-features = false, features = ["alloc", "salsa20"] }
 curve25519-dalek = { version = "4", default-features = false, features = ["precomputed-tables", "zeroize"] }
 zeroize = "1"
-# The Python bindings' one foreign dependency: CPython through PyO3.
-# `abi3-py39` is the limited API, so one wheel covers every CPython from 3.9
-# on, which is what the bindings' registry metadata promises. The bindings
-# hold this version in common because two PyO3 versions in one interpreter
-# cannot share a type object.
-pyo3 = { version = "0.29", features = ["abi3-py39"] }
 # Tests, benches and examples only.
 # Also an optional dependency of `weida` (the `generate` feature) and a normal
 # dependency of `weida-openbao`; the entry lives here because every use shares

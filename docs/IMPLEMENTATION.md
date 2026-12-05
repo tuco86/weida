@@ -410,7 +410,7 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
 
 - weida for Python (`crates/py/weida-py`) is cffi in ABI mode over `libweida`, one
   `py3-none-<platform>` wheel per platform, with a synchronous surface and `weida.asyncio`
-  ([libraries/weida-py.md](libraries/weida-py.md)). It replaced the PyO3 `weida-py` and the
+  ([libraries/weida-py.md](libraries/weida-py.md)). It replaced the earlier compiled `weida-py` and the
   `weida::blocking` facade that one sat on. The `c-abi-linux-*` jobs build the wheel with
   `libweida` and hand both on; the `python-linux-*` jobs retag that wheel
   `manylinux_2_<glibc>` and run its tests on CPython 3.14, free-threaded CPython 3.14t and
@@ -471,14 +471,10 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   `SecCertificate` and `SecKey`. The `swift-darwin-arm64` job runs the unit tests on atik, and
   on the nightly and tags builds every slice, runs the QUIC tests and links the test bundle for
   iOS and the simulator.
-- `weida-zmq-py`, `weida-nng-py`, `weida-mqtt-py`, `weida-amqp-py` and `weida-nats-py` bind the
-  first five libraries, each following its own library, with an asyncio and a synchronous
-  surface on `weida-py-core` (`crates/py/weida-py-core`), the shared PyO3 foundation
-  ([0014](decisions/0014-parallel-libraries.md) §2): one exception class per error variant, the
-  bridge that drives a Rust future on the caller's event loop — it polls once inline and spawns
-  only a future that has to wait, so a ready operation costs no loop wakeup (§4.15) — and the
-  `bytes` boundary (§4.14). One `abi3` wheel serves CPython 3.9 and up. `weida-http-py` is
-  filed as B-371.
+- `weida-zmq-py`, `weida-nng-py`, `weida-mqtt-py`, `weida-amqp-py` and `weida-nats-py` are
+  cffi packages over `libweida_<p>` of the C ABI (decision 0049), with an asyncio and a
+  synchronous surface and one exception class per error variant; each builds a
+  `py3-none-<platform>` wheel with `package.sh`. `weida-http-py` is filed as B-371.
 
 **Not built:** the rest of weida in the C ABI (0045 §5), and a binding for any language but
 Python, JavaScript, the JVM, Erlang/Elixir, Go and Swift
@@ -1095,40 +1091,10 @@ with the send loop timed, run through `run_jobs` on `check-windows-amd64`).
 
 ### 4.14 What a payload costs crossing into Python
 
-The number [0014](decisions/0014-parallel-libraries.md) §2 asks for by name: the `bytes`
-boundary of `weida-py-core` "avoids a copy where PyO3 allows it and measures the copy where
-it does not". Release profile, `bytes` objects of four sizes, the GIL held throughout as it is
-during a real conversion.
-
-`cargo bench -p weida-py-core --bench bytes_boundary -- --warm-up-time 1 --measurement-time 3`
-
-| Direction | 0 B | 64 B | 1 KiB | 1 MiB |
-| --- | --- | --- | --- | --- |
-| Python → Rust, **borrowed** (`payload`) | **16.5 ns** | **16.7 ns** | **17.0 ns** | **16.9 ns** |
-| Python → Rust, owned (`payload_of`) | **11.0 ns** | **18.7 ns** | **28.9 ns** | **19.19 µs** |
-| Rust → Python (`py_bytes`) | **6.5 ns** | **14.3 ns** | **42.8 ns** | **18.93 µs** |
-
-**The borrowed row is flat, and that is the proof rather than the claim.** 16.5 ns at zero
-bytes and 16.9 ns at a mebibyte is a reference count and a type check; nothing is copied, so
-nothing grows with the payload. That is the path a binding takes when it only *reads* a
-payload — a subscription prefix, a key, a length — and `weida-zmq-py` takes it for every
-`subscribe`.
-
-**The two copies that remain are forced, one by each language.** A `weida_zmq::Message` owns
-a `Vec<u8>` because a frame outlives the call that queued it and is written by a reactor
-thread long after, and CPython's allocation cannot become a Rust one: that is the owned row.
-A CPython `bytes` object owns its storage inside its own allocation and no API — limited or
-otherwise — adopts a foreign buffer: that is the Rust → Python row. At 1 MiB both are
-~19 µs, i.e. **~55 GiB/s**, which is a `memcpy` and an allocation and nothing else; the
-small sizes are the object, not the bytes.
-
-**What is deliberately not done.** A `memoryview` over Rust-owned bytes would make the
-Rust → Python direction zero-copy, and it is not used: the buffer protocol entered CPython's
-limited API in 3.11 while the wheel is `abi3` from 3.9, so it would be a zero-copy path
-that exists on some interpreters and not others — a performance cliff rather than a feature.
-The cost of not having it is the last column, 19 µs per mebibyte, against a 1 MiB local
-round trip that §4.13 measures at 144 µs *inproc*: **about 13 %** of the cheapest
-transport weida has, and proportionally less on anything that crosses a socket.
+The earlier compiled Python bindings had a measured `bytes` boundary (a borrowed read of 16-17 ns at every size,
+one forced copy each way, about 19 µs per mebibyte). It went with them: the Python packages
+are cffi over the C ABI, where a payload crosses as a pointer and a length and Python copies
+it once into or out of a `bytes` object. The round trip they cost is §4.15.
 
 ### 4.15 What a Python round trip costs against the Rust one
 
@@ -1570,14 +1536,6 @@ Recorded deliberately, not discovered later. Each entry was checked against the 
   `Stream`.** Each defines `Stream` in `transport.rs`: an enum over a `TcpStream` and a boxed
   `tokio_rustls` client stream (`weida-http` adds the server stream), with the same `AsyncRead`
   and `AsyncWrite` impls.
-- **The Python bindings still duplicate some plumbing.** The lease (`Slot`/`Lease`, and
-  `Retirable` for a slot whose handle leaves when a socket is split), the seconds validation
-  (`weida_py_core::duration`), the Ctrl-C-aware blocking wait
-  (`weida_py_core::interruptible`) and the cached `bytes` getter (`LazyBytes`) live in
-  `weida-py-core`, and all five PyO3 bindings use them; `weida-zmq-py` keeps one `seconds`
-  helper of its own in `options.rs`, for libzmq's `None` sentinel. `weida-nats-py` and
-  `weida-amqp-py` each drive their synchronous surface through a `drive` of their own, where
-  the other three bind their library's `blocking` facade.
 - **Decision 0016's refusal is not enforced.** [0016](decisions/0016-conflation.md) §4.5 says
   `Coalesce` backpressure and `PerProducer(reassemble)` ordering are refused together at
   configuration time. `GuaranteeSet::validate` (`crates/protocol/src/header.rs`) checks the

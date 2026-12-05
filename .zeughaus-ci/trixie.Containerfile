@@ -1,8 +1,7 @@
 # The image the Linux builds, checks and the publish job run in: Debian 13
 # with what the workspace links and the gate's toolchain parts.
-# - python3-dev: the `*-py` crates' test binaries link libpython.
-# - python3-venv: the `c-abi-linux-amd64` job's virtualenv for the cffi
-#   package `crates/py/weida-py`.
+# - python3-venv: the Python jobs' virtualenvs for the cffi packages
+#   `crates/py/weida-py` and the protocol packages.
 # - jq: publish.sh reads `cargo metadata`.
 # - cmake, clang, libclang-dev, libzmq3-dev, pkg-config: the doc step's
 #   `--all-features` builds `nng-sys` and `zmq-sys`.
@@ -13,7 +12,7 @@ FROM docker.io/library/rust:1.100.1-trixie
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        python3-dev python3-venv jq pkg-config cmake clang libclang-dev libzmq3-dev \
+        python3-venv jq pkg-config cmake clang libclang-dev libzmq3-dev \
     && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add clippy rustfmt rust-src

@@ -1,23 +1,19 @@
-//! One guard for every crate that allows `unsafe`, and for every crate that
+//! One guard for every crate that may write `unsafe`, and for every crate that
 //! says nothing about it.
 //!
 //! Most crates here inherit `unsafe_code = "forbid"` from the workspace lint
-//! table and are done. Six cannot:
-//! a PyO3 crate's `#[pyclass]`, `#[pymethods]` and `#[pyfunction]` expand to
-//! `unsafe impl`s of PyO3's type-object traits, and the lint does not care
-//! that the code came from a macro. So those manifests set
-//! `unsafe_code = "allow"`, each under a comment asserting that **no `unsafe`
-//! is written by hand in this crate**, and this test is what stands behind
-//! that claim for every one of them. (`weida-winpipe`, the Win32 FFI crate,
-//! is the one crate that writes `unsafe` by hand on purpose; its manifest
-//! says so and narrows the lint to `unsafe_op_in_unsafe_fn`.)
+//! table and are done. The C ABI crates (`weida-c`, `weida-c-core`, every
+//! `weida-<p>-c`, `weida-full-c`) and `weida-winpipe`, the Win32 FFI crate,
+//! write `unsafe` by hand on purpose; their manifests narrow the lint to
+//! `unsafe_op_in_unsafe_fn`. This test pins that set, so a crate cannot join
+//! it unnoticed.
 //!
 //! The shape matters more than the coverage. This is **one test that walks the
-//! manifests** rather than seven copies of one test, so a crate that gains the
-//! allowance tomorrow is covered by the fact of having it: nobody has to
-//! remember to copy a file. The same walk catches the other way a guarantee
-//! goes quiet — a crate whose manifest says *nothing*, which permits `unsafe`
-//! by default and claims nothing at all.
+//! manifests** rather than a copy per crate, so a crate added tomorrow is
+//! covered by the fact of existing: nobody has to remember to copy a file. The
+//! same walk catches the other way a guarantee goes quiet — a crate whose
+//! manifest says *nothing*, which permits `unsafe` by default and claims
+//! nothing at all.
 //!
 //! Two deliberate exclusions:
 //!
@@ -124,9 +120,8 @@ fn sources(dir: &Path) -> Vec<PathBuf> {
 
 /// Lines that write `unsafe` by hand, as `path:line: text`.
 ///
-/// Line comments are skipped because the word appears in prose — this file's
-/// own documentation explains what PyO3's macros expand to, and a doc comment
-/// is not code.
+/// Line comments are skipped because the word appears in prose, and a doc
+/// comment is not code.
 fn hand_written_unsafe(file: &Path) -> Vec<String> {
     let source = fs::read_to_string(file).expect("readable Rust source");
     let mut offenders = Vec::new();
@@ -142,36 +137,74 @@ fn hand_written_unsafe(file: &Path) -> Vec<String> {
     offenders
 }
 
-/// The claim six manifests make, tested once for all of them.
+/// The crates that write `unsafe` by hand on purpose: the C ABI crates, whose
+/// every export is an `unsafe extern "C" fn`, and the Win32 FFI crate. Their
+/// manifests narrow the lint to `unsafe_op_in_unsafe_fn` instead of forbidding
+/// `unsafe_code`.
+const FFI_CRATES: &[&str] = &[
+    "weida-amqp-c",
+    "weida-c",
+    "weida-c-core",
+    "weida-full-c",
+    "weida-http-c",
+    "weida-mqtt-c",
+    "weida-nats-c",
+    "weida-nng-c",
+    "weida-winpipe",
+    "weida-zmq-c",
+];
+
+/// The set of crates that may write `unsafe` is the FFI set above and no
+/// other: no manifest allows it by name, and any new crate that narrows the
+/// lint without being listed here fails this test.
 #[test]
-fn no_crate_that_allows_unsafe_writes_any_by_hand() {
+fn only_the_ffi_crates_may_write_unsafe() {
     let root = workspace_root();
-    let allowing: Vec<PathBuf> = manifests(&root)
-        .into_iter()
-        .filter(|manifest| stance(manifest) == Stance::Allow)
-        .collect();
+    let mut ffi = Vec::new();
+    for manifest in manifests(&root) {
+        let name = package_name(&manifest);
+        match stance(&manifest) {
+            Stance::Allow => panic!("{name} sets `unsafe_code = \"allow\"`"),
+            Stance::Ffi => ffi.push(name),
+            Stance::Forbid | Stance::Silent => {}
+        }
+    }
+    ffi.sort();
+    assert_eq!(ffi, FFI_CRATES, "the crates that narrow the unsafe lint");
+}
 
-    assert!(
-        allowing.len() >= 6,
-        "the six PyO3 crates set the allowance; this walk found {}: {allowing:?}",
-        allowing.len()
-    );
+/// The package name of a manifest.
+fn package_name(manifest: &Path) -> String {
+    let text = fs::read_to_string(manifest).expect("a readable manifest");
+    text.lines()
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("name = \"")
+                .and_then(|rest| rest.strip_suffix('"'))
+        })
+        .expect("a package name")
+        .to_owned()
+}
 
+/// Every crate that does not narrow the lint forbids `unsafe_code`, and so
+/// writes none by hand. The lint itself enforces that at compile time; this
+/// walk checks the source text as well, so a `#![allow(unsafe_code)]` inside
+/// a crate cannot slip through.
+#[test]
+fn no_forbidding_crate_writes_any_by_hand() {
+    let root = workspace_root();
     let mut scanned = 0usize;
     let mut offenders = Vec::new();
-    for manifest in &allowing {
+    for manifest in manifests(&root) {
+        if stance(&manifest) != Stance::Forbid {
+            continue;
+        }
         let src = manifest
             .parent()
             .expect("a manifest has a directory")
             .join("src");
-        let files = sources(&src);
-        assert!(
-            !files.is_empty(),
-            "{} allows unsafe and has no source to check",
-            manifest.display()
-        );
-        scanned += files.len();
-        for file in files {
+        for file in sources(&src) {
+            scanned += 1;
             offenders.extend(hand_written_unsafe(&file));
         }
     }
@@ -182,9 +215,7 @@ fn no_crate_that_allows_unsafe_writes_any_by_hand() {
     );
     assert!(
         offenders.is_empty(),
-        "unsafe is written by hand in {} crate(s) whose manifests allow it only for PyO3's \
-         macro expansion:\n{}",
-        allowing.len(),
+        "unsafe is written by hand in crates that forbid it:\n{}",
         offenders.join("\n")
     );
 }
