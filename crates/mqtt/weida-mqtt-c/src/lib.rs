@@ -34,7 +34,6 @@
 #![allow(non_camel_case_types)]
 
 mod auth;
-mod builder;
 mod client;
 mod context;
 mod error;

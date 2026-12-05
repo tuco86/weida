@@ -7,14 +7,14 @@ use std::sync::Mutex;
 use weida_c_core::{borrow, bytes, cstr, guard, guard_or, guard_void, out_ptr, release, write_out};
 use weida_mqtt_rs::{ConnectOptions, WillMessage};
 
-use crate::builder::{
-    Builder, create, ms, optional, optional_bytes, optional_str, try_update, update,
-    value_or_default,
-};
 use crate::error::fail;
 use crate::limits::weida_mqtt_limits;
 use crate::tls::weida_mqtt_tls_client;
 use crate::values::qos;
+use weida_c_core::value::{
+    Builder, create, ms, optional, optional_bytes, optional_str, try_update, update,
+    value_or_default,
+};
 
 /// The Will (`WillMessage`) under construction: one setter per field. Set on
 /// the connection options with `weida_mqtt_connect_options_set_will`, which

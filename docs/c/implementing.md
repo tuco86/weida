@@ -18,7 +18,7 @@ builds, so the template cannot rot.
 | `poll` | `poll` and the layout of `PollItem` | R11 |
 | `request` | the request queue and its blocking bridge | below |
 | `reactor` | `Reactor`, the context base | R12, R13 |
-| `value` | `count`, `ms`, `optional`, `wire`, `Builder` | R7 |
+| `value` | `count`, `ms`, `optional`, `wire`, `Builder`, and the builder helpers `create`, `update`, `try_update`, `value_or_default`, `optional_str`, `optional_bytes` | R7 |
 | `tls` (feature `tls`) | `ClientTlsBuilder`, `ServerTlsBuilder` and the rustls configurations they build | below |
 
 ## One library, one `Abi`
@@ -249,7 +249,7 @@ crates/<family>/weida-<p>-c/
   src/lib.rs                             module table, `mod x; pub use x::*;`
   src/error.rs                           the marker, the codes, the `Abi` impl
   src/machinery.rs                       the template of this page, with the prefix
-  src/builder.rs  src/op.rs              private helpers (below)
+  src/op.rs                              the `Op<T>` alias (the only private helper)
   src/values.rs                          enumerations and reason-code constants
   src/<area>.rs                          one module per area of the Rust API
   tests/main.rs  tests/io/abi.rs  tests/io/broker.rs  tests/c/smoke.c
@@ -286,7 +286,7 @@ value the library will judge.
 
 | Kind | Pattern | Example |
 | --- | --- | --- |
-| builder | `Mutex<Value>` and `impl Builder`; `create`, `update` and `try_update` of `builder.rs` write the setters; the call that takes it copies it (`Builder::get`); NULL stands for the default where R7 says | `weida_mqtt_limits`, `weida_mqtt_connect_options` |
+| builder | `Mutex<Value>` and `impl Builder`; `create`, `update` and `try_update` of `weida_c_core::value` write the setters; the call that takes it copies it (`Builder::get`); NULL stands for the default where R7 says | `weida_mqtt_limits`, `weida_mqtt_connect_options` |
 | read only | the Rust value, with a `CText` made at construction for every string or bytes getter; a getter past the end returns -1 or NULL | `weida_mqtt_delivery`, `weida_mqtt_server_limits` |
 | shared state | the Rust handle (`Session` is `Clone` over shared state), shared by every connection that uses it | `weida_mqtt_session` |
 | try | `Tried<Lent<State, Item>>` for a `&mut self` receive (`events.rs`), `Tried<State>` for a `&self` one; its `_fd` raises the descriptor once (a take not yet started registers no waker) | `weida_mqtt_events` |
@@ -303,11 +303,12 @@ whose Rust crate has its own context type makes it on the reactor with the react
 and the Rust constructors `new` and `with_handle` have no counterpart; a crate with no context
 type uses the `Reactor` directly.
 
-**Private helpers a crate keeps for itself.** `builder.rs` (`create`, `update`, `try_update`,
-`value_or_default`, `optional_str`, `optional_bytes`) and `op.rs` (the `Op<T>` alias over the
-core's) are the same in every crate; they are copied rather than moved into the core because the
-core is shared by `libweida`, whose own `config.rs` already has the first three. A later change
-may move them there.
+**Private helpers a crate keeps for itself.** Only `op.rs`, the `Op<T>` alias over the core's `Op`
+(`pub(crate) type Op<T> = weida_c_core::Op<T, <Marker>>`), which the exports name and the core
+cannot. The builder helpers are the core's, imported from `weida_c_core::value`: `create`,
+`update`, `try_update`, `value_or_default`, `optional_str` and `optional_bytes`, with
+`Builder`, `count`, `ms`, `optional`, `out_of_range` and `wire`. `libweida`'s `config.rs` uses
+the same ones.
 
 **Tests.** Each module ends in a `mod tests` of the unit tier, named for what it proves: the
 mapping at the Rust level (every variant has its own code and a description, every setter lands on

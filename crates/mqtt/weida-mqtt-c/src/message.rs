@@ -10,10 +10,12 @@ use weida_c_core::{
 };
 use weida_mqtt_rs::{Bytes, Delivery, Message, RetainedOrigin};
 
-use crate::builder::{Builder, ms, optional, optional_bytes, optional_str, try_update, update};
 use crate::error::fail;
 use crate::limits::weida_mqtt_server_limits;
 use crate::values::{payload_format, payload_format_wire, qos, qos_wire};
+use weida_c_core::value::{
+    Builder, ms, optional, optional_bytes, optional_str, try_update, update,
+};
 
 /// `RetainedOrigin::Retained`: the server's retained-message cache.
 pub const WEIDA_MQTT_ORIGIN_RETAINED: c_int = 0;

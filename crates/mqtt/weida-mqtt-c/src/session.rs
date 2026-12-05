@@ -9,9 +9,9 @@ use weida_c_core::{
 };
 use weida_mqtt_rs::Session;
 
-use crate::builder::value_or_default;
 use crate::limits::weida_mqtt_limits;
 use crate::subscription::weida_mqtt_subscriptions;
+use weida_c_core::value::value_or_default;
 
 /// A session (`Session`): the unacknowledged exchanges and the mirror of the
 /// subscriptions, keyed by the Client Identifier. Hand the same session to

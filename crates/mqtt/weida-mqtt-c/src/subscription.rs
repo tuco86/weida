@@ -11,10 +11,10 @@ use weida_c_core::{
 };
 use weida_mqtt_rs::{Subscription, Subscriptions};
 
-use crate::builder::{Builder, try_update, update};
 use crate::error::fail;
 use crate::limits::weida_mqtt_server_limits;
 use crate::values::{qos, qos_wire, retain_handling, retain_handling_wire};
+use weida_c_core::value::{Builder, try_update, update};
 
 /// A filter to subscribe with, and its options (`Subscription`) under
 /// construction. The subscribe functions copy it.
@@ -353,7 +353,9 @@ pub unsafe extern "C" fn weida_mqtt_subscriptions_identifier(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        let record = s.record(index).ok_or_else(crate::builder::out_of_range)?;
+        let record = s
+            .record(index)
+            .ok_or_else(weida_c_core::value::out_of_range)?;
         let Some(id) = record.identifier else {
             return Ok(0);
         };

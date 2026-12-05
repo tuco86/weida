@@ -8,8 +8,8 @@ use weida_c_core::tls::{ClientTlsBuilder, Verify};
 use weida_c_core::{borrow, bytes, cstr, guard, guard_void, release};
 use weida_mqtt_rs::{Error, TlsOptions};
 
-use crate::builder::{Builder, create, wire};
 use crate::error::fail;
+use weida_c_core::value::{Builder, create, wire};
 
 /// Check the server's certificate: the chain must lead to a trust anchor and
 /// name the server. The default.

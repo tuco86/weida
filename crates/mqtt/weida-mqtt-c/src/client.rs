@@ -13,7 +13,6 @@ use weida_c_core::{
 use weida_mqtt_rs::{Client, Completion, Events, Session, Subscription};
 
 use crate::auth::weida_mqtt_auth_queue;
-use crate::builder::{Builder, ms, optional, out_of_range};
 use crate::context::weida_mqtt_context;
 use crate::error::{Mqtt, fail};
 use crate::events::weida_mqtt_events;
@@ -25,6 +24,7 @@ use crate::output::{weida_mqtt_reason_codes, weida_mqtt_text};
 use crate::session::weida_mqtt_session;
 use crate::subscription::{weida_mqtt_subscription, weida_mqtt_subscriptions};
 use crate::values::{completion_wire, disconnect_reason, resumption_wire};
+use weida_c_core::value::{Builder, ms, optional, out_of_range};
 
 /// The application's end of one connection (`Client`): every call on it is
 /// thread-safe (R5), and an operation is an op (R3b) that holds the client

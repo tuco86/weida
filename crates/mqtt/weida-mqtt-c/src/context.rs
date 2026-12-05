@@ -5,8 +5,8 @@ use std::ffi::c_int;
 
 use weida_c_core::{Reactor, guard, guard_void, into_handle, out_ptr, release, write_out};
 
-use crate::builder::count;
 use crate::error::fail;
+use weida_c_core::value::count;
 use weida_mqtt_rs::Context;
 
 /// The reactor every client of it runs on (`Context::owned`): the core's

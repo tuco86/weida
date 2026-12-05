@@ -12,9 +12,9 @@ use weida_mqtt_rs::{
     MAX_TIMEOUT, MAX_TOPIC_BYTES, ServerLimits,
 };
 
-use crate::builder::{Builder, count, create, update};
 use crate::error::fail;
 use crate::values::{feature, qos_wire};
+use weida_c_core::value::{Builder, count, create, update};
 
 /// `DEFAULT_RECEIVE_MAXIMUM`: `Receive Maximum` when the property is absent.
 pub const WEIDA_MQTT_DEFAULT_RECEIVE_MAXIMUM: u16 = 65_535;
