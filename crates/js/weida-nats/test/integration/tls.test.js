@@ -1,7 +1,7 @@
 // TLS against a scripted peer that speaks TLS with node:tls and the
-// throwaway certificates of tls-material.js: what is trusted, what is
-// refused, and what the client says about it. The Python package's
-// tests/integration/test_tls.py.
+// throwaway certificates of crates/js/shared/testing/tls-material.js: what
+// is trusted, what is refused, and what the client says about it. The Python
+// package's tests/integration/test_tls.py.
 //
 // The peer sends an INFO that says `tls_required`, upgrades the connection in
 // place when the client starts the handshake, answers a CONNECT and a PING
@@ -15,8 +15,8 @@ import { pathToFileURL } from "node:url";
 
 import * as nats from "../../lib/index.js";
 import { buildTls } from "../../lib/arguments.js";
+import { CLIENT_SUBJECT, certificates } from "../../../shared/testing/tls-material.js";
 import { bytes, textOf } from "./scripted.js";
-import { certificates } from "./tls-material.js";
 import { Server } from "./tls-peer.js";
 import { scenario } from "./waits.js";
 
@@ -155,8 +155,8 @@ scenario("a client identity is presented when the server asks for one", needsOpe
       assert.equal(conn.state().isUsable, true);
       await conn.close();
     }
-    assert.equal(server.seen[0].clientCertificate.subject.CN, "weida-nats-test-client");
-    assert.equal(server.seen[1].clientCertificate.subject.CN, "weida-nats-test-client");
+    assert.equal(server.seen[0].clientCertificate.subject.CN, CLIENT_SUBJECT);
+    assert.equal(server.seen[1].clientCertificate.subject.CN, CLIENT_SUBJECT);
   }),
 );
 

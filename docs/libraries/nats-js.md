@@ -214,11 +214,12 @@ ends its pending waits with Closed", "empty bytes arrive as empty bytes"), `cred
 throw, reject or answer in the wrong shape; the nonce queue's descriptor), `refusals.test.js` (8).
 
 **Against a TLS peer** (`tls-peer.js`, node:tls upgrading the connection in place after its INFO,
-with certificates from `tls-material.js`): `tls.test.js` (14): trusted and untrusted authorities,
-an authority as a path, a `file:` URL, an `X509Certificate` or a list, the default and the options'
-server name, a certificate for another name, no verification, a client identity as PEM or as an
-`X509Certificate` and a `KeyObject`, a key that is not a key, and the `TlsRequired` of a client
-that gave none.
+with certificates from `crates/js/shared/testing/tls-material.js`, made with the `openssl` command
+line, on Windows the one Git for Windows ships): `tls.test.js` (14): trusted and untrusted
+authorities, an authority as a path, a `file:` URL, an `X509Certificate` or a list, the default and
+the options' server name, a certificate for another name, no verification, a client identity as
+PEM or as an `X509Certificate` and a `KeyObject`, a key that is not a key, and the `TlsRequired` of
+a client that gave none.
 
 **Ported with a changed assertion.** `test_sync.py`'s `next_msg(0.25)` asserted that it waited more
 than 0.2 s; `AGENTS.md` forbids asserting a wall-clock bound, and the test keeps what it is about,
