@@ -727,19 +727,19 @@ static napi_value properties_value(napi_env env, const weida_amqp_message *m) {
     bool ok = obj && set_present(env, obj, "messageId", message_id_value(env, m)) &&
               set_present(env, obj, "correlationId", correlation_id_value(env, m)) &&
               set_present(env, obj, "userId", optional_bytes(env, user, len));
-#define TEXT(key, f) \
+#define TEXT_FIELD(key, f) \
     if (ok) { \
         const char *s = weida_amqp_message_##f(m, &len); \
         ok = set_present(env, obj, key, js_string(env, s, len)); \
     }
-    TEXT("to", to)
-    TEXT("subject", subject)
-    TEXT("replyTo", reply_to)
-    TEXT("contentType", content_type)
-    TEXT("contentEncoding", content_encoding)
-    TEXT("groupId", group_id)
-    TEXT("replyToGroupId", reply_to_group_id)
-#undef TEXT
+    TEXT_FIELD("to", to)
+    TEXT_FIELD("subject", subject)
+    TEXT_FIELD("replyTo", reply_to)
+    TEXT_FIELD("contentType", content_type)
+    TEXT_FIELD("contentEncoding", content_encoding)
+    TEXT_FIELD("groupId", group_id)
+    TEXT_FIELD("replyToGroupId", reply_to_group_id)
+#undef TEXT_FIELD
 #define STAMP(key, f) \
     if (ok) { \
         int rc = weida_amqp_message_##f(m, &stamp); \
@@ -832,17 +832,17 @@ static napi_value options_fields(napi_env env, const weida_amqp_connection_optio
     int has_advertised = weida_amqp_connection_options_advertised_idle_time_out_ms(o, &advertised);
     const char *mechanism = weida_amqp_connection_options_sasl_mechanism(o);
     bool ok = obj != NULL;
-#define TEXT(key, f) \
+#define TEXT_FIELD(key, f) \
     if (ok) { \
         const char *s = weida_amqp_connection_options_##f(o, &len); \
         ok = set(env, obj, key, js_string(env, s, len)) != NULL; \
     }
-    TEXT("containerId", container_id)
-    TEXT("hostname", hostname)
-    TEXT("tlsServerName", tls_server_name)
-    TEXT("saslUsername", sasl_username)
-    TEXT("saslAuthzid", sasl_authzid)
-#undef TEXT
+    TEXT_FIELD("containerId", container_id)
+    TEXT_FIELD("hostname", hostname)
+    TEXT_FIELD("tlsServerName", tls_server_name)
+    TEXT_FIELD("saslUsername", sasl_username)
+    TEXT_FIELD("saslAuthzid", sasl_authzid)
+#undef TEXT_FIELD
     ok = ok &&
          set(env, obj, "maxFrameSize", js_int64(env, weida_amqp_connection_options_max_frame_size(o))) &&
          set(env, obj, "channelMax", js_int64(env, weida_amqp_connection_options_channel_max(o))) &&
