@@ -134,7 +134,11 @@ through `core.Wait` (`onTry`, `onOp(Native.LIBRARY, owner, Kind.X_OP, ...)`,
 `get(Native.LIBRARY, future, timeout, unit)`) and checks arguments with `core.Args`; TLS
 material between Java's types and PEM is `core.Pem`. Its exception extends
 `core.NativeException`. Each library runs its own waiter thread, `<name>-waiter`
-(docs/libraries/weida-jvm.md section 4).
+(docs/libraries/weida-jvm.md section 4). An attempt reaches its result on the waiter thread, so
+a cancel, a timeout or a close can end the wait in the instant the result arrived: the result then
+goes to the attempt's `unclaimed(result, error)`, which closes a `Handle` by default; an attempt
+that takes from a queue (a receive) overrides it to keep what it took for the next take, so a
+receive that gives up loses nothing (weida-mqtt-jvm's `Events`).
 
 ## The combination
 

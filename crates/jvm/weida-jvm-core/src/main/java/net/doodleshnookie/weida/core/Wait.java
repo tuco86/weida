@@ -30,6 +30,21 @@ public final class Wait<T> {
      */
     public abstract static class Attempt {
         protected abstract Object attempt(long ptr);
+
+        /**
+         * What becomes of an outcome of {@link #attempt} that no caller
+         * receives: the wait ended (cancelled, timed out, its owner closed,
+         * the blocking caller interrupted) in the instant the attempt
+         * produced {@code result} or threw {@code error}. The default closes a
+         * {@link Handle} result and drops the rest; an attempt that takes from
+         * a queue overrides it to keep what it took for the next take, so that
+         * a receive that gives up loses nothing.
+         */
+        protected void unclaimed(Object result, Throwable error) {
+            if (result instanceof Handle) {
+                ((Handle) result).close();
+            }
+        }
     }
 
     /** An op (R3b): how it starts, and its timeout-0 wait. */
@@ -140,7 +155,7 @@ public final class Wait<T> {
     private void finish(final Object result, final Throwable error) {
         synchronized (this) {
             if (done) {
-                discard(result);
+                attempt.unclaimed(result, error);
                 return;
             }
             done = true;
@@ -167,14 +182,7 @@ public final class Wait<T> {
     private void deliver(Object result, Throwable error) {
         boolean delivered = error == null ? future.complete((T) result) : future.completeExceptionally(error);
         if (!delivered) {
-            discard(result);
-        }
-    }
-
-    /** A result nobody receives: a handle in it is closed at once. */
-    private static void discard(Object result) {
-        if (result instanceof Handle) {
-            ((Handle) result).close();
+            attempt.unclaimed(result, error);
         }
     }
 
@@ -228,8 +236,8 @@ public final class Wait<T> {
      * The blocking twin of a waiting method: waits up to {@code timeout}; a
      * timeout cancels the operation and throws {@code library}'s
      * {@code EAGAIN}, an interrupt cancels it and is rethrown. A result that
-     * arrives in the same instant wins over the timeout, and is closed when
-     * the interrupt wins.
+     * arrives in the same instant wins over the timeout, and goes to its
+     * attempt's {@link Attempt#unclaimed} when the interrupt wins.
      */
     public static <T> T get(Library library, CompletableFuture<T> future, long timeout, TimeUnit unit)
             throws InterruptedException {
@@ -242,11 +250,20 @@ public final class Wait<T> {
             return future.join();
         } catch (InterruptedException e) {
             if (!future.cancel(false) && !future.isCompletedExceptionally()) {
-                discard(future.join());
+                unclaimed(future, future.join());
             }
             throw e;
         } catch (ExecutionException e) {
             throw unwrap(e.getCause());
+        }
+    }
+
+    /** {@code result} of {@code future}, which its caller will not receive, to its attempt. */
+    private static <T> void unclaimed(CompletableFuture<T> future, T result) {
+        if (future instanceof Cancellable) {
+            ((Cancellable<T>) future).wait.attempt.unclaimed(result, null);
+        } else if (result instanceof Handle) {
+            ((Handle) result).close();
         }
     }
 
