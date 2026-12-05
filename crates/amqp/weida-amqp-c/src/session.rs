@@ -640,9 +640,13 @@ pub unsafe extern "C" fn weida_amqp_session_event_kind(
     })
 }
 
-/// The condition the session ended with, as a new condition: 1 and `*out`
-/// when either side gave one, 0 when it ended without. Release the result
-/// with `weida_amqp_condition_drop`.
+/// The condition the session ended with, as a new condition: 1 and `*out`,
+/// 0 when it ended without. It is the condition the peer's `end` carried,
+/// or, for a session that ended with its connection, the connection's (the
+/// closed state's condition; `amqp:connection:forced` with the reason for a
+/// failed one). A condition this end gave `weida_amqp_session_end` is not
+/// kept: the caller knows it. Release the result with
+/// `weida_amqp_condition_drop`.
 ///
 /// # Safety
 ///

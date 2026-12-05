@@ -114,7 +114,8 @@ pub const WEIDA_AMQP_SETTLEMENT_PROGRESS: c_int = 3;
 pub const WEIDA_AMQP_CONNECTION_STATE_OPEN: c_int = 0;
 /// `State::Closing`: `close` was sent, the peer's is awaited.
 pub const WEIDA_AMQP_CONNECTION_STATE_CLOSING: c_int = 1;
-/// `State::Closed`: done; the condition either side gave is in the state.
+/// `State::Closed`: done; the condition the peer closed with, or the one
+/// this end refused the peer with, is in the state.
 pub const WEIDA_AMQP_CONNECTION_STATE_CLOSED: c_int = 2;
 /// `State::Failed`: the connection failed; the error text is in the state.
 pub const WEIDA_AMQP_CONNECTION_STATE_FAILED: c_int = 3;

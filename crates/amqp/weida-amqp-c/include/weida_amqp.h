@@ -345,7 +345,8 @@
 #define WEIDA_AMQP_CONNECTION_STATE_CLOSING 1
 
 /**
- * `State::Closed`: done; the condition either side gave is in the state.
+ * `State::Closed`: done; the condition the peer closed with, or the one
+ * this end refused the peer with, is in the state.
  */
 #define WEIDA_AMQP_CONNECTION_STATE_CLOSED 2
 
@@ -1426,7 +1427,11 @@ int weida_amqp_state_is_usable(const weida_amqp_state *h);
 
 /**
  * The condition a `WEIDA_AMQP_CONNECTION_STATE_CLOSED` state carries, as a
- * new condition: 1 and `*out` when either side gave one, 0 otherwise.
+ * new condition: 1 and `*out`, 0 when there is none. It is the condition
+ * the peer's `close` carried, or the one this end closed with when it
+ * refused the peer (a protocol violation it detected). A condition the
+ * caller gave `weida_amqp_connection_close` is not kept: the caller knows
+ * it, and a plain `close` answering it leaves the state without one.
  * Release the result with `weida_amqp_condition_drop`.
  *
  * # Safety
@@ -5068,9 +5073,13 @@ void weida_amqp_session_state_drop(weida_amqp_session_state *h);
 int weida_amqp_session_event_kind(const weida_amqp_session_event *h);
 
 /**
- * The condition the session ended with, as a new condition: 1 and `*out`
- * when either side gave one, 0 when it ended without. Release the result
- * with `weida_amqp_condition_drop`.
+ * The condition the session ended with, as a new condition: 1 and `*out`,
+ * 0 when it ended without. It is the condition the peer's `end` carried,
+ * or, for a session that ended with its connection, the connection's (the
+ * closed state's condition; `amqp:connection:forced` with the reason for a
+ * failed one). A condition this end gave `weida_amqp_session_end` is not
+ * kept: the caller knows it. Release the result with
+ * `weida_amqp_condition_drop`.
  *
  * # Safety
  *
