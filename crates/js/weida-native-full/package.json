@@ -1,0 +1,32 @@
+{
+  "name": "weida-native-full",
+  "version": "0.0.0-dev",
+  "description": "libweida_full: weida and every protocol library in one native library, shared by the weida packages",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tuco86/weida.git",
+    "directory": "crates/js/weida-native-full"
+  },
+  "homepage": "https://weida.doodleshnookie.net",
+  "keywords": ["messaging", "quic", "mqtt", "amqp", "nats", "nng", "zeromq", "http"],
+  "type": "commonjs",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./lib/index.d.ts",
+  "files": [
+    "lib",
+    "prebuilds"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,16 +1,12 @@
 // The one error class every failure of libweida throws (docs/c/README.md
-// R9). The addon creates it with the message and sets the other fields from
-// the thread-local record of the call that failed.
+// R9): the shared base's `code` and `errno`, and libweida's thread-local
+// record, which the addon sets from the call that failed.
 import native from "./native.js";
+import { WeidaError as ErrorBase } from "./shared/errors.js";
 
-export class WeidaError extends Error {
+export class WeidaError extends ErrorBase {
   constructor(message) {
     super(message);
-    this.name = "WeidaError";
-    /** The R9 constant name, e.g. "WEIDA_EUNTRUSTED". */
-    this.code = null;
-    /** The positive status code. */
-    this.errno = null;
     /** "WEIDA_LOSS_*" for WEIDA_ECONNECTION_LOST, otherwise null. */
     this.lossCause = null;
     /** The peer's fingerprint for WEIDA_EUNTRUSTED, otherwise null. */
@@ -23,10 +19,3 @@ export class WeidaError extends Error {
 }
 
 native.setErrorClass(WeidaError);
-
-const ECLOSED = 103;
-
-/** The error a dropped, spent or consumed object fails with. */
-export function closed() {
-  return native.error(ECLOSED);
-}

@@ -4,11 +4,15 @@
 # timeout_minutes = 60
 # ///
 # weida for JavaScript on wohnzimmer's host (docs/libraries/weida-js.md).
-# libweida is built here, statically linked to the C runtime, in the warm
-# workspace check-windows-amd64 uses. The runtimes are downloaded once into
+# The native libraries (weida.dll, and weida_full.dll for weida-native-full)
+# are built here, statically linked to the C runtime, in the warm workspace
+# check-windows-amd64 uses (Build-NativeLibs of windows.ps1, as
+# python-windows-amd64 builds them). The runtimes are downloaded once into
 # .ci-cache\js, at the js image's versions (build.sh, js_env). The rest
 # mirrors js_check of build.sh, with build.ps1 and package.ps1; the job hands
-# prebuilds/win32-x64/ on to publish-npm.
+# prebuilds/win32-x64/ on to publish-npm. The nightly and a release tag also
+# run the loader stubs' C test (crates\weida-c-core\tools\dynload\test.ps1,
+# test.sh's twin; c-abi runs test.sh on linux), the stubs' Windows coverage.
 . (Join-Path $env:CI_WORKSPACE '.zeughaus-ci\windows.ps1')
 # Windows PowerShell 5.1's progress bar slows Invoke-WebRequest down.
 $ProgressPreference = 'SilentlyContinue'
@@ -68,14 +72,21 @@ Run 'deno' @('--version')
 
 # Only this job and python-windows-amd64 build `release` in this workspace,
 # with the same RUSTFLAGS, so the check job's debug build keeps its cache.
+# The stub test's cargo build of the libraries and its peers shares them.
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
-Run 'cargo' @('build', '--release', '--locked', '-p', 'weida-c')
+Build-NativeLibs
+if ($tier -eq 'ci') {
+    Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'crates\weida-c-core\tools\dynload\test.ps1')
+}
 Remove-Item Env:RUSTFLAGS
 
 $env:WEIDA_LIB_DIR = Join-Path $env:CARGO_TARGET_DIR 'release'
 $env:NODE_API_DIR = $apiDir
+Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'crates\js\weida-js\build.ps1')
+Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'crates\js\weida-native-full\build.ps1')
+Run 'node' @('crates\js\shared\tools.mjs', 'check', 'crates\js\weida-js')
+Run 'node' @('--test', 'crates/js/shared/test/*.test.js')
 Set-Location (Join-Path $env:CI_WORKSPACE 'crates\js\weida-js')
-Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\build.ps1')
 
 if ($tier -eq 'ci') {
     $tests = 'test'
@@ -92,6 +103,8 @@ foreach ($t in $transports) {
 }
 if ($tier -eq 'ci') {
     Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\package.ps1')
+    Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '..\weida-native-full\package.ps1')
+    Run 'node' @('..\shared\combine.mjs')
 }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $env:CI_OUTPUT 'prebuilds') | Out-Null

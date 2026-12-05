@@ -15,6 +15,11 @@ export type Bytes = Uint8Array | string;
 /** The library's version, e.g. "0.1.0-alpha.11-dev". */
 export function version(): string;
 
+/** The absolute path of the native library this package opened: the
+ * libweida_full of weida-native-full when that is installed at this
+ * package's version, else the libweida the package carries. */
+export function libraryPath(): string;
+
 /** The description of a status code, either sign; "unknown error" for one
  * libweida does not define. */
 export function strerror(code: number): string;

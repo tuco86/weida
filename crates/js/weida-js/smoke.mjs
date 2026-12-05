@@ -1,7 +1,9 @@
 // What the package must do under each runtime: load the addon and its
 // libweida, and make one round trip over the transport named by the first
 // argument, `inproc` or `quic` (a generated identity, pinned, and a client
-// key from Node's own key types, which a binding requiring any key admits).
+// key from Node's own key types, which a binding requiring any key admits);
+// and, with no protocol package installed, fail each protocol subpath
+// (`weida/mqtt`, ...) at import, naming the package it re-exports.
 //
 // Usage: node smoke.mjs <inproc|quic>
 //        bun smoke.mjs <inproc|quic>
@@ -71,4 +73,14 @@ for (const handle of [requester, replier, binding, listener]) {
   handle.drop();
 }
 await runtime.shutdown();
+
+for (const p of ["mqtt", "amqp", "nats", "nng", "zmq", "http"]) {
+  const failure = await import(`weida/${p}`).then(
+    () => new Error(`weida/${p} imported without weida-${p} installed`),
+    (error) => (String(error?.message).includes(`weida-${p}`) ? null : error),
+  );
+  if (failure) {
+    throw failure;
+  }
+}
 console.log(`js smoke: ok (${runtimeName} ${transport}) libweida ${weida.version()}`);

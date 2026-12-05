@@ -1,8 +1,9 @@
 /*
  * The waiter: one thread per napi_env that waits on the readiness
- * descriptors (R11) of every pending JS wait with weida_poll, and reports
- * each one that turns readable to the JS thread through one
- * napi_threadsafe_function.
+ * descriptors (R11) of every pending JS wait with the library's poll
+ * (WAITER_POLL, shared.h), and reports each one that turns readable to the JS
+ * thread through one napi_threadsafe_function. Each addon has its own, so a
+ * process that loads several weida packages runs one per package and env.
  *
  * A watch is one-shot: the thread removes a registration when it reports it.
  * The tsfn is referenced while at least one callback that is not weak is
@@ -12,7 +13,7 @@
  * sockets) interrupts the thread's poll whenever the registrations change.
  * On Windows there are no signals for the thread to block.
  */
-#include "addon.h"
+#include "addon.h" /* the package's: its library and struct addon */
 
 #include <stdlib.h>
 #include <string.h>
@@ -214,7 +215,7 @@ static bool remove_registration(struct waiter *w, uint32_t id) {
 }
 
 static void run(struct waiter *w) {
-    weida_poll_item *items = NULL;
+    WAITER_POLL_ITEM *items = NULL;
     uint32_t *ids = NULL, *fired = NULL;
     size_t cap = 0;
 
@@ -227,7 +228,7 @@ static void run(struct waiter *w) {
         size_t n = w->nregs + 1;
         if (n > cap) {
             size_t want = n * 2;
-            weida_poll_item *ni = realloc(items, want * sizeof *items);
+            WAITER_POLL_ITEM *ni = realloc(items, want * sizeof *items);
             if (ni)
                 items = ni;
             uint32_t *nids = realloc(ids, want * sizeof *ids);
@@ -240,16 +241,16 @@ static void run(struct waiter *w) {
                 abort();
             cap = want;
         }
-        items[0] = (weida_poll_item){wake_fd(w), WEIDA_POLLIN, 0};
+        items[0] = (WAITER_POLL_ITEM){wake_fd(w), WAITER_POLLIN, 0};
         ids[0] = 0;
         for (size_t i = 0; i < w->nregs; i++) {
-            items[i + 1] = (weida_poll_item){w->regs[i].fd, WEIDA_POLLIN, 0};
+            items[i + 1] = (WAITER_POLL_ITEM){w->regs[i].fd, WAITER_POLLIN, 0};
             ids[i + 1] = w->regs[i].id;
         }
         waiter_unlock(w);
 
-        int rc = weida_poll(items, n, -1);
-        if (rc == -WEIDA_EINTR)
+        int rc = WAITER_POLL(items, n, -1);
+        if (rc == -WAITER_EINTR)
             continue;
         if (rc < 0) {
             /* poll(2) itself failed (EIO): back off instead of spinning;

@@ -1,0 +1,2 @@
+# The copies of crates/js/shared/lib that build.sh (build.ps1) writes.
+lib/shared/
