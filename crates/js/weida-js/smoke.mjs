@@ -1,25 +1,27 @@
 // What the package must do under each runtime: load the addon and its
-// libweida, and make one round trip over the transport named by the first
-// argument, `inproc` or `quic` (a generated identity, pinned, and a client
-// key from Node's own key types, which a binding requiring any key admits);
-// and, with no protocol package installed, fail each protocol subpath
-// (`weida/mqtt`, ...) at import, naming the package it re-exports.
+// libweida, and make one round trip, in process without an argument and over
+// QUIC with `full` (a generated identity, pinned, and a client key from
+// Node's own key types, which a binding requiring any key admits); and, with
+// no protocol package installed, fail each protocol subpath (`weida/mqtt`,
+// ...) at import, naming the package it re-exports. The two arguments are
+// the package contract's (crates/js/shared/README.md).
 //
-// Usage: node smoke.mjs <inproc|quic>
-//        bun smoke.mjs <inproc|quic>
-//        deno run --allow-read --allow-env --allow-ffi smoke.mjs <inproc|quic>
+// Usage: node smoke.mjs [full]
+//        bun smoke.mjs [full]
+//        deno run --allow-read --allow-env --allow-ffi smoke.mjs [full]
 //
 // It imports the package by its name, weida: in this directory that
-// is the package itself, in package.sh's (package.ps1's) fresh project the
-// installed tarball.
+// is the package itself, in package.mjs's fresh project the installed
+// tarball.
 import { X509Certificate, createPrivateKey } from "node:crypto";
 import * as weida from "weida";
 
 const runtimeName = globalThis.Deno ? "deno" : globalThis.Bun ? "bun" : "node";
-const transport = (globalThis.Deno ? Deno.args : process.argv.slice(2))[0];
-if (transport !== "inproc" && transport !== "quic") {
-  throw new Error("usage: smoke.mjs <inproc|quic>");
+const mode = (globalThis.Deno ? Deno.args : process.argv.slice(2))[0];
+if (mode !== undefined && mode !== "full") {
+  throw new Error("usage: smoke.mjs [full]");
 }
+const transport = mode === "full" ? "quic" : "inproc";
 
 const runtime = weida.Runtime.owned();
 const listener = runtime.listener();

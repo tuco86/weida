@@ -22,6 +22,33 @@ The scripts are plain Node, so one script serves every platform; a package's `pa
 `package.ps1` are one-line calls of `package.mjs`, its `build.sh` and `build.ps1` of the shared
 build with the package's library and sources.
 
+## The package contract
+
+A package is a directory `crates/js/<dir>/` with a `package.json` (this directory has none). The
+CI finds every one (`node tools.mjs packages`: `<name> <dir>` per package) and checks it with
+`check.mjs` (`node check.mjs <default|ci> <lib-dir> [<out-dir>]`, which `js_check` of
+`.zeughaus-ci/build.sh` and `js-windows-amd64.ps1` call); `publish-npm` publishes every one.
+`package.mjs` and `check.mjs` run a smoke without an argument and with `full`. Nothing in
+`.zeughaus-ci/` names a package, so a package that keeps this contract needs no job edit.
+
+| File | Required | What the CI does with it |
+| --- | --- | --- |
+| `package.json` | yes | `name` is the npm name; `version` stays `0.0.0-dev` (packed at the workspace version); every `peerDependencies` entry is a package of this workspace, pinned to the packed version; `files` lists `lib` and `prebuilds` |
+| `README.md` | yes | packed as the npm page |
+| `build.sh`, `build.ps1` | yes | run with `WEIDA_LIB_DIR` (the directory holding all eight native libraries) and, on Windows, `NODE_API_DIR`; they call the shared build with the package's library, C crate and sources and fill `prebuilds/<platform>-<arch>/` |
+| `src/` | with an addon | its C sources; a package with `src/` gets `lib/shared/` (and the CI checks it equals `lib/` here) |
+| `smoke.mjs` | yes | imports the package by its name and runs under node, bun and `deno run --allow-read --allow-env --allow-ffi`, in the package directory and from the installed tarball, with `WEIDA_WORKSPACE_VERSION` set in both (in the package directory `package.json` still says `0.0.0-dev`). Without an argument: the in-process smoke, nothing else running, no socket beyond what the unit tier uses (every push). With the argument `full`: the part that needs sockets or a peer (the nightly and a release tag, after the first). A package with only one part ignores the argument |
+| `test/unit/*.test.js` | if it has tests | `node --test`, every push; no I/O beyond the in-process transports |
+| `test/integration/*.test.js` | if it has them | `node --test` with the unit tests, the nightly and a release tag |
+| `combination.mjs` | for an addon over `libweida_full` | run by `combine.mjs` in the project holding every package's tarball, under all three runtimes: proves the package opens weida-native-full's library and shares it with `weida` |
+| `package.sh`, `package.ps1` | convenience | one line each: `node ../shared/package.mjs <dir>`; the CI calls `package.mjs` itself |
+| `.gitignore` | yes | `prebuilds/` and, with an addon, `lib/shared/` |
+
+Order: weida-native-full, then the other packages by name, then weida (`tools.mjs packages`), the
+order `publish-npm` publishes in. Each js job hands a package's prebuild on as
+`prebuilds/<package name>/<platform>-<arch>/`; `publish-npm` takes the four of each package from
+the four js jobs.
+
 ## The copies
 
 A package with an addon (its C sources in `src/`) imports the files of `lib/` as

@@ -1,14 +1,15 @@
-// What weida-native-full must do under each runtime, from its installed
-// tarball: carry the workspace version and name this platform's
-// libweida_full by an absolute path that exists. Under Bun and Deno, which
-// open a library by path (Node has no FFI; the combination test opens the
-// library under Node through weida), the library loads and reports that
-// version for weida and for every protocol.
+// What weida-native-full must do under each runtime: name this platform's
+// libweida_full by an absolute path that exists and, installed from its
+// tarball, carry the workspace version (in the source tree package.json says
+// 0.0.0-dev). Under Bun and Deno, which open a library by path (Node has no
+// FFI; the combination test opens the library under Node through weida), the
+// library loads and reports the workspace version for weida and for every
+// protocol. It has one part, so it ignores `full` (the package contract,
+// crates/js/shared/README.md).
 //
 // Usage: WEIDA_WORKSPACE_VERSION=<version> node smoke.mjs
 //        WEIDA_WORKSPACE_VERSION=<version> bun smoke.mjs
 //        WEIDA_WORKSPACE_VERSION=<version> deno run --allow-read --allow-env --allow-ffi smoke.mjs
-// package.sh (package.ps1) runs it in a fresh project holding the tarball.
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
@@ -18,7 +19,7 @@ import { libraryPath, version } from "weida-native-full";
 const runtime = globalThis.Deno ? "deno" : globalThis.Bun ? "bun" : "node";
 const expected = process.env.WEIDA_WORKSPACE_VERSION;
 const manifest = createRequire(import.meta.url)("weida-native-full/package.json");
-if (!expected || version !== expected || manifest.version !== expected) {
+if (!expected || version !== manifest.version || (version !== expected && version !== "0.0.0-dev")) {
   throw new Error(`version ${version}, package.json ${manifest.version}, workspace ${expected}`);
 }
 const path = libraryPath();
@@ -38,8 +39,8 @@ if (runtime === "bun") {
   const library = Deno.dlopen(path, symbols);
   versions = prefixes.map((p) => Deno.UnsafePointerView.getCString(library.symbols[`${p}_version`]()));
 }
-if (versions !== null && versions.some((v) => v !== version)) {
-  throw new Error(`${path} reports ${prefixes.map((p, i) => `${p} ${versions[i]}`).join(", ")}, not ${version}`);
+if (versions !== null && versions.some((v) => v !== expected)) {
+  throw new Error(`${path} reports ${prefixes.map((p, i) => `${p} ${versions[i]}`).join(", ")}, not ${expected}`);
 }
 console.log(
   `weida-native-full smoke: ok (${runtime}) ${version} ${path}${versions === null ? "" : `, ${prefixes.join(" ")} report it`}`,

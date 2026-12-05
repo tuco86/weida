@@ -2,8 +2,10 @@
 // copies, packing, installing and running under node, bun and deno. Plain
 // Node, so one script serves every platform, Windows included.
 //
-// As a script, for build.sh and build.ps1 and the CI:
+// As a script, for the build scripts and the CI:
 //   node tools.mjs version               the workspace version
+//   node tools.mjs packages              "<name> <dir>" per package, in
+//                                        publish order (packages())
 //   node tools.mjs copy <package-dir>    writes <package-dir>/lib/shared/
 //   node tools.mjs check <package-dir>   fails unless <package-dir>/lib/shared/
 //                                        equals crates/js/shared/lib
@@ -21,7 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -131,10 +133,19 @@ function spawn(command, args, options) {
   return result;
 }
 
-/** Runs `command` with its output on this process's; throws when it fails. */
+/** Runs `command` with its output on this process's, as a timed step like
+ * the CI's `step`; throws when it fails. */
 export function run(command, args, options = {}) {
-  console.log(`== ${[command, ...args].join(" ")}`);
-  spawn(command, args, { stdio: "inherit", ...options });
+  const line = [command, ...args].join(" ");
+  const start = Date.now();
+  console.log(`== ${line}`);
+  try {
+    spawn(command, args, { stdio: "inherit", ...options });
+  } catch (error) {
+    console.log(`== ${line} failed after ${Math.round((Date.now() - start) / 1000)} s`);
+    throw error;
+  }
+  console.log(`== ${line}: ${Math.round((Date.now() - start) / 1000)} s`);
 }
 
 /** Runs `command` and returns its standard output; throws when it fails. */
@@ -236,17 +247,69 @@ export function installed(dir, name) {
   return JSON.parse(readFileSync(join(dir, "node_modules", name, "package.json"), "utf8"));
 }
 
+/**
+ * The packages of crates/js: every directory with a package.json (crates/js/
+ * shared has none), as `{ dir, name }`, in publish order: weida-native-full,
+ * then the protocol packages by name, then weida, which names all of them as
+ * optional peers.
+ */
+export function packages() {
+  const js = join(root, "crates", "js");
+  const rank = (name) => (name === "weida-native-full" ? 0 : name === "weida" ? 2 : 1);
+  return readdirSync(js, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(js, entry.name, "package.json")))
+    .map((entry) => {
+      const dir = join(js, entry.name);
+      return { dir, name: JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).name };
+    })
+    .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+}
+
+/**
+ * Packs the package in `dir` (pack) and proves the tarball works with no
+ * Rust toolchain present: it installs offline into a fresh empty project at
+ * the workspace version, its shared copies equal crates/js/shared/lib, and
+ * its smoke.mjs runs there under node, bun and deno (runEverywhere), once
+ * without an argument and once with `full`, finding the workspace version in
+ * WEIDA_WORKSPACE_VERSION. Returns the tarball's path.
+ */
+export function packageCheck(dir) {
+  const { name } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const version = workspaceVersion();
+  const tarball = pack(dir, version);
+  withFresh("weida-js-package-", (project) => {
+    install(project, [tarball]);
+    const found = installed(project, name).version;
+    if (found !== version) {
+      throw new Error(`the installed ${name} is ${found}, not the workspace version ${version}`);
+    }
+    if (hasAddon(dir)) {
+      checkShared(join(project, "node_modules", name, "lib"));
+    }
+    copyFileSync(join(dir, "smoke.mjs"), join(project, "smoke.mjs"));
+    for (const args of [[], ["full"]]) {
+      runEverywhere("smoke.mjs", args, project, { WEIDA_WORKSPACE_VERSION: version });
+    }
+  });
+  console.log(`${name} ${version} runs from its tarball under node, bun and deno: ${tarball}`);
+  return tarball;
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [command, dir] = process.argv.slice(2);
   if (command === "version") {
     console.log(workspaceVersion());
+  } else if (command === "packages") {
+    for (const p of packages()) {
+      console.log(`${p.name} ${relative(root, p.dir).split(sep).join("/")}`);
+    }
   } else if (command === "copy" && dir) {
     copyShared(join(resolve(dir), "lib"));
   } else if (command === "check" && dir) {
     checkShared(join(resolve(dir), "lib"));
     console.log(`${join(resolve(dir), "lib", "shared")} equals ${sharedLib}`);
   } else {
-    console.error("usage: node tools.mjs version | copy <package-dir> | check <package-dir>");
+    console.error("usage: node tools.mjs version | packages | copy <package-dir> | check <package-dir>");
     process.exit(2);
   }
 }

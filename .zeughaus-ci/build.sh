@@ -407,46 +407,20 @@ python_check() {
     fi
 }
 
-# The JavaScript packages' check (docs/libraries/weida-js.md,
-# crates/js/shared/README.md) against the native libraries in the directory
-# $1 (libweida and libweida_full): weida's Node-API addon and
-# weida-native-full built from them, weida's copies of crates/js/shared/lib
-# checked, the shared loader's unit tests and weida's under Node, and weida's
+# The JavaScript packages' check (docs/libraries/weida-js.md) against the
+# native libraries in the directory $1: crates/js/shared/check.mjs finds
+# every package of crates/js and checks each by the package contract of
+# crates/js/shared/README.md (its build, shared copies, unit tests and
 # in-process smoke under Node, Bun and Deno; the nightly and a release tag
-# also run weida's integration tests, the QUIC smoke, both packages'
-# package.sh (each tarball in a fresh project) and the combination
-# (crates/js/shared/combine.mjs: every package from its tarball in one
-# project, opening one libweida_full). weida's addon and its libweida are
-# handed on as $CI_OUTPUT/prebuilds/<target>/, which publish-npm reads as
-# $CI_INPUTS/<job>/prebuilds/<target>/.
+# add its integration tests, its full smoke and its tarball in a fresh
+# project, then the combination of all of them), so a new package needs no
+# job edit. Each package's prebuild is handed on as
+# $CI_OUTPUT/prebuilds/<package>/<target>/, which publish-npm reads as
+# $CI_INPUTS/<job>/prebuilds/<package>/<target>/.
 js_check() {
     step node --version
     step bun --version
     step deno --version
     step cc --version
-
-    step env WEIDA_LIB_DIR="$1" crates/js/weida-js/build.sh
-    step env WEIDA_LIB_DIR="$1" crates/js/weida-native-full/build.sh
-    step node crates/js/shared/tools.mjs check crates/js/weida-js
-    step node --test 'crates/js/shared/test/*.test.js'
-    cd crates/js/weida-js
-    case $(tier) in
-        ci) tests=test transports="inproc quic" ;;
-        *) tests=test/unit transports=inproc ;;
-    esac
-    step node --test "$tests"
-    for transport in $transports; do
-        step node smoke.mjs "$transport"
-        step bun smoke.mjs "$transport"
-        step deno run --allow-read --allow-env --allow-ffi smoke.mjs "$transport"
-    done
-    if [ "$(tier)" = ci ]; then
-        step ./package.sh
-        step ../weida-native-full/package.sh
-        step node ../shared/combine.mjs
-    fi
-
-    target=$(node -p 'process.platform + "-" + process.arch')
-    mkdir -p "$CI_OUTPUT/prebuilds"
-    cp -R "prebuilds/$target" "$CI_OUTPUT/prebuilds/"
+    step node crates/js/shared/check.mjs "$(tier)" "$1" "$CI_OUTPUT"
 }

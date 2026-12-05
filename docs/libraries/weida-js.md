@@ -13,10 +13,12 @@ lists what the JavaScript surface adds or changes. Verdicts are **present** (wit
 
 The tests are `crates/js/weida-js/test/unit/` (in-process transport only, one second each) and
 `test/integration/` (QUIC on localhost and the local sockets of the OS, ten seconds each), run
-with `node --test`; `smoke.mjs` makes one round trip under each runtime, and `package.sh` runs
-it from a fresh project that installed the packed tarball. Measured on Node 26, Bun 1.4.4 and
-Deno 2.9.8 on linux-amd64, linux-arm64, darwin-arm64 and windows-amd64 (the `js-linux-*` jobs,
-`js-darwin-arm64` and `js-windows-amd64`).
+with `node --test`; `smoke.mjs` makes one round trip under each runtime (in process without an
+argument, over QUIC with `full`), and `package.sh` runs it from a fresh project that installed
+the packed tarball. Measured on Node 26, Bun 1.4.4 and Deno 2.9.8 on linux-amd64, linux-arm64,
+darwin-arm64 and windows-amd64 (the `js-linux-*` jobs, `js-darwin-arm64` and `js-windows-amd64`,
+which check every package of `crates/js` by the package contract of
+`crates/js/shared/README.md` through `crates/js/shared/check.mjs`).
 
 ## 2. Classes
 
@@ -131,7 +133,7 @@ with WEIDA_EUNTRUSTED carrying the fingerprint".
 | Node 20 and up (`engines`), Bun and Deno load the same addon through `createRequire` | present; Node 26, Bun 1.4.4, Deno 2.9.8 run (`js-linux-amd64`, `js-linux-arm64`, `js-darwin-arm64`, `js-windows-amd64`) |
 | macOS | present on arm64; `js-darwin-arm64` runs the same tests and smoke with runtimes `js_env` downloads |
 | Windows | present on x64: `js-windows-amd64` builds the addon with MSVC (`build.ps1`) on wohnzimmer and runs the same tests and smoke with runtimes it downloads; the addon and `weida.dll` link the C runtime statically |
-| npm registry | present: a `v*` tag publishes `weida` with the linux-x64, linux-arm64, darwin-arm64 and win32-x64 prebuilds to npmjs.org under the dist-tag `latest` (`publish-npm`), the first being `0.1.0-alpha.14`; up to `0.1.0-alpha.13` the package was `@tuco86/weida` on the forge's registry |
+| npm registry | present: a `v*` tag publishes every package of `crates/js` (weida-native-full, the protocol packages, then weida), each with the linux-x64, linux-arm64, darwin-arm64 and win32-x64 prebuilds the four js jobs hand on as `prebuilds/<package>/<target>/`, to npmjs.org under the dist-tag `latest` (`publish-npm`; a manual run packs, smokes and runs `npm publish --dry-run` for each); `weida` was first published as `0.1.0-alpha.14`; up to `0.1.0-alpha.13` it was `@tuco86/weida` on the forge's registry |
 
 ## 6. What is not mapped
 
@@ -145,7 +147,7 @@ Nothing: every type the C ABI maps is mapped here, and the C ABI's refusals
 their types), `build.sh`, `build.ps1`, `develop.sh`, `package.sh`, `package.ps1`, `smoke.mjs`,
 `combination.mjs`, `test/`; `crates/js/shared/` (its `README.md`: the loader, the `Handle` base,
 `wait.js`, the error base, `waiter.c`, `load.c`, `win32.c`, the shared build and the packing,
-smoke and combination scripts); `crates/js/weida-native-full/`;
+smoke and combination scripts, `check.mjs` and the package contract); `crates/js/weida-native-full/`;
 `.zeughaus-ci/js-linux-amd64.sh`, `.zeughaus-ci/js-linux-arm64.sh`,
 `.zeughaus-ci/js-darwin-arm64.sh`, `.zeughaus-ci/js-windows-amd64.ps1`,
 `.zeughaus-ci/publish-npm.sh`, `js_env` and `js_check` in `.zeughaus-ci/build.sh`;

@@ -15,7 +15,7 @@
 // tarballs stay in $CARGO_TARGET_DIR/npm.
 //
 // Usage: node crates/js/shared/combine.mjs
-import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -24,19 +24,13 @@ import {
   install,
   installed,
   pack,
-  root,
+  packages as discover,
   runEverywhere,
   withFresh,
   workspaceVersion,
 } from "./tools.mjs";
 
-const js = join(root, "crates", "js");
-const packages = readdirSync(js, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && existsSync(join(js, entry.name, "package.json")))
-  .map((entry) => {
-    const dir = join(js, entry.name);
-    return { dir, name: JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).name };
-  });
+const packages = discover();
 const weida = packages.find((p) => p.name === "weida");
 const version = workspaceVersion();
 const tarballs = [...packages.map((p) => pack(p.dir, version)), pack(weida.dir, version, "weida-twin")];
