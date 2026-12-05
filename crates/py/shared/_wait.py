@@ -17,6 +17,7 @@ import collections
 import math
 import signal
 import sys
+import threading
 import time
 from typing import Callable, Deque, Optional, Tuple
 
@@ -142,14 +143,46 @@ async def call_async(
     waiters: Waiters, attempt: Attempt, on_cancel: Callable[[], None]
 ) -> int:
     """Awaits `attempt` through `waiters`. Where the loop cannot watch a
-    descriptor (the Windows Proactor loop), the wait runs in an executor
-    thread, and a cancellation ends it through `on_cancel`, which drops the
-    handle so that thread's wait returns `Closed`."""
+    descriptor (the Windows Proactor loop), an attempt that finishes at once
+    is answered on the loop, and one that has to wait runs in a thread of its
+    own, and a cancellation ends it through `on_cancel`, which drops the
+    handle so that thread's wait returns `Closed`.
+
+    A thread of its own, never the loop's default executor: that has a few
+    dozen workers, and every wait parked in it can be waiting for work that
+    only another wait of the same process can do (a client's requests for
+    the replies of a server in the same process), so a few dozen concurrent
+    waits would hold every worker and none would finish."""
     loop = asyncio.get_running_loop()
     if not proactor(loop):
         return await waiters.wait(attempt)
+    rc = attempt(0)
+    if rc != AGAIN:
+        return check(rc)
+    future: "asyncio.Future[int]" = loop.create_future()
+
+    def deliver(result: int, failure: Optional[BaseException]) -> None:
+        if future.done():
+            return
+        if failure is None:
+            future.set_result(result)
+        else:
+            future.set_exception(failure)
+
+    def run() -> None:
+        result, failure = 0, None
+        try:
+            result = call_sync(attempt, None)
+        except BaseException as raised:  # noqa: BLE001 - handed to the awaiting task
+            failure = raised
+        try:
+            loop.call_soon_threadsafe(deliver, result, failure)
+        except RuntimeError:
+            pass  # the loop closed: nobody is awaiting
+
+    threading.Thread(target=run, name="weida-wait", daemon=True).start()
     try:
-        return await loop.run_in_executor(None, call_sync, attempt, None)
+        return await future
     except asyncio.CancelledError:
         on_cancel()
         raise

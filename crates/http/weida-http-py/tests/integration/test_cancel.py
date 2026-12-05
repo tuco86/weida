@@ -53,6 +53,27 @@ def test_a_round_trip_runs_over_either_wait(run):
     run(main())
 
 
+def test_more_requests_in_flight_than_an_executor_has_workers_all_finish(run):
+    # Every request waits for a reply the server of this process has to make,
+    # and the server's own waits are as many: on the path that waits in
+    # threads, waits that share a pool with a few dozen workers hold all of
+    # them and none finishes. No assertion about time: it ends or it hangs.
+    async def main():
+        server, app, address = await apps.start_async()
+        client = weida_http.Client()
+        sent = [apps.pattern(1000 + n) for n in range(200)]
+
+        async def one(data):
+            response = await client.request("POST", f"http://127.0.0.1:{address.port}/echo", body=data)
+            return await response.read(1 << 20)
+
+        assert await asyncio.gather(*(one(data) for data in sent)) == sent
+        await app.stop()
+        assert app.errors == []
+
+    run(main())
+
+
 def test_a_cancelled_receive_of_a_chunk_loses_nothing(run):
     async def main():
         server = weida_http.Server()

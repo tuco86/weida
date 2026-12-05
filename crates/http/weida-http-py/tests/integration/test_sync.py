@@ -98,6 +98,7 @@ def test_an_exchange_nobody_answers_is_answered_500_and_a_refused_status_fails_t
     def body(base, client, app):
         assert client.request("GET", base + "/forget").status == 500
         assert client.request("GET", base + "/refuse").status == 500
+        waits.wait_set(app.refusal, "the handler to record the refusal")
         assert isinstance(app.refused[0], weida_http.ProtocolError)
         assert client.request("GET", base + "/nowhere").status == 404
 

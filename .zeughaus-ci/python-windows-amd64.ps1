@@ -98,12 +98,7 @@ foreach ($p in $pythons) {
             Run $python @('-c', "import sys, $dist; assert not sys._is_gil_enabled(), 'importing $dist re-enabled the GIL'; print('free-threaded: GIL disabled')")
         }
         if (Test-Path -LiteralPath (Join-Path $d[1] 'tests')) {
-            # weida-http's integration tier fails on Windows (test_asyncio.py::
-            # test_a_status_the_library_refuses_fails_the_respond_and_spends_the_exchange:
-            # the refused respond is not recorded) and then hangs; until that is
-            # fixed it runs its unit tier here, the other packages both.
-            $distTests = if ($dist -eq 'weida_http') { 'tests\unit' } else { $tests }
-            Run-In $d[1] $python @('-m', 'pytest', '-p', 'no:cacheprovider', $distTests)
+            Run-In $d[1] $python @('-m', 'pytest', '-p', 'no:cacheprovider', $tests)
         }
     }
 
