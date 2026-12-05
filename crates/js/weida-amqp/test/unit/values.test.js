@@ -5,7 +5,9 @@
 // are what a delivery's payload is. The Python package's
 // tests/unit/test_values.py.
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import * as amqp from "../../lib/index.js";
 import native from "../../lib/native.js";
@@ -334,7 +336,8 @@ test("a tls client builds the library's terms", () => {
 });
 
 test("an authority is bytes, a path or a list", () => {
-  for (const ca of [bytes("pem"), "ca.pem", new URL("file:///ca.pem"), ["ca.pem", bytes("pem")]]) {
+  // A file URL is absolute on its platform: `file:///ca.pem` names no drive on Windows.
+  for (const ca of [bytes("pem"), "ca.pem", pathToFileURL(resolve("ca.pem")), ["ca.pem", bytes("pem")]]) {
     new amqp.TlsClient({ ca });
   }
   assert.throws(() => new amqp.TlsClient({ ca: 5 }), TypeError);
