@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 
 import * as mqtt from "../../lib/index.js";
 import * as peer from "./peer.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 scenario("the codes of an acknowledgement and the identifiers of a delivery reach javascript", async () => {
   let finished;
