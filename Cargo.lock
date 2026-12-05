@@ -3799,6 +3799,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "weida-zmq-c"
+version = "0.1.0-alpha.18-dev"
+dependencies = [
+ "tokio",
+ "weida-c-core",
+ "weida-testkit",
+ "weida-zmq",
+ "weida-zmtp",
+]
+
+[[package]]
 name = "weida-zmq-py"
 version = "0.1.0-alpha.18-dev"
 dependencies = [
