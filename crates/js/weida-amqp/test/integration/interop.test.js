@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import * as amqp from "../../lib/index.js";
 import { Fe2o3, needsPeer } from "./fe2o3.js";
-import { scenario, within } from "./waits.js";
+import { scenario, within } from "../../../shared/testing/waits.js";
 
 const bytes = (s) => new TextEncoder().encode(s);
 

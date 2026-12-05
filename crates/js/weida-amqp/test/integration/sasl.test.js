@@ -7,7 +7,7 @@ import { after } from "node:test";
 
 import * as amqp from "../../lib/index.js";
 import * as peer from "./peer.js";
-import { scenario, within } from "./waits.js";
+import { scenario, within } from "../../../shared/testing/waits.js";
 
 after(peer.closeAll);
 

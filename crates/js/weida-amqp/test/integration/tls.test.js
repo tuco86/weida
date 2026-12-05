@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import * as amqp from "../../lib/index.js";
 import * as peer from "./peer.js";
 import { CLIENT_SUBJECT, certificates } from "../../../shared/testing/tls-material.js";
-import { scenario, within } from "./waits.js";
+import { scenario, within } from "../../../shared/testing/waits.js";
 
 after(peer.closeAll);
 

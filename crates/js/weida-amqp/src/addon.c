@@ -255,56 +255,7 @@ static napi_value error_with(napi_env env, napi_callback_info info) {
     return err;
 }
 
-/* ---- values in ---- */
-
-/* A string or null (R7 none) the caller frees; false with an error thrown. */
-static bool get_optional_string(napi_env env, napi_value v, char **out) {
-    napi_valuetype type;
-    *out = NULL;
-    if (napi_typeof(env, v, &type) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    if (type == napi_null || type == napi_undefined)
-        return true;
-    *out = get_string(env, v);
-    return *out != NULL;
-}
-
 /* ---- values out ---- */
-
-/* A new array of length `n`, filled with push. */
-static napi_value new_array(napi_env env, size_t n) {
-    napi_value arr;
-    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
-        return throw_napi(env);
-    return arr;
-}
-
-static bool push(napi_env env, napi_value arr, size_t i, napi_value v) {
-    if (!v || napi_set_element(env, arr, (uint32_t)i, v) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    return true;
-}
-
-static napi_value new_object(napi_env env) {
-    napi_value obj;
-    if (napi_create_object(env, &obj) != napi_ok)
-        return throw_napi(env);
-    return obj;
-}
-
-/* A 64-bit count as a number where it is a safe integer, else a BigInt. */
-static napi_value u64_value(napi_env env, uint64_t n) {
-    return n <= 9007199254740991ULL ? js_int64(env, (int64_t)n) : optional_u64(env, 1, n);
-}
-
-/* Bytes a getter returned (R7): a copy, or null for NULL. */
-static napi_value optional_bytes(napi_env env, const uint8_t *data, size_t len) {
-    return data ? bytes_value(env, data, len) : js_null(env);
-}
 
 /* A tri-state an ABI getter returns (1, 0, negative for none). */
 static napi_value tristate(napi_env env, int v) {

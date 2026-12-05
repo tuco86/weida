@@ -11,7 +11,7 @@ import { isAbsolute, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { within } from "./waits.js";
+import { within } from "../../../shared/testing/waits.js";
 
 export const BUILD = "cargo build -p weida-amqp --example fe2o3_peer";
 
