@@ -35,7 +35,10 @@ Bun 1.4.5 and Deno 2.9.8 on darwin-arm64, locally, and in the four js jobs (§9)
 the Python package: `test/integration/fe2o3.js` finds it under `$CARGO_TARGET_DIR`, else the
 workspace's `target/`, in the debug or the release profile, and the three tests skip with the one
 command that builds it (`cargo build -p weida-amqp --example fe2o3_peer`) where it is absent. The
-CI's js jobs do not build it (WP-32), so there they skip; the acceptance runs them locally.
+CI's js jobs do not build it (WP-32): js-darwin-arm64 and js-windows-amd64 found one their
+workspace's other jobs built and ran all three (217 passed, none skipped, at the ci tier), the two
+Linux js containers have none and skip them (214 passed, 3 skipped); the acceptance also runs them
+locally.
 
 ### 1.1 How the package is built
 
