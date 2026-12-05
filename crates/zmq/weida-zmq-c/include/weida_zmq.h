@@ -2954,6 +2954,53 @@ const char *weida_zmq_option_refusal(size_t index, size_t *len_out);
 int weida_zmq_option_honoured_binding(const char *name, const char **out_binding, size_t *len_out);
 
 /**
+ * Sets an option of the option table by libzmq's name, as `zmq_setsockopt`
+ * sets an integer or boolean option, in libzmq's own unit (milliseconds,
+ * except `ZMQ_TCP_KEEPALIVE_IDLE` and `_INTVL`, which are seconds; a
+ * boolean is 0 or 1; `-1` or `0` is "none" exactly where libzmq says so).
+ * It lands on the same field as the typed setter of that option, and a
+ * second call replaces the first.
+ *
+ * The answer is the table's: a refused row (`weida_zmq_option_refusal`) and
+ * a name the table does not have are `-WEIDA_ZMQ_EINVALID_VALUE` with the
+ * reason; so is a row that takes bytes (`weida_zmq_socket_options_set_bytes`),
+ * one that is set on the context (`ZMQ_MAX_SOCKETS`, `ZMQ_LINGER`:
+ * `weida_zmq_context_config_set_*`) and one that is a method of the socket
+ * (`ZMQ_SUBSCRIBE`, `ZMQ_UNSUBSCRIBE`), each naming where it goes. A value
+ * outside the option's range is `-WEIDA_ZMQ_EINVALID_VALUE`, and the options
+ * are left as they were.
+ *
+ * # Safety
+ *
+ * `o` is NULL or live options; `name` is NULL or a NUL-terminated string.
+ */
+int weida_zmq_socket_options_set(const weida_zmq_socket_options *o,
+                                 const char *name,
+                                 int64_t value);
+
+/**
+ * Sets a byte-valued option of the option table by libzmq's name, as
+ * `zmq_setsockopt` sets a binary or string option: `ZMQ_ROUTING_ID` (and its
+ * old name `ZMQ_IDENTITY`), `ZMQ_XPUB_WELCOME_MSG`, `ZMQ_PLAIN_USERNAME`,
+ * `ZMQ_PLAIN_PASSWORD`, `ZMQ_ZAP_DOMAIN` (text, UTF-8) and
+ * `ZMQ_CURVE_PUBLICKEY`, `_SECRETKEY`, `_SERVERKEY` (32 octets or 40
+ * characters of Z85). NULL with a length of 0 is none (for `ZMQ_ZAP_DOMAIN`
+ * the empty domain). The value is validated as the typed setter validates it
+ * and the options are left as they were when it is refused. Answers as
+ * `weida_zmq_socket_options_set` does for a row that is refused, unknown or
+ * of another kind.
+ *
+ * # Safety
+ *
+ * `o` is NULL or live options; `name` is NULL or a NUL-terminated string;
+ * `data` is NULL or points to `len` readable bytes.
+ */
+int weida_zmq_socket_options_set_bytes(const weida_zmq_socket_options *o,
+                                       const char *name,
+                                       const uint8_t *data,
+                                       size_t len);
+
+/**
  * How many byte strings the list has; 0 for NULL.
  *
  * # Safety

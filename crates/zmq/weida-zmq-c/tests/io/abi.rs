@@ -1214,3 +1214,28 @@ fn the_errno_name_tells_the_librarys_eagain_from_a_wait_that_gave_up() {
     assert_eq!(timed.recv(-1).err(), Some(-WEIDA_ZMQ_EAGAIN));
     assert_eq!(last_errno().as_deref(), Some("EAGAIN"), "ZMQ_RCVTIMEO");
 }
+
+#[test]
+fn the_receive_timeout_option_ends_a_take_with_the_librarys_error_and_loses_nothing() {
+    let ctx = context();
+    let endpoint = format!("inproc://{}", unique("rcvtimeo"));
+    let by_name = configured(|o| {
+        // SAFETY: live options and a C string.
+        ok(unsafe { weida_zmq_socket_options_set(o, c"ZMQ_RCVTIMEO".as_ptr(), 40) });
+    });
+    let pull = Pull::with(ctx, by_name.0);
+    pull.bind(&endpoint);
+
+    // The option expires first: the library's own EAGAIN.
+    assert_eq!(pull.recv(5000).err(), Some(-WEIDA_ZMQ_EAGAIN));
+    assert_eq!(last_errno().as_deref(), Some("EAGAIN"));
+    // The caller's timeout gives up first: EAGAIN without an errno name.
+    assert_eq!(pull.recv(0).err(), Some(-WEIDA_ZMQ_EAGAIN));
+    assert_eq!(last_errno(), None);
+
+    // Neither lost anything: what is sent afterwards arrives whole.
+    let push = Push::new(ctx);
+    push.connect(&endpoint);
+    assert_eq!(push.send(&[b"after", b"the timeouts"]), 0);
+    assert_eq!(utf8(&pull.next()), ["after", "the timeouts"]);
+}

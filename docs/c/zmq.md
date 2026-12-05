@@ -189,6 +189,17 @@ honoured row, `_refusal_kind` and `_refusal` for a refused one) and found by lib
 (`weida_zmq_option_find`). `weida_zmq_option_honoured_binding(name, ...)` is `optiontable::honoured`:
 the binding, or the refusal as `-WEIDA_ZMQ_EINVALID_VALUE`.
 
+`weida_zmq_socket_options_set(o, name, value)` sets an integer or boolean row by libzmq's name, as
+`zmq_setsockopt` does and in its units: milliseconds, except `ZMQ_TCP_KEEPALIVE_IDLE` and `_INTVL`,
+which are seconds; a boolean is 0 or 1; `-1` is none for `ZMQ_SNDTIMEO`, `ZMQ_RCVTIMEO`,
+`ZMQ_RECONNECT_IVL` and the `ZMQ_TCP_KEEPALIVE*` rows, and `0` is none for `ZMQ_RECONNECT_IVL_MAX`,
+`ZMQ_HANDSHAKE_IVL`, `ZMQ_CONNECT_TIMEOUT` and `ZMQ_HEARTBEAT_*`. `weida_zmq_socket_options_set_bytes(o,
+name, data, len)` sets the byte rows (`ZMQ_ROUTING_ID` and `ZMQ_IDENTITY`, `ZMQ_XPUB_WELCOME_MSG`,
+`ZMQ_PLAIN_USERNAME`, `ZMQ_PLAIN_PASSWORD`, `ZMQ_ZAP_DOMAIN`, `ZMQ_CURVE_PUBLICKEY`, `_SECRETKEY`,
+`_SERVERKEY`), NULL with a length of 0 being none. Both land on the field of the typed setter and
+validate as it does; a value out of the row's range, a row of the other kind, a refused row
+and an unknown name are `-WEIDA_ZMQ_EINVALID_VALUE` naming the reason, and nothing is changed.
+
 ## Endpoints and connecting
 
 An endpoint is text (`tcp://host:port`, `ipc://path`, `inproc://name`); `weida_zmq_endpoint_parse`
@@ -225,8 +236,8 @@ serialises", without changing the Rust library (`src/held.rs`):
 - **A send is an op (R3b).** `_send(s, message, &op)` copies the message and starts the send on the
   reactor; the op's task owns the lock while the send waits for room (`ZMQ_SNDTIMEO` bounds it), and
   dropping the op before it finished cancels the send: the message is not sent. `_try_send` is
-  `ZMQ_DONTWAIT`'s form, a plain function. `send_timeout` has no counterpart: the timeout is the
-  wait's own (R4) and dropping the op is its cancellation.
+  `ZMQ_DONTWAIT`'s form, a plain function. A send that waited `ZMQ_SNDTIMEO` fails with the library's
+  own `EAGAIN`; the Rust per-call `send_timeout` is the op wait's `timeout_ms` (R4).
 - **Everything else is a short synchronous access** that cancels a take that waits and tries the
   lock. **While an op in flight holds the socket the call answers `-WEIDA_ZMQ_EAGAIN`** (`errno`
   NULL): wait for the op or drop it, then call again. Nothing ever blocks on the lock except
@@ -383,7 +394,8 @@ wake R11 allows. A try on a socket another call has cancelled raises it again.
   `connect` or `subscribe` between two polls: the access cancels the take, which is safe because the
   receives are cancellation safe, and `Lent` (which keeps the state inside the future) could not do
   that. A send is an op because R3b says so for a one-shot future, and because a send that waits
-  must hold the socket; the op's drop is the cancellation, so `send_timeout` has no counterpart.
+  must hold the socket; the op's drop is the cancellation of a send, and `ZMQ_SNDTIMEO` stays an
+  option (below).
   And an access while an op in flight holds the socket answers `-WEIDA_ZMQ_EAGAIN` instead of
   blocking, so a caller can never deadlock itself on its own op. `src/held.rs` is private to the
   crate and is the one helper a later core could hoist (the same shape serves any library whose
@@ -399,12 +411,17 @@ wake R11 allows. A try on a socket another call has cancelled raises it again.
   Custom devices are refused.
 - **ZAP is a REP socket, as in Rust.** No callback is needed, so there is no request queue in this
   library; `weida_zmq_zap_*` are the value types a handler reads and writes.
-- **The option table maps to typed setters and a table read by index and by name**, not to a
-  generic `set(name, value)`. The table has libzmq's names and no option numbers, and the honoured
-  rows are the fields of `SocketOptions`, which have setters of their own (R7); a language binding
-  that wants `set("ZMQ_SNDHWM", 1000)` maps names to the setters, which it can check against the
-  table. Refused rows answer through `weida_zmq_option_honoured_binding` and the table with the
-  library's reason.
+- **The option table maps to typed setters and to a generic setter by name.** The typed setters are
+  one per field, in the units R7 gives (milliseconds, negative for none). Beside them
+  `weida_zmq_socket_options_set(opts, name, value)` and `_set_bytes(opts, name, data, len)` take
+  the table's row by libzmq's name (`"ZMQ_SNDHWM"`) in libzmq's own units. The plan said "by option
+  number": the Rust table is keyed by name and records no option numbers, and numbers are libzmq's
+  C constants that a binding takes from `zmq.h`, so the ABI takes the name, which is what
+  `weida_zmq_option_find` and the table already use; a number-keyed setter would need a second
+  table that can drift. A refused row answers with the row's own refusal, a name the table has not
+  with the table's message. Two honoured rows are not options of a socket and say where they go:
+  `ZMQ_MAX_SOCKETS` and `ZMQ_LINGER` are the context's (`weida_zmq_context_config_set_*`),
+  `ZMQ_SUBSCRIBE` and `ZMQ_UNSUBSCRIBE` are socket methods.
 - **Error names.** `EAGAIN` is the ABI's, `EINVAL` and `EINTR` are `WEIDA_ZMQ_EINVALID_VALUE` and
   `WEIDA_ZMQ_EINTERRUPTED` (above), and the errno name is recorded as the record's condition and
   read with `weida_zmq_last_error_errno`.
@@ -414,7 +431,14 @@ wake R11 allows. A try on a socket another call has cancelled raises it again.
   type, since a frame list is all either is.
 - **Names of the XPUB and XSUB types** are `xpub` and `xsub`, not `x_pub` and `x_sub`: the snake case
   of an acronym followed by a word is the word's own, as `weida_runtime` is not `weida_r_untime`.
-- **`try_recv` is `recv` at a timeout of 0**, and `recv_timeout` and `send_timeout` are the per-call
-  timeout of R4.
+- **Two timeouts, as in the plan's rule 2.** `ZMQ_SNDTIMEO` and `ZMQ_RCVTIMEO` are socket options
+  (`weida_zmq_socket_options_set_send_timeout_ms`, `_set_recv_timeout_ms`, and the generic setter by
+  name), enforced by the library: a send or a receive that waited that long ends with the library's
+  own `EAGAIN`, which is `-WEIDA_ZMQ_EAGAIN` **with `weida_zmq_last_error_errno` non-NULL**, and the
+  message is not sent. The per-call `timeout_ms` of a try or op wait (R4) is the caller giving up:
+  `-WEIDA_ZMQ_EAGAIN` with the errno NULL, and nothing is lost: a receive in flight is resumed by
+  the next try and a send in flight keeps going until it is waited on again or dropped. The
+  Rust per-call methods `send_timeout(msg, duration)` and `recv_timeout(duration)` have no
+  counterpart, since `timeout_ms` is exactly that. `try_recv` is `recv` at a timeout of 0.
 - **`ipc://` is Unix only**, as in the Rust library; tests of it are `cfg(unix)`.
 - **String constants are functions**, because cbindgen cannot emit them.

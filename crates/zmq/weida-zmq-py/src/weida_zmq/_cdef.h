@@ -831,6 +831,15 @@ const char *weida_zmq_option_refusal(size_t index, size_t *len_out);
 
 int weida_zmq_option_honoured_binding(const char *name, const char **out_binding, size_t *len_out);
 
+int weida_zmq_socket_options_set(const weida_zmq_socket_options *o,
+                                 const char *name,
+                                 int64_t value);
+
+int weida_zmq_socket_options_set_bytes(const weida_zmq_socket_options *o,
+                                       const char *name,
+                                       const uint8_t *data,
+                                       size_t len);
+
 size_t weida_zmq_byte_list_len(const weida_zmq_byte_list *l);
 
 const uint8_t *weida_zmq_byte_list_at(const weida_zmq_byte_list *l, size_t index, size_t *len_out);
