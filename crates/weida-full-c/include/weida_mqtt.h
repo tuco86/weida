@@ -3027,6 +3027,28 @@ size_t weida_mqtt_session_in_flight(const weida_mqtt_session *s);
 size_t weida_mqtt_session_awaiting_pubrel(const weida_mqtt_session *s);
 
 /**
+ * `Session::send_quota`: how many more QoS 1 or 2 publishes may be in
+ * flight before the next stalls (the smaller of the server's `Receive
+ * Maximum` and the library's in-flight ceiling, minus what is
+ * outstanding); 0 for NULL.
+ *
+ * # Safety
+ *
+ * `s` is NULL or a live session.
+ */
+uint16_t weida_mqtt_session_send_quota(const weida_mqtt_session *s);
+
+/**
+ * `Session::receive_maximum`: this client's own declared `Receive Maximum`,
+ * not overwritten by the server's; 0 for NULL.
+ *
+ * # Safety
+ *
+ * `s` is NULL or a live session.
+ */
+uint16_t weida_mqtt_session_receive_maximum(const weida_mqtt_session *s);
+
+/**
  * `Session::clear`: throws the whole session away, as Clean Start 1 does
  * before connecting.
  *
