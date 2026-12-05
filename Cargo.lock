@@ -3562,6 +3562,15 @@ name = "weida-core"
 version = "0.1.0-alpha.18-dev"
 
 [[package]]
+name = "weida-full-c"
+version = "0.1.0-alpha.18-dev"
+dependencies = [
+ "weida-c",
+ "weida-mqtt-c",
+ "weida-zz-full-link",
+]
+
+[[package]]
 name = "weida-http"
 version = "0.1.0-alpha.18-dev"
 dependencies = [
@@ -3810,6 +3819,10 @@ dependencies = [
 
 [[package]]
 name = "weida-zmtp"
+version = "0.1.0-alpha.18-dev"
+
+[[package]]
+name = "weida-zz-full-link"
 version = "0.1.0-alpha.18-dev"
 
 [[package]]

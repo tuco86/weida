@@ -504,7 +504,27 @@ row of §2 to §5 marked present without an area name is that slice, and a prese
 names an area was mapped by that area's plan; every absent row names its area, and the slice
 is complete when no present row lacks a test.
 
-## 11. Sources
+## 11. `libweida_full`: what carrying protocols costs
+
+`crates/weida-full-c` links `weida-c` and every protocol's C crate into one library, which
+exports `weida_*` and every `weida_<p>_*` (protocol libraries README, rule 4: Go and Swift link
+only this archive). Measured on linux-amd64, release profile, `strip --strip-all` on copies, at
+the first cut (weida and mqtt):
+
+| Artifact | Size |
+| --- | --- |
+| `libweida.so` | 10.48 MiB |
+| `libweida_mqtt.so` (standalone) | 5.07 MiB |
+| `libweida_full.so` (weida and mqtt) | 11.48 MiB (weida plus 1.00 MiB) |
+| `libweida.a` / `libweida_full.a`, unstripped | 64.4 / 69.0 MiB |
+| a C program of `tests/c/smoke.c` linked with `libweida.a`, `-Wl,--gc-sections`, stripped | 7.16 MiB |
+| the same program linked with `libweida_full.a` | 7.37 MiB (plus 0.21 MiB) |
+
+The protocols share tokio, rustls, quinn and aws-lc with weida, so a protocol adds what is its
+own, and a program that never calls one pays for the part the linker cannot prove unused
+(about 0.2 MiB for mqtt). The full set is measured when the other protocols are added.
+
+## 12. Sources
 
 `crates/weida-c/src/` (`error.rs`, `ready.rs`, `try_handle.rs`, `op.rs`, `handle.rs`,
 `config.rs`, `cursor.rs`, `runtime.rs`, `tls.rs`, `identity.rs`, `listener.rs`, `relay.rs`,
