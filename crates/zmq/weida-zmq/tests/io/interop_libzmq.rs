@@ -504,7 +504,9 @@ async fn our_pub_reaches_a_libzmq_sub() {
     let peer = within(async {
         let mut peer = peer;
         loop {
-            publisher.publish(Multipart::single("px.eur 1.09"));
+            publisher
+                .publish(Multipart::single("px.eur 1.09"))
+                .expect("publish");
             match tokio::time::timeout(Duration::from_millis(50), &mut peer).await {
                 Ok(done) => return done,
                 Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
@@ -579,7 +581,9 @@ async fn our_xpub_serves_a_libzmq_xsub() {
     let peer = within(async {
         let mut peer = peer;
         loop {
-            publisher.publish(Multipart::single("px.eur 1.09"));
+            publisher
+                .publish(Multipart::single("px.eur 1.09"))
+                .expect("publish");
             match tokio::time::timeout(Duration::from_millis(50), &mut peer).await {
                 Ok(done) => return done,
                 Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,

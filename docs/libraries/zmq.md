@@ -344,6 +344,13 @@ no `split`: 28/REQREP alternates, so two independent halves would promise what t
 forbids. Each half is still one operation at a time, and a ROUTER's two halves share one
 routing table behind a lock that is never held across an `await`.
 
+**And one handle for the same reason**: `closer()` on every socket type. libzmq's
+`zmq_close` takes the pointer a parked thread is blocked on; a Rust socket's `recv()` borrows the
+socket mutably, so nothing else can reach it while the receive waits. A `Closer` closes the
+socket from another task or thread without keeping it alive, and what was parked on it ends with
+`ENOTSOCK`, which is also what every send and receive of a closed socket answers, as libzmq's do
+(`tests/close.rs`).
+
 **Bounds that are not libzmq options at all.** libzmq bounds a message count per queue and
 nothing else; every number below exists because no remote input may cause unbounded allocation
 or unbounded waiting ([INVARIANTS.md](../INVARIANTS.md)), and each is a named constant rather

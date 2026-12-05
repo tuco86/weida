@@ -128,7 +128,7 @@ async fn main() -> Result<()> {
     ])
     .expect("two frames");
     loop {
-        if publisher.publish(message.clone()).delivered > 0 {
+        if publisher.publish(message.clone())?.delivered > 0 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;

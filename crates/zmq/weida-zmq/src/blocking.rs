@@ -318,7 +318,11 @@ macro_rules! blocking_publish {
             /// subscriptions against the first frame and drops for the ones
             /// whose queue is full, which 29/PUBSUB requires. Synchronous
             /// already, so nothing is blocked on.
-            pub fn publish(&mut self, message: impl Into<Multipart>) -> Published {
+            ///
+            /// # Errors
+            ///
+            /// `ENOTSOCK` once the socket is closed.
+            pub fn publish(&mut self, message: impl Into<Multipart>) -> Result<Published> {
                 self.socket.publish(message)
             }
         }
@@ -467,7 +471,11 @@ blocking_recv!(XSubSocket);
 impl XSubSocket {
     /// Sends upstream — a message or a subscription in the `%x01`/`%x00`
     /// form, which is what an XSUB's send is. Synchronous already.
-    pub fn send(&mut self, message: impl Into<Multipart>) -> Published {
+    ///
+    /// # Errors
+    ///
+    /// `ENOTSOCK` once the socket is closed.
+    pub fn send(&mut self, message: impl Into<Multipart>) -> Result<Published> {
         self.socket.send(message)
     }
 }
@@ -584,7 +592,9 @@ mod tests {
 
             let mut delivered = None;
             weida_testkit::poll_until("a published message", weida_testkit::EXPECTED, || {
-                publisher.publish(Multipart::single("px.eur 1.09"));
+                publisher
+                    .publish(Multipart::single("px.eur 1.09"))
+                    .expect("publish");
                 delivered = subscriber.try_recv().ok();
                 delivered.is_some()
             });

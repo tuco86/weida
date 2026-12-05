@@ -173,9 +173,8 @@ macro_rules! one_way_device {
                 // A publisher drops at the high-water mark rather than
                 // blocking, which 29/PUBSUB requires; the report says how
                 // many peers took it and the proxy does not turn a drop into
-                // an error.
-                <$socket>::publish(self, message);
-                std::future::ready(Ok(()))
+                // an error. A closed socket is one.
+                std::future::ready(<$socket>::publish(self, message).map(|_| ()))
             }
         }
     };
@@ -234,10 +233,7 @@ impl Device for XSubSocket {
         let outcome = match split::subscription_of(&message) {
             Some((true, prefix)) => XSubSocket::subscribe(self, prefix),
             Some((false, prefix)) => XSubSocket::unsubscribe(self, prefix),
-            None => {
-                XSubSocket::send(self, message);
-                Ok(())
-            }
+            None => XSubSocket::send(self, message).map(|_| ()),
         };
         std::future::ready(outcome)
     }
@@ -253,8 +249,7 @@ impl Device for XPubSocket {
     }
 
     fn send(&mut self, message: Multipart) -> impl Future<Output = Result<()>> + Send {
-        XPubSocket::publish(self, message);
-        std::future::ready(Ok(()))
+        std::future::ready(XPubSocket::publish(self, message).map(|_| ()))
     }
 }
 
@@ -989,7 +984,7 @@ mod tests {
         // A message reaching a subscriber is its subscription in effect, here
         // and upstream, so both are in by the time both have one.
         let mut publish = |message| {
-            upstream.publish(message);
+            upstream.publish(message).expect("publish");
         };
         published_until_received(&mut publish, &mut first, "news 1").await;
         published_until_received(&mut publish, &mut second, "news 1").await;
@@ -1015,7 +1010,7 @@ mod tests {
             "the second subscriber still holds the prefix, so nothing is cancelled"
         );
         let mut publish = |message| {
-            upstream.publish(message);
+            upstream.publish(message).expect("publish");
         };
         published_until_received(&mut publish, &mut second, "news 2").await;
 
@@ -1109,7 +1104,9 @@ mod tests {
             let delivered =
                 weida_testkit::within("the subscriber's message", weida_testkit::EXPECTED, async {
                     loop {
-                        publisher.publish(Multipart::single(Message::from("px.eur 1.09")));
+                        publisher
+                            .publish(Multipart::single(Message::from("px.eur 1.09")))
+                            .expect("publish");
                         if let Ok(message) = subscriber.try_recv() {
                             return message;
                         }
@@ -1613,7 +1610,7 @@ mod tests {
             .await;
             honest.subscribe("news").expect("subscribe");
             let mut publishing = |message: Multipart| {
-                publish.publish(message);
+                publish.publish(message).expect("publish");
             };
             published_until_received(&mut publishing, &mut honest, "news 1").await;
 

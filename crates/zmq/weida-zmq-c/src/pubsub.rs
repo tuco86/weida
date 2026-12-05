@@ -8,7 +8,7 @@ use weida_c_core::{
     AsOp, Reactor, borrow, bytes, cstr, guard, guard_or, guard_void, into_handle, out_ptr, release,
     write_out,
 };
-use weida_zmq_rs::{Endpoint, MonitorEvents, Multipart, PubSocket, Result, SubSocket};
+use weida_zmq_rs::{Closer, Endpoint, MonitorEvents, Multipart, PubSocket, Result, SubSocket};
 
 use crate::context::weida_zmq_context;
 use crate::endpoint::weida_zmq_endpoint;
@@ -24,9 +24,12 @@ use crate::proxy::weida_zmq_device;
 use crate::values::{WEIDA_ZMQ_SOCKET_TYPE_PUB, WEIDA_ZMQ_SOCKET_TYPE_SUB};
 
 /// A PUB socket (`PubSocket`): publisher-side prefix matching, and a drop rather than a block at the high-water mark.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_pub_socket {
     pub(crate) held: Held<PubSocket, ()>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `PubSocket::with_options`, and `PubSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -45,6 +48,7 @@ pub unsafe extern "C" fn weida_zmq_pub_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = PubSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_pub_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -309,7 +313,7 @@ pub unsafe extern "C" fn weida_zmq_pub_socket_monitor(
     })
 }
 
-/// `PubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `PubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -318,12 +322,12 @@ pub unsafe extern "C" fn weida_zmq_pub_socket_close(s: *const weida_zmq_pub_sock
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }
 
-/// Publishes a copy of `message` (`PubSocket::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report.
+/// Publishes a copy of `message` (`PubSocket::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`.
 /// # Safety
 ///
 /// `s` is NULL or a live socket; `message` is NULL or a live message; `out` is NULL or writable.
@@ -337,7 +341,10 @@ pub unsafe extern "C" fn weida_zmq_pub_socket_publish(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let (s, message) = unsafe { (borrow(s)?, borrow(message)?.multipart()?) };
-        let published = s.held.with(|socket| socket.publish(message))?;
+        let published = s
+            .held
+            .with(|socket| socket.publish(message))?
+            .map_err(fail)?;
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, published.into()) };
         Ok(0)
@@ -415,9 +422,12 @@ impl Receives for SubSocket {
 }
 
 /// A SUB socket (`SubSocket`): nothing arrives until something is subscribed to.
-/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN` (docs/c/zmq.md, "Sockets and threads").
+/// Usable from any thread (R5): concurrent calls serialise on the socket's lock, and a call that needs the socket while an operation in flight holds it answers `-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends that operation (docs/c/zmq.md, "Sockets and threads").
 pub struct weida_zmq_sub_socket {
     pub(crate) held: Held<SubSocket, Multipart>,
+    /// Closes the socket without its lock, so that `_close` ends an operation in flight
+    /// instead of waiting for it.
+    closer: Closer,
 }
 
 /// Opens the socket on `ctx`, against its `ZMQ_MAX_SOCKETS` ceiling, with `options` (NULL is the defaults): `SubSocket::with_options`, and `SubSocket::new` for NULL. Every option is honoured or refused **here**, where the socket is made: an option that means nothing for this socket type fails with `-WEIDA_ZMQ_EINVALID_VALUE` naming it, a terminated context with `-WEIDA_ZMQ_ETERM` and a full one with `-WEIDA_ZMQ_EMFILE`.
@@ -436,6 +446,7 @@ pub unsafe extern "C" fn weida_zmq_sub_socket_new(
         let (ctx, options) = unsafe { (borrow(ctx)?, value_or_default(options)?) };
         let socket = SubSocket::with_options(&ctx.context, options).map_err(fail)?;
         let made = weida_zmq_sub_socket {
+            closer: socket.closer(),
             held: Held::new(ctx.reactor.clone(), socket),
         };
         // SAFETY: `out` passed `out_ptr`.
@@ -700,7 +711,7 @@ pub unsafe extern "C" fn weida_zmq_sub_socket_monitor(
     })
 }
 
-/// `SubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
+/// `SubSocket::close` (`zmq_close`): stops accepting and dialling and destroys every queue. It never waits for the socket's lock: a receive or a send in flight on the socket ends with `-WEIDA_ZMQ_ENOTSOCK`, as every send and receive after it does. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when the last reference of the Rust socket goes. Closing twice is harmless.
 /// # Safety
 ///
 /// `s` is NULL or a live socket.
@@ -709,7 +720,7 @@ pub unsafe extern "C" fn weida_zmq_sub_socket_close(s: *const weida_zmq_sub_sock
     guard(|| {
         // SAFETY: forwarded from this function's contract.
         let s = unsafe { borrow(s) }?;
-        s.held.with(|socket| socket.close())?;
+        s.closer.close();
         Ok(0)
     })
 }
@@ -839,7 +850,7 @@ pub unsafe extern "C" fn weida_zmq_sub_socket_as_device(
 mod tests {
     use super::*;
     use crate::context::weida_zmq_context_drop;
-    use crate::error::WEIDA_ZMQ_EINVALID_VALUE;
+    use crate::error::{WEIDA_ZMQ_EINVALID_VALUE, WEIDA_ZMQ_ENOTSOCK};
     use crate::machinery::{WEIDA_ZMQ_EAGAIN, WEIDA_ZMQ_EINVAL};
     use crate::message::weida_zmq_message_drop;
     use crate::options::{
@@ -892,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn pub_socket_without_subscribers_publishes_to_nobody() {
+    fn pub_socket_without_subscribers_publishes_to_nobody_until_it_is_closed() {
         let ctx = testing::context();
         let m = testing::message(b"weather 20C");
         // SAFETY: live handles and writable out-parameters.
@@ -918,6 +929,13 @@ mod tests {
                 0
             );
             assert_eq!(wants, 0);
+            // To nobody is not the answer of a closed socket.
+            assert_eq!(weida_zmq_pub_socket_close(s), 0);
+            assert_eq!(
+                weida_zmq_pub_socket_publish(s, m, &mut published),
+                -WEIDA_ZMQ_ENOTSOCK
+            );
+            assert_eq!(testing::errno().as_deref(), Some("ENOTSOCK"));
             weida_zmq_message_drop(m);
             weida_zmq_pub_socket_drop(s);
             weida_zmq_context_drop(ctx);

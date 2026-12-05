@@ -168,6 +168,7 @@ impl ReqSocket {
     /// Fails with `EFSM` when no request is outstanding.
     pub async fn recv(&mut self) -> Result<Multipart> {
         let ReqState::Awaiting { peer, request_id } = self.state else {
+            self.core.ensure_open()?;
             return Err(Error::EFSM(
                 "a REQ socket must send a request before it receives a reply".into(),
             ));
@@ -192,11 +193,13 @@ impl ReqSocket {
     /// The `ZMQ_DONTWAIT` form: `EAGAIN` when no reply is queued yet.
     pub fn try_recv(&mut self) -> Result<Multipart> {
         let ReqState::Awaiting { peer, request_id } = self.state else {
+            self.core.ensure_open()?;
             return Err(Error::EFSM(
                 "a REQ socket must send a request before it receives a reply".into(),
             ));
         };
         let Some(pipe) = self.core.pipe_of(peer) else {
+            self.core.ensure_open()?;
             return Err(Error::EHOSTUNREACH(
                 format!("{peer} is gone before it answered").into(),
             ));
@@ -235,6 +238,8 @@ impl ReqSocket {
                 tracing::debug!("abandoning an outstanding request (ZMQ_REQ_RELAXED)");
             }
             ReqState::Awaiting { .. } => {
+                // A closed socket's answer comes first, as libzmq's does.
+                self.core.ensure_open()?;
                 return Err(Error::EFSM(
                     "a REQ socket must receive its reply before it sends again; \
                      ZMQ_REQ_RELAXED lifts that and ZMQ_REQ_CORRELATE makes it safe"
@@ -309,6 +314,7 @@ impl RepSocket {
     /// message at all and is discarded.
     pub async fn recv(&mut self) -> Result<Multipart> {
         if self.pending.is_some() {
+            self.core.ensure_open()?;
             return Err(Error::EFSM(
                 "a REP socket must send its reply before it receives again".into(),
             ));
@@ -329,6 +335,7 @@ impl RepSocket {
     /// The `ZMQ_DONTWAIT` form: `EAGAIN` when nothing is queued.
     pub fn try_recv(&mut self) -> Result<Multipart> {
         if self.pending.is_some() {
+            self.core.ensure_open()?;
             return Err(Error::EFSM(
                 "a REP socket must send its reply before it receives again".into(),
             ));
@@ -360,6 +367,7 @@ impl RepSocket {
     /// Fails with `EFSM` when no request is outstanding.
     pub async fn send(&mut self, message: impl Into<Multipart>) -> Result<Sent> {
         let Some(pending) = self.pending.take() else {
+            self.core.ensure_open()?;
             return Err(Error::EFSM(
                 "a REP socket must receive a request before it sends a reply".into(),
             ));

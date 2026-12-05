@@ -105,8 +105,14 @@ pub(crate) async fn recv_fair_within(core: &Shared, limit: Duration) -> Result<M
 /// first frame.
 ///
 /// The message is weighed once and its topic borrowed for the whole loop, so
-/// what each peer costs is the copy it is offered and nothing else.
-pub(crate) fn fan_out(core: &Shared, message: Multipart, matching: bool) -> Published {
+/// what each peer costs is the copy it is offered and nothing else. Fails
+/// only with `ENOTSOCK`, on a closed socket: a closed socket has no peers,
+/// so that is asked only of a fan-out that found nobody.
+pub(crate) fn fan_out(core: &Shared, message: Multipart, matching: bool) -> Result<Published> {
+    let peers = core.peers();
+    if peers.is_empty() {
+        core.ensure_open()?;
+    }
     let weighed = Weighed::new(message);
     let topic = weighed.message().frames()[0].as_slice();
     let mut report = Published {
@@ -114,7 +120,7 @@ pub(crate) fn fan_out(core: &Shared, message: Multipart, matching: bool) -> Publ
         dropped: 0,
         unmatched: 0,
     };
-    for peer in core.peers().iter() {
+    for peer in peers.iter() {
         if matching && !peer.subscriptions.matches(topic) {
             report.unmatched += 1;
             continue;
@@ -129,7 +135,7 @@ pub(crate) fn fan_out(core: &Shared, message: Multipart, matching: bool) -> Publ
             );
         }
     }
-    report
+    Ok(report)
 }
 
 /// How many subscribers a publisher has: every peer a sender may use right
@@ -293,7 +299,7 @@ impl XSubSend {
     }
 
     /// As [`XSubSocket::send`][crate::XSubSocket::send].
-    pub fn send(&mut self, message: impl Into<Multipart>) -> Published {
+    pub fn send(&mut self, message: impl Into<Multipart>) -> Result<Published> {
         fan_out(&self.core, message.into(), false)
     }
 }
@@ -365,7 +371,7 @@ pub struct XPubRecv {
 
 impl XPubPublish {
     /// As [`XPubSocket::publish`][crate::XPubSocket::publish].
-    pub fn publish(&mut self, message: impl Into<Multipart>) -> Published {
+    pub fn publish(&mut self, message: impl Into<Multipart>) -> Result<Published> {
         fan_out(&self.core, message.into(), true)
     }
 
@@ -503,6 +509,10 @@ impl XPubEvents {
     }
 
     pub(crate) fn try_recv(&mut self, core: &Shared) -> Result<Multipart> {
+        // Asked first: the peers a close took away are departures, and the
+        // unsubscribes owed for them are not this socket's to hand out once
+        // it is closed.
+        core.ensure_open()?;
         self.poll_event(core)
             .ok_or_else(|| Error::EAGAIN("nothing is queued from any peer".into()))
     }
@@ -587,7 +597,9 @@ impl XPubEvents {
     }
 
     async fn next_event(&mut self, core: &Shared) -> Result<Multipart> {
-        // An event that is already there never creates a bell.
+        // An event that is already there never creates a bell. A closed
+        // socket is asked about first, as in `try_recv`.
+        core.ensure_open()?;
         if let Some(event) = self.poll_event(core) {
             return Ok(event);
         }
@@ -599,6 +611,7 @@ impl XPubEvents {
             // the look and the sleep unnoticed.
             let mut woken = std::pin::pin!(core.readable());
             woken.as_mut().enable();
+            core.ensure_open()?;
             if let Some(event) = self.poll_event(core) {
                 return Ok(event);
             }
@@ -1206,10 +1219,10 @@ pub(crate) async fn router_send(
         table.peer_of(id.as_slice())
     };
     let Some(peer) = peer else {
-        return unroutable(id.as_slice(), mandatory);
+        return unroutable(core, id.as_slice(), mandatory);
     };
     let Some(pipe) = core.pipe_of(peer) else {
-        return unroutable(id.as_slice(), mandatory);
+        return unroutable(core, id.as_slice(), mandatory);
     };
     let queue = pipe.outgoing_ref();
     // The queue decides once, against this message's real size: a message too
@@ -1229,9 +1242,15 @@ pub(crate) async fn router_send(
         return Ok(Sent::Dropped);
     }
     // ZMQ_ROUTER_MANDATORY without ZMQ_DONTWAIT: wait for room for this
-    // message, bounded by ZMQ_SNDTIMEO, and report the peer going away.
+    // message, bounded by ZMQ_SNDTIMEO, and report the peer going away —
+    // or the socket, whose close destroys the queue this waits on.
     let limit = core.options().send_timeout;
-    crate::socket::within(core.exec(), limit, queue.send_with(body, MuteAction::Block)).await
+    let sent =
+        crate::socket::within(core.exec(), limit, queue.send_with(body, MuteAction::Block)).await;
+    if sent.is_err() {
+        core.ensure_open()?;
+    }
+    sent
 }
 
 pub(crate) fn router_try_send(
@@ -1247,10 +1266,10 @@ pub(crate) fn router_try_send(
         table.peer_of(id.as_slice())
     };
     let Some(peer) = peer else {
-        return unroutable(id.as_slice(), mandatory);
+        return unroutable(core, id.as_slice(), mandatory);
     };
     let Some(pipe) = core.pipe_of(peer) else {
-        return unroutable(id.as_slice(), mandatory);
+        return unroutable(core, id.as_slice(), mandatory);
     };
     if pipe.outgoing_ref().offer(Weighed::new(body)).is_ok() {
         return Ok(Sent::Queued);
@@ -1264,7 +1283,11 @@ pub(crate) fn router_try_send(
     }
 }
 
-fn unroutable(id: &[u8], mandatory: bool) -> Result<Sent> {
+/// What a message for a routing id nobody holds becomes: a drop, or
+/// `EHOSTUNREACH` under `ZMQ_ROUTER_MANDATORY` — and `ENOTSOCK` on a closed
+/// socket, which holds no routing id at all.
+fn unroutable(core: &Shared, id: &[u8], mandatory: bool) -> Result<Sent> {
+    core.ensure_open()?;
     let key = RoutingKey::from_wire(id);
     if mandatory {
         Err(Error::EHOSTUNREACH(

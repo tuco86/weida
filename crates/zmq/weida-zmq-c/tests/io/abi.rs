@@ -443,6 +443,82 @@ fn a_send_timeout_is_the_librarys_eagain_and_a_dropped_message_is_not_sent() {
 }
 
 #[test]
+fn a_close_ends_the_receive_in_flight_and_raises_its_descriptor() {
+    let ctx = context();
+    let pull = Pull::new(ctx);
+    let mut item = [weida_zmq_poll_item {
+        fd: pull.fd(),
+        events: WEIDA_ZMQ_POLLIN,
+        revents: 0,
+    }];
+    // The descriptor is raised once when first asked for; the try that finds
+    // nothing lowers it and leaves its take in flight.
+    assert_eq!(pull.recv(0).err(), Some(-WEIDA_ZMQ_EAGAIN));
+    // SAFETY: a writable item whose descriptor is alive.
+    assert_eq!(unsafe { weida_zmq_poll(item.as_mut_ptr(), 1, 0) }, 0);
+
+    // A caller waiting on the descriptor wakes at the close, and its try
+    // finds the take ended.
+    pull.close();
+    // SAFETY: as above.
+    let ready = unsafe { weida_zmq_poll(item.as_mut_ptr(), 1, WAIT.as_millis() as i64) };
+    assert_eq!(ready, 1, "the close raised the descriptor");
+    assert_eq!(pull.recv(0).err(), Some(-WEIDA_ZMQ_ENOTSOCK));
+    assert_eq!(last_errno().as_deref(), Some("ENOTSOCK"));
+    assert_eq!(pull.recv(0).err(), Some(-WEIDA_ZMQ_ENOTSOCK));
+
+    // A thread parked in a receive with no deadline is ended by a close
+    // from another thread: the reader-thread shutdown of a ZeroMQ program.
+    let parked = Pull::new(ctx);
+    assert_eq!(parked.recv(0).err(), Some(-WEIDA_ZMQ_EAGAIN));
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| parked.recv(-1).err());
+        parked.close();
+        assert_eq!(
+            waiting.join().expect("the receiving thread"),
+            Some(-WEIDA_ZMQ_ENOTSOCK)
+        );
+    });
+}
+
+#[test]
+fn a_close_ends_the_send_in_flight_and_refuses_every_send_after_it() {
+    let ctx = context();
+    let push = Push::new(ctx);
+    let op = push.start_send(&[b"nobody takes it"]);
+    weida_testkit::poll_until("the op holds the socket", WAIT, || {
+        let mut n = 0;
+        // SAFETY: a live handle and a writable out-parameter.
+        unsafe { weida_zmq_push_socket_peer_count(push.0, &mut n) == -WEIDA_ZMQ_EAGAIN }
+    });
+    // The close does not wait for the op that holds the socket: it ends it.
+    push.close();
+    // SAFETY: a live op.
+    let rc = settle("the send", |t| unsafe {
+        weida_zmq_push_socket_send_op_wait(op, t)
+    });
+    assert_eq!(rc, -WEIDA_ZMQ_ENOTSOCK);
+    assert_eq!(last_errno().as_deref(), Some("ENOTSOCK"));
+    // SAFETY: a live op, dropped once.
+    unsafe { weida_zmq_push_socket_send_op_drop(op) };
+    assert_eq!(
+        push.send(&[b"after"]),
+        -WEIDA_ZMQ_ENOTSOCK,
+        "a send started after the close"
+    );
+    assert_eq!(push.try_send(&[b"after"]), -WEIDA_ZMQ_ENOTSOCK);
+
+    // A send that reports a drop says that the socket is closed instead.
+    let router = Router::new(ctx);
+    router.close();
+    assert_eq!(router.send(&[b"someone", b"x"]), Err(-WEIDA_ZMQ_ENOTSOCK));
+    assert_eq!(
+        router.try_send(&[b"someone", b"x"]),
+        Err(-WEIDA_ZMQ_ENOTSOCK)
+    );
+}
+
+#[test]
 fn descriptors_follow_their_handles_in_one_poll_set() {
     let ctx = context();
     let endpoint = format!("inproc://{}", unique("poll"));

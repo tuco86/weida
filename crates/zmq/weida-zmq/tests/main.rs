@@ -4,6 +4,7 @@
 
 mod common;
 
+mod close;
 mod inproc;
 mod ipc;
 mod plain_zap;
