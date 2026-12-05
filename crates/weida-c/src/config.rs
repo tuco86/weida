@@ -12,7 +12,7 @@ use weida_rs::{
 
 use crate::blob::weida_piece_list;
 use crate::error::{WEIDA_EINVAL, fail_abi, guard, guard_void};
-use crate::handle::{borrow, cstr, into_handle, out_ptr, release, write_out};
+use crate::handle::{borrow, cstr, release};
 
 /// `Congestion::Cubic`.
 pub const WEIDA_CONGESTION_CUBIC: c_int = 0;
@@ -109,7 +109,7 @@ pub const WEIDA_TRACEPARENT_LEN: c_int = 55;
 pub const WEIDA_FINGERPRINT_LEN: c_int = 71;
 
 pub(crate) use weida_c_core::value::{
-    Builder, count, invalid_enum, ms, optional, out_of_range, wire,
+    Builder, count, create, invalid_enum, ms, optional, out_of_range, try_update, update, wire,
 };
 
 pub(crate) fn congestion(v: c_int) -> Result<Congestion, c_int> {
@@ -256,51 +256,6 @@ impl Builder for weida_fetch_options {
     fn cell(&self) -> &Mutex<FetchOptions> {
         &self.value
     }
-}
-
-/// Writes a new handle holding `value` to `out`.
-fn create<B>(out: *mut *mut B, value: B) -> c_int {
-    guard(|| {
-        let out = out_ptr(out)?;
-        // SAFETY: `out` passed `out_ptr`.
-        unsafe { write_out(out, into_handle(value)) };
-        Ok(0)
-    })
-}
-
-/// Runs an infallible setter on a live builder.
-///
-/// # Safety
-///
-/// `h` is NULL or a live handle of type `B`.
-unsafe fn update<B: Builder>(h: *const B, f: impl FnOnce(&mut B::Value)) -> c_int {
-    guard(|| {
-        // SAFETY: forwarded from this function's contract.
-        let h = unsafe { borrow(h) }?;
-        f(&mut h.cell().lock().unwrap_or_else(|e| e.into_inner()));
-        Ok(0)
-    })
-}
-
-/// Runs a setter that converts its argument first and may refuse it: the
-/// value is left as it was when `f` fails.
-///
-/// # Safety
-///
-/// `h` is NULL or a live handle of type `B`.
-unsafe fn try_update<B: Builder>(
-    h: *const B,
-    f: impl FnOnce(&mut B::Value) -> Result<(), c_int>,
-) -> c_int {
-    guard(|| {
-        // SAFETY: forwarded from this function's contract.
-        let h = unsafe { borrow(h) }?;
-        let mut value = h.cell().lock().unwrap_or_else(|e| e.into_inner());
-        let mut next = value.clone();
-        f(&mut next)?;
-        *value = next;
-        Ok(0)
-    })
 }
 
 // --- weida_limits ----------------------------------------------------------
