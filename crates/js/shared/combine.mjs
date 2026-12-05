@@ -4,12 +4,9 @@
 // under node, bun and deno with PATH reduced as package.mjs does. There every
 // addon must open the one libweida_full of weida-native-full.
 //
-// Until the protocol packages exist (WP-40 phase B), `weida-twin`, weida
-// packed a second time under another name, stands in for a second package
-// with an addon: its weida.node is a second file and so a second addon in the
-// process, which must open the same libweida_full as weida's
-// (weida-js/combination.mjs). A protocol package joins by being a directory
-// of crates/js with its own combination.mjs.
+// A package with an addon joins by being a directory of crates/js with its
+// own combination.mjs; each protocol package's proves it shares the one
+// libweida_full with weida's addon (crates/js/weida-mqtt/combination.mjs).
 //
 // Needs every package's prebuilds/ (its build.sh, build.ps1) first. The
 // tarballs stay in $CARGO_TARGET_DIR/npm.
@@ -31,13 +28,12 @@ import {
 } from "./tools.mjs";
 
 const packages = discover();
-const weida = packages.find((p) => p.name === "weida");
 const version = workspaceVersion();
-const tarballs = [...packages.map((p) => pack(p.dir, version)), pack(weida.dir, version, "weida-twin")];
+const tarballs = packages.map((p) => pack(p.dir, version));
 
 withFresh("weida-js-combination-", (project) => {
   install(project, tarballs);
-  for (const { dir, name } of [...packages, { dir: weida.dir, name: "weida-twin" }]) {
+  for (const { dir, name } of packages) {
     const found = installed(project, name).version;
     if (found !== version) {
       throw new Error(`the installed ${name} is ${found}, not the workspace version ${version}`);
@@ -54,4 +50,4 @@ withFresh("weida-js-combination-", (project) => {
     }
   }
 });
-console.log(`${packages.map((p) => p.name).join(", ")} and weida-twin share one libweida_full`);
+console.log(`${packages.map((p) => p.name).join(", ")} share one libweida_full`);

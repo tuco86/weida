@@ -8,7 +8,9 @@ The sources and scripts every npm package of the workspace shares. Not a package
 | `lib/handle.js` | `Handle` (the base of a package's handle classes), `HANDLE`, `init`, `adopt`, `consume`, `handleOf`, `noConstructor` |
 | `lib/wait.js` | waiting on the C ABI from the JS thread (R3, R4, R11): `call`, `op`, `cancelWaits`, `WAITS` |
 | `lib/errors.js` | `WeidaError`, the base of each package's error class, and `closed()` |
-| `src/shared.h` | the headers every addon includes first, the waiter's types, and what a package's `addon.h` provides |
+| `lib/convert.js` | the argument conversions of a package's API, each refusing what it cannot take where it is written and naming the argument: `describe`, `text`, `optionalText`, `bytes`, `optionalBytes`, `isBytes`, `millis`, `optionalMillis`, `duration`, `integer`, `optionalInteger`, `optionsOf`; the C option builders `withBuilt` and `configured`; TLS material as PEM, `isCrypto`, `isAnchor`, `certPem`, `keyPem`; and `defaultThreads` |
+| `src/shared.h` | the headers every addon includes first, the declarations of `src/*.c`, and what a package's `addon.h` and `addon.c` provide |
+| `src/shared.c` | the rest of an addon's machinery: the instance data and the exports every addon has (`addon_init`), the handle wrapper (`wrap`, `live`, `take`, `optional`, `drop`), the error object (`error_new`, `throw_rc`, `AGAIN`, `outcome`) and the value conversions |
 | `src/waiter.c` | the waiter: one thread per addon and `napi_env` polling the descriptors of the pending waits |
 | `src/load.c` | `load(path)` and `VERSION`: the addon's library opened through its loader stub |
 | `src/win32.c` | Windows: binds the delay-loaded `node.exe` to the running executable |
@@ -16,7 +18,8 @@ The sources and scripts every npm package of the workspace shares. Not a package
 | `package.mjs` | packs a package at the workspace version, installs the tarball offline into a fresh project and runs its `smoke.mjs` under node, bun and deno |
 | `combine.mjs` | the combination: every package from its tarball in one project, each package's `combination.mjs` under all three runtimes |
 | `tools.mjs` | what the scripts share; as a script `version`, `copy <package-dir>` and `check <package-dir>` (a package's `lib/shared/`) |
-| `test/` | the loader's unit tests (`node --test 'test/*.test.js'`) |
+| `test/` | the unit tests of `lib/`, the loader's and the waits' (`node --test 'test/*.test.js'`) |
+| `native.js` | what `lib/`'s `../native.js` is in those tests: a stand-in addon with no library and no waiter thread |
 
 The scripts are plain Node, so one script serves every platform; a package's `package.sh` and
 `package.ps1` are one-line calls of `package.mjs`, its `build.sh` and `build.ps1` of the shared
@@ -76,20 +79,24 @@ the loader reads it with a synchronous `require` and no package needs a top-leve
 would break `require` of an ES module).
 
 Two addons that open the same path share one instance of the library (`dlopen` and
-`LoadLibraryExW` count references by path), each with its own table: `combine.mjs` proves it with
-a round trip between two packages over an in-process bus, which exists only inside the library.
+`LoadLibraryExW` count references by path), each with its own table: a protocol package's
+`combination.mjs` proves it by what the process maps, exactly one weida library
+(`crates/js/weida-mqtt/combination.mjs`).
 
 ## An addon's C side
 
 A package's `src/addon.h` includes `shared.h` first, then its library's stub header
-(`<stem>_dyn.h`, in place of `<stem>.h`), defines `WAITER_POLL`, `WAITER_POLL_ITEM`,
+(`<stem>_dyn.h`, in place of `<stem>.h`), and defines `WAITER_POLL`, `WAITER_POLL_ITEM`,
 `WAITER_POLLIN` and `WAITER_EINTR` to its library's poll and `LOADER_LOAD` and `LOADER_VERSION`
-to its stub's `<stem>_dyn_load` and `<STEM>_DYN_EXPECTED_VERSION`, and declares `struct addon`
-(the instance data: an `int owners` and the `struct waiter waiter`). Its `addon.c` defines
-`addon_of`, `addon_release`, `throw_napi` and `throw_type`, puts `watch` and `unwatch`
-(`waiter_watch`, `waiter_unwatch`) on its exports, calls `loader_define` for `load` and
-`VERSION`, and calls nothing of its library at module load. Under the stub every function name is
-a table entry, not a constant: a static table of functions holds the entries' addresses
+to its stub's `<stem>_dyn_load` and `<STEM>_DYN_EXPECTED_VERSION`, with a static assertion that
+its library's own codes are the shared `ABI_E*`. Its `addon.c` defines `make_error` (its library's
+thread-local record, read before any JS runs, handed to `error_new`), wraps each kind of handle
+with a drop function of its own (which also names the kind), calls `addon_init` first in its
+module init (the instance data, `AGAIN`, `error`, `setErrorClass`, `drop`, `watch`, `unwatch`,
+`load` and `VERSION`), and calls nothing of its library at module load. Every name of
+`shared.h` is hidden (`visibility("hidden")` on ELF and Mach-O), so two addons in one process
+never bind to each other's or the runtime's symbols. Under the stub every function name is a
+table entry, not a constant: a static table of functions holds the entries' addresses
 (`&weida_connection_stats_age_us`) and calls through them. Each addon runs its own waiter thread;
 the cost is in `docs/libraries/weida-js.md` section 4.
 
@@ -100,7 +107,6 @@ the cost is in `docs/libraries/weida-js.md` section 4.
   as optional peers).
 - `CARGO_TARGET_DIR` relative: taken from the workspace root. Unset: `<root>/target`. The
   tarballs go to `$CARGO_TARGET_DIR/npm`.
-- Candidates to move here once a protocol addon needs them: the handle wrapper of `addon.c`
-  (`struct wh`, its type tag, `wrap`, `unwrap`, `live`, `take`, `optional`, `drop`), the instance
-  data's ownership (`addon_release`, the finalizer) and the error object's construction
-  (`make_error`, `AGAIN`).
+- The handle wrapper, the instance data's ownership, the error object's construction and the value
+  conversions are here (`src/shared.c`) since the first protocol addon (`weida-mqtt`) needed them;
+  a package keeps only its library's drops, error record and functions.

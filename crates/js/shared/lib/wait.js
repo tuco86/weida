@@ -40,15 +40,20 @@ function watch(owner, fd, signal, weak) {
 
 /**
  * Runs `attempt()` until it returns something other than AGAIN, watching
- * `fdOf()` in between. `owner` is the object whose `drop()` ends the wait;
- * aborting `signal` ends it with `signal.reason`. A `weak` wait does not keep
- * the process alive.
+ * the descriptor `fdOf()` names in between. `fdOf()` is asked once, the
+ * first time the call has to wait: a handle's descriptor does not change,
+ * and where asking a library for it raises it, asking on every round would
+ * wake every watch at once and spin. `owner` is the object whose `drop()`
+ * ends the wait; aborting `signal` ends it with `signal.reason`. A `weak`
+ * wait does not keep the process alive.
  */
 export async function call(owner, attempt, fdOf, signal, weak = false) {
   signal?.throwIfAborted();
   let rc = attempt();
+  let fd;
   while (rc === native.AGAIN) {
-    await watch(owner, fdOf(), signal, weak);
+    fd ??= fdOf();
+    await watch(owner, fd, signal, weak);
     rc = attempt();
   }
   return rc;
