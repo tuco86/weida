@@ -3,6 +3,10 @@
 
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int};
+use std::future::poll_fn;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
 use weida_c_core::{
@@ -27,6 +31,9 @@ enum Want {
 enum Taken {
     Message(Option<Message>),
     Unsubscribed,
+    /// A wait for the next message that an `UNSUB` asked to give the
+    /// subscription back.
+    Cancelled,
 }
 
 /// What `Subscription::dropped` and `Subscription::refusal` said when the
@@ -52,6 +59,10 @@ struct State {
     /// the server had already written them, so they are still readable.
     stash: VecDeque<Message>,
     snapshot: Snapshot,
+    /// Set by an `UNSUB` that finds a wait for the next message in flight:
+    /// that wait ends and hands the subscription back, so the `UNSUB` is not
+    /// stuck behind a message that may never come.
+    cancel: Arc<AtomicBool>,
 }
 
 impl State {
@@ -67,19 +78,33 @@ impl State {
 
     /// Polls the take `want` to its end. A take of the other kind that was
     /// already in flight finishes first, and its result is kept where it
-    /// belongs: a message goes to the stash, an `UNSUB` is done.
+    /// belongs: a wait for a message is cancelled by an `UNSUB` and a message
+    /// it had received goes to the stash, an `UNSUB` in flight is done.
     fn drive(&mut self, cx: &mut Context<'_>, want: Want) -> Poll<Taken> {
         if matches!(want, Want::Next)
             && let Some(message) = self.stash.pop_front()
         {
             return Poll::Ready(Taken::Message(Some(message)));
         }
+        if matches!(want, Want::Unsubscribe(_)) {
+            self.cancel.store(true, Ordering::Release);
+        }
         loop {
+            let cancel = Arc::clone(&self.cancel);
             let ready = std::task::ready!(self.lent.poll_take(cx, |subscription| {
                 Box::pin(async move {
                     let mut subscription = subscription;
                     let taken = match want {
-                        Want::Next => Taken::Message(subscription.next().await),
+                        Want::Next => {
+                            let mut next = pin!(subscription.next());
+                            poll_fn(|cx| {
+                                if cancel.load(Ordering::Acquire) {
+                                    return Poll::Ready(Taken::Cancelled);
+                                }
+                                next.as_mut().poll(cx).map(Taken::Message)
+                            })
+                            .await
+                        }
                         Want::Unsubscribe(None) => {
                             subscription.unsubscribe().await;
                             Taken::Unsubscribed
@@ -97,14 +122,22 @@ impl State {
             self.snapshot = snapshot;
             match (want, taken) {
                 (Want::Next, taken @ Taken::Message(_)) => return Poll::Ready(taken),
-                (Want::Unsubscribe(_), taken @ Taken::Unsubscribed) => return Poll::Ready(taken),
+                (Want::Unsubscribe(_), taken @ Taken::Unsubscribed) => {
+                    self.cancel.store(false, Ordering::Release);
+                    return Poll::Ready(taken);
+                }
                 (Want::Unsubscribe(_), Taken::Message(Some(message))) => {
                     self.stash.push_back(message);
                 }
                 // A take that found the subscription ended: nothing to keep,
                 // and the next take of any kind finds it ended too.
-                (Want::Unsubscribe(_), Taken::Message(None))
-                | (Want::Next, Taken::Unsubscribed) => {}
+                (Want::Unsubscribe(_), Taken::Message(None) | Taken::Cancelled) => {}
+                // An `UNSUB` that was in flight finished, or one that gave up
+                // left its cancellation behind: either way this wait starts
+                // afresh.
+                (Want::Next, Taken::Unsubscribed | Taken::Cancelled) => {
+                    self.cancel.store(false, Ordering::Release);
+                }
             }
         }
     }
@@ -133,6 +166,7 @@ impl weida_nats_subscription {
                 snapshot: Snapshot::of(&subscription),
                 lent: Lent::new(subscription),
                 stash: VecDeque::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
             }),
             _reactor: reactor,
         }
@@ -192,7 +226,8 @@ pub unsafe extern "C" fn weida_nats_subscription_next(
             .attempt(timeout_ms, |state, cx| state.drive(cx, Want::Next))?;
         let message = match taken {
             Taken::Message(Some(message)) => into_handle(weida_nats_message::new(message)),
-            Taken::Message(None) | Taken::Unsubscribed => std::ptr::null_mut(),
+            // Ended: `drive` never hands a wait for a message anything else.
+            _ => std::ptr::null_mut(),
         };
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, message) };
@@ -201,10 +236,13 @@ pub unsafe extern "C" fn weida_nats_subscription_next(
 }
 
 /// `Subscription::unsubscribe` (`UNSUB <sid>`; try R3a) within `timeout_ms`
-/// (R4): removes the subscription now. Messages the server had already
-/// written stay readable with `weida_nats_subscription_next`, which then
-/// ends. Idempotent. `-WEIDA_NATS_EAGAIN` when the connection's command
-/// queue had no room within the timeout (the call resumes on the next try).
+/// (R4): removes the subscription now. It does not wait behind a
+/// `weida_nats_subscription_next` in flight: that wait ends, and a `next`
+/// blocked in another thread returns 0 and NULL, the end of the stream.
+/// Messages the server had already written stay readable with
+/// `weida_nats_subscription_next`, which then ends. Idempotent.
+/// `-WEIDA_NATS_EAGAIN` when the connection's command queue had no room
+/// within the timeout (the call resumes on the next try).
 ///
 /// # Safety
 ///

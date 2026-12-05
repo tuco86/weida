@@ -841,14 +841,26 @@ fn serve_nonce(
             revents: 0,
         },
     ];
-    weida_testkit::poll_until("the nonce request", WAIT, || {
-        // SAFETY: two writable items whose descriptors belong to live handles.
-        unsafe { weida_nats_poll(items.as_mut_ptr(), items.len(), 20) > 0 }
-    });
-    let mut request = null_mut();
-    // SAFETY: a live queue and a writable out-parameter.
-    ok(unsafe { weida_nats_nonce_queue_recv(queue, 0, &mut request) });
-    request
+    // A descriptor stays readable after a take (R11), so a try may find the
+    // queue empty: a stale wake, after which the poll waits for the request.
+    loop {
+        weida_testkit::poll_until("the nonce request", WAIT, || {
+            // SAFETY: two writable items whose descriptors belong to live
+            // handles.
+            unsafe { weida_nats_poll(items.as_mut_ptr(), items.len(), 20) > 0 }
+        });
+        let mut request = null_mut();
+        // SAFETY: a live queue and a writable out-parameter.
+        let rc = unsafe { weida_nats_nonce_queue_recv(queue, 0, &mut request) };
+        if rc == 0 {
+            return request;
+        }
+        assert_eq!(rc, -WEIDA_NATS_EAGAIN, "{}", last_message());
+        assert_eq!(
+            items[0].revents, 0,
+            "the connect finished without asking for a signature"
+        );
+    }
 }
 
 #[test]
@@ -1248,6 +1260,35 @@ fn dropping_a_subscription_ends_a_blocked_next_with_eclosed() {
     // SAFETY: a live subscription, dropped once.
     unsafe { weida_nats_subscription_drop(sub) };
     assert_eq!(waiter.join().expect("the waiter ends"), -WEIDA_NATS_ECLOSED);
+    release(conn);
+    // SAFETY: a live context, dropped once.
+    unsafe { weida_nats_context_drop(ctx) };
+}
+
+#[test]
+fn an_unsubscribe_ends_a_blocked_next_instead_of_waiting_behind_it() {
+    let server = Server::start(Plan::Serve);
+    let ctx = context();
+    let conn = connect(ctx, &server);
+    let sub = subscribe(conn, "quiet");
+    let sent = Sent(sub);
+    let waiter = std::thread::spawn(move || {
+        let sent = sent;
+        let mut m = null_mut();
+        // SAFETY: a live subscription, which the test drops only after the
+        // thread has ended.
+        let rc = unsafe { weida_nats_subscription_next(sent.0, -1, &mut m) };
+        (rc, m.is_null())
+    });
+    // Whether the thread is already waiting or not yet started, the
+    // unsubscribe is not stuck behind its wait for a message that never
+    // comes, and the wait ends with the end of the stream.
+    std::thread::sleep(Duration::from_millis(50));
+    // SAFETY: a live subscription.
+    ok(unsafe { weida_nats_subscription_unsubscribe(sub, 10_000) });
+    assert_eq!(waiter.join().expect("the waiter ends"), (0, true));
+    // SAFETY: a live subscription, dropped once.
+    unsafe { weida_nats_subscription_drop(sub) };
     release(conn);
     // SAFETY: a live context, dropped once.
     unsafe { weida_nats_context_drop(ctx) };

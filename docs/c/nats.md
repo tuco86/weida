@@ -307,9 +307,12 @@ server counts it: a copy this client had no room for counts too), when the serve
 the connection goes away. `_unsubscribe(s, timeout_ms)` (`UNSUB <sid>`) and
 `_unsubscribe_after(s, max_msgs, timeout_ms)` (`UNSUB <sid> <max>`; the count is the **total** on the
 subscription, so one that has had that many ends at once) are tries too, on the same lock: the Rust
-methods take `&mut self` and await room in the connection's command queue. Messages the server had
-already written stay readable after an unsubscribe (the ones a pending `next` received on the way go
-to a stash `next` reads first). `_drop` unsubscribes as dropping a Rust `Subscription` does.
+methods take `&mut self` and await room in the connection's command queue. An unsubscribe does not
+wait behind a `next` in flight (a `next` with timeout -1 on another thread, or one that gave up and
+left its wait in flight): it ends that wait, which hands the subscription back, and a `next` blocked
+in another thread then returns 0 and NULL, the end of the stream. Messages the server had already
+written stay readable after an unsubscribe (the ones a wait received on the way go to a stash `next`
+reads first). `_drop` unsubscribes as dropping a Rust `Subscription` does.
 
 Accessors: `_sid(s, uint64_t *out)`, `_subject(s, len_out)`, `_queue_group(s, len_out)` (NULL for
 none), `_dropped(s, uint64_t *out)` and `_refusal(s, weida_nats_refusal **out)` (1 and the refusal
@@ -387,8 +390,10 @@ build carries, and `weida_nats_strerror(int)` describes a code of either sign.
 - **`Subscription::next`, `unsubscribe` and `unsubscribe_after` and `Refusals::next` take `&mut self`**
   and are tries under the handle's lock (`Tried<Lent<..>>`), the pattern every `&mut self` receive of
   the other libraries copies. `unsubscribe` is a try rather than an op because it needs the same
-  `&mut` receiver the take holds: a take of the other kind that is already in flight finishes first,
-  and a message it received is kept for `next`.
+  `&mut` receiver the take holds, and it **cancels a wait for the next message that is in flight**
+  (a flag the wait polls, so the wait ends and hands the receiver back): without it an unsubscribe
+  would sit behind a `next` that waits for a message that may never come. A message the cancelled
+  wait had received is kept for `next`.
 - **`Subscription::dropped`, `refusal` and `Refusals::lost` read the receiver the take holds.** The
   Rust crate offers no way to read them apart from it, so while a take is in flight the handle
   answers with the value as of the last take that began or finished (for `dropped` that is when a

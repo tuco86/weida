@@ -2412,10 +2412,13 @@ int weida_nats_subscription_next(const weida_nats_subscription *s,
 
 /**
  * `Subscription::unsubscribe` (`UNSUB <sid>`; try R3a) within `timeout_ms`
- * (R4): removes the subscription now. Messages the server had already
- * written stay readable with `weida_nats_subscription_next`, which then
- * ends. Idempotent. `-WEIDA_NATS_EAGAIN` when the connection's command
- * queue had no room within the timeout (the call resumes on the next try).
+ * (R4): removes the subscription now. It does not wait behind a
+ * `weida_nats_subscription_next` in flight: that wait ends, and a `next`
+ * blocked in another thread returns 0 and NULL, the end of the stream.
+ * Messages the server had already written stay readable with
+ * `weida_nats_subscription_next`, which then ends. Idempotent.
+ * `-WEIDA_NATS_EAGAIN` when the connection's command queue had no room
+ * within the timeout (the call resumes on the next try).
  *
  * # Safety
  *
