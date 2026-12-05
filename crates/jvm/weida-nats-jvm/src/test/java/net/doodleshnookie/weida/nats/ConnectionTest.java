@@ -392,6 +392,32 @@ class ConnectionTest {
     }
 
     @Test
+    void anInterruptEndsABlockingNextAndLeavesTheSubscriptionUsable() throws Exception {
+        // test_sync.py's Ctrl-C ending a blocking next_msg: what the JVM sends a
+        // blocked thread is its interrupt.
+        try (Scripted server = Scripted.start(); Connection conn = connected(server)) {
+            Subscription quiet = conn.subscribe("never.published", WAIT, UNIT);
+            CompletableFuture<Throwable> ended = new CompletableFuture<>();
+            Thread reader = new Thread(() -> {
+                try {
+                    quiet.next(WAIT, UNIT);
+                    ended.complete(null);
+                } catch (Throwable thrown) {
+                    ended.complete(thrown);
+                }
+            }, "blocked reader");
+            reader.start();
+            Waits.until("the reader to block in next", () -> reader.getState() == Thread.State.TIMED_WAITING);
+            reader.interrupt();
+            assertInstanceOf(InterruptedException.class, Waits.within("the interrupted reader to end", ended));
+            Waits.join("the interrupted reader", reader);
+            conn.publish("never.published", bytes("after the interrupt"), WAIT, UNIT);
+            assertEquals("after the interrupt", payloadOf(quiet.next(WAIT, UNIT)));
+            conn.close(WAIT, UNIT);
+        }
+    }
+
+    @Test
     void aReceiveThatTimesOutLosesNothing() throws Exception {
         try (Scripted server = Scripted.start(); Connection conn = connected(server)) {
             Subscription orders = conn.subscribe("orders.created", WAIT, UNIT);
