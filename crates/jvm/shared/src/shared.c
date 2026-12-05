@@ -1,8 +1,8 @@
 /*
  * The machinery every JNI library shares beyond the waiter and the loader
  * (shared.h): JNI_OnLoad, the natives drop and fd over the generated kind
- * tables, the error helpers over the package's throw_error, and the
- * conversions of values in and out.
+ * tables, the error helpers over the package's throw_error, the conversions
+ * of values in and out, and the byte arrays held for one call.
  */
 #include "glue.h"
 
@@ -242,4 +242,47 @@ jbyteArray bytes_of(JNIEnv *env, const uint8_t *data, size_t len) {
     if (len)
         (*env)->SetByteArrayRegion(env, out, 0, (jsize)len, (const jbyte *)data);
     return out;
+}
+
+/* ---- byte arrays in ---- */
+
+static const uint8_t EMPTY[1];
+
+/* Adds `array` (null for none); its index in the held arrays. */
+int held_add(JNIEnv *env, struct held *h, jbyteArray array) {
+    int i = h->n++;
+    h->array[i] = array;
+    h->len[i] = array ? (*env)->GetArrayLength(env, array) : 0;
+    h->critical[i] = NULL;
+    h->data[i] = NULL;
+    return i;
+}
+
+void held_release(JNIEnv *env, struct held *h) {
+    for (int i = h->n - 1; i >= 0; i--) {
+        if (h->critical[i]) {
+            (*env)->ReleasePrimitiveArrayCritical(env, h->array[i], h->critical[i], JNI_ABORT);
+            h->critical[i] = NULL;
+        }
+    }
+}
+
+/* Holds every added array; false with an exception pending, none held. */
+bool held_take(JNIEnv *env, struct held *h) {
+    for (int i = 0; i < h->n; i++) {
+        if (!h->array[i])
+            continue;
+        if (h->len[i] == 0) {
+            h->data[i] = EMPTY;
+            continue;
+        }
+        h->critical[i] = (*env)->GetPrimitiveArrayCritical(env, h->array[i], NULL);
+        if (!h->critical[i]) {
+            held_release(env, h);
+            throw_oom(env);
+            return false;
+        }
+        h->data[i] = (const uint8_t *)h->critical[i];
+    }
+    return true;
 }
