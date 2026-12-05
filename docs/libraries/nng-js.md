@@ -23,10 +23,12 @@ the context, the loader; no socket beyond `inproc://`) and `test/integration/` (
 eleven protocols, contexts, pipes and the pipe-event gate, raw sockets and the device, TLS,
 per-endpoint options, refusals, lifecycle, and six against the NNG C library), run with
 `node --test`; neither tier has a per-test time limit (`AGENTS.md`), and the integration waits
-report "still waiting for ..." on stderr at every ten seconds instead (`waits.js`). `smoke.mjs`
-runs under node, bun and deno, and `package.sh` runs it from a fresh project that installed the
-packed tarball. Measured on Node 24.22.3, Bun 1.4.5 and Deno 2.9.8 on darwin-arm64, locally, and
-in the four js jobs (§9).
+report "still waiting for ..." on stderr at every ten seconds instead (`waits.js`). The TLS tests
+take their throwaway certificates from `crates/js/shared/testing/tls-material.js` (the `openssl`
+command line, Git for Windows' on the Windows runner), so they run on all four platforms.
+`smoke.mjs` runs under node, bun and deno, and `package.sh` runs it from a fresh project that
+installed the packed tarball. Measured on Node 24.22.3, Bun 1.4.5 and Deno 2.9.8 on darwin-arm64,
+locally, and in the four js jobs (§9).
 
 **Which peer for the interop.** The NNG C library through **pynng 0.9.0 over NNG 1.11.0**, the
 peer of the Python package's interop suite ([nng-py.md](nng-py.md) §8), run as a subprocess:

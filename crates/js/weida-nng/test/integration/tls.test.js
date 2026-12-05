@@ -1,10 +1,10 @@
 // `tls+tcp://` between two sockets of this package, with the throwaway
-// certificates of tls-material.js: what is trusted, what is refused, and
-// what the pipe says about its peer. The library has both sides of TLS, so
-// no scripted peer is needed: a listener is given a certificate and a key, a
-// dialler the authority it trusts. The Python package's
-// tests/integration/test_tls.py, and test_values.py's path read at
-// construction (it touches the filesystem).
+// certificates of crates/js/shared/testing/tls-material.js: what is
+// trusted, what is refused, and what the pipe says about its peer. The
+// library has both sides of TLS, so no scripted peer is needed: a listener
+// is given a certificate and a key, a dialler the authority it trusts. The
+// Python package's tests/integration/test_tls.py, and test_values.py's path
+// read at construction (it touches the filesystem).
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import * as nng from "../../lib/index.js";
-import { certificates } from "./tls-material.js";
+import { CLIENT_SUBJECT, certificates } from "../../../shared/testing/tls-material.js";
 import { bytes, scenario, textOf } from "./waits.js";
 
 const files = certificates();
@@ -94,7 +94,7 @@ scenario("a listener that asks for a client certificate sees it", { skip }, asyn
   const [pipe] = server.pipes();
   assert.equal(pipe.role, "listen");
   assert.equal(pipe.tlsVerified, true);
-  assert.equal(pipe.tlsCommonName, "weida-nng-test-client");
+  assert.equal(pipe.tlsCommonName, CLIENT_SUBJECT);
   await ctx.shutdown();
 });
 
