@@ -1,0 +1,161 @@
+"""Cancellation on the asyncio surface, on a loop that can watch a descriptor
+and, forced on any platform, on one that cannot.
+
+The Windows Proactor loop raises `NotImplementedError` from `add_reader`, so
+every asyncio wait falls back to a blocking wait in an executor thread: an op
+is dropped when its task is cancelled (which ends the thread's wait), and a
+receive is waited in short slices a cancel ends within one. Each scenario
+runs over both paths, the second by making `proactor` answer yes.
+"""
+
+import asyncio
+
+import pytest
+
+import apps
+import weida_http
+from weida_http import _tries, _wait
+
+
+@pytest.fixture(params=[False, True], ids=["selector", "proactor"], autouse=True)
+def loop_kind(request, monkeypatch):
+    if request.param:
+        for module in (_wait, _tries):
+            monkeypatch.setattr(module, "proactor", lambda loop: True)
+    return request.param
+
+
+async def pending(task):
+    """Lets `task` start its wait: a few turns of the loop, none of them a
+    real-clock wait."""
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert not task.done()
+
+
+async def cancelled(task):
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+def test_a_round_trip_runs_over_either_wait(run):
+    async def main():
+        server, app, address = await apps.start_async()
+        client = weida_http.Client()
+        response = await client.request("POST", f"http://127.0.0.1:{address.port}/echo", body=b"abc" * 1000)
+        assert await response.read(1 << 16) == b"abc" * 1000
+        chunks = [c async for c in await client.request("GET", f"http://127.0.0.1:{address.port}/stream")]
+        assert b"".join(chunks) == b"onetwothree"
+        await app.stop()
+        assert app.errors == []
+
+    run(main())
+
+
+def test_a_cancelled_receive_of_a_chunk_loses_nothing(run):
+    async def main():
+        server = weida_http.Server()
+        address = await server.bind_tcp("127.0.0.1:0")
+        held = asyncio.Event()
+
+        async def serve():
+            exchange = await server.accept()
+            writer = await exchange.respond_stream(200)
+            await writer.write(b"first")
+            await held.wait()
+            await writer.write(b"second")
+            await writer.finish()
+
+        task = asyncio.ensure_future(serve())
+        response = await weida_http.Client().request("GET", f"http://127.0.0.1:{address.port}/")
+        body = response.body
+        assert await body.__anext__() == b"first"
+
+        for _ in range(3):
+            receive = asyncio.ensure_future(body.__anext__())
+            await pending(receive)
+            await cancelled(receive)
+        held.set()
+        assert await body.__anext__() == b"second"
+        with pytest.raises(StopAsyncIteration):
+            await body.__anext__()
+        await task
+        await server.close()
+
+    run(main())
+
+
+def test_a_cancelled_accept_loses_nothing(run):
+    async def main():
+        server = weida_http.Server()
+        address = await server.bind_tcp("127.0.0.1:0")
+        for _ in range(3):
+            accept = asyncio.ensure_future(server.accept())
+            await pending(accept)
+            await cancelled(accept)
+
+        client = weida_http.Client()
+        request = asyncio.ensure_future(client.request("GET", f"http://127.0.0.1:{address.port}/"))
+        exchange = await server.accept()
+        await exchange.respond(200, None, b"found")
+        assert await (await request).read(10) == b"found"
+        await server.close()
+
+    run(main())
+
+
+def test_a_cancelled_request_leaves_the_client_usable(run):
+    async def main():
+        server = weida_http.Server()
+        address = await server.bind_tcp("127.0.0.1:0")
+        url = f"http://127.0.0.1:{address.port}/"
+        client = weida_http.Client()
+
+        slow = asyncio.ensure_future(client.request("GET", url))
+        held = await server.accept()  # the server has the request and says nothing
+        await pending(slow)
+        await cancelled(slow)
+        held.drop()
+
+        follow = asyncio.ensure_future(client.request("GET", url))
+        exchange = await server.accept()
+        await exchange.respond(200, None, b"served")
+        assert await (await follow).read(10) == b"served"
+        await server.close()
+
+    run(main())
+
+
+def test_a_timeout_of_the_caller_is_a_cancel(run):
+    async def main():
+        server = weida_http.Server()
+        address = await server.bind_tcp("127.0.0.1:0")
+        client = weida_http.Client()
+        request = asyncio.ensure_future(client.request("GET", f"http://127.0.0.1:{address.port}/"))
+        exchange = await server.accept()
+        waiting = asyncio.ensure_future(asyncio.wait_for(asyncio.shield(request), timeout=0.01))
+        with pytest.raises(asyncio.TimeoutError):
+            await waiting
+        assert not request.done(), "shield: the request is still the caller's"
+        await exchange.respond(200, None, b"x")
+        assert (await request).status == 200
+        await server.close()
+
+    run(main())
+
+
+def test_a_server_closed_under_a_waiting_accept_ends_the_iteration(run):
+    async def main():
+        server = weida_http.Server()
+        await server.bind_tcp("127.0.0.1:0")
+
+        async def drain():
+            return [exchange async for exchange in server]
+
+        task = asyncio.ensure_future(drain())
+        await pending(task)
+        await server.close()
+        assert await task == []
+
+    run(main())
