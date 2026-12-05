@@ -84,6 +84,12 @@ Both commits touch the same places:
   `--manifest-path` in each fuzz workspace (`crates/*/*/fuzz`,
   `crates/protocol/fuzz`).
 
+The protocol crates (`weida-zmtp`, `weida-zmq`, `weida-sp`, `weida-nng`,
+`weida-mqtt-codec`, `weida-mqtt`, `weida-amqp-codec`, `weida-amqp`,
+`weida-nats-codec`, `weida-nats`) take part in a release like every other
+crate: they inherit the version and have entries in `[workspace.dependencies]`,
+and nothing else names their version.
+
 `crates/py/weida-py/smoke.py` derives the PEP 440 version from the crate
 version and needs no edit.
 

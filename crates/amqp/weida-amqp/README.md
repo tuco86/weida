@@ -1,0 +1,19 @@
+# weida-amqp
+
+An AMQP 1.0 client in Rust: connections, sessions and links over the codec [weida-amqp-codec](https://crates.io/crates/weida-amqp-codec), on the reactor of [weida-runtime](https://crates.io/crates/weida-runtime). It depends on neither `weida` nor its protocol and runs on the caller's Tokio runtime.
+
+| Feature | Default | Adds |
+| --- | --- | --- |
+| `tls` | yes | `amqps` through rustls |
+
+## Learn more
+
+- [Website](https://weida.doodleshnookie.net/)
+- [API documentation](https://docs.rs/weida-amqp)
+- [Repository](https://github.com/tuco86/weida)
+
+Status: alpha; breaking changes are permitted within `0.x`.
+
+## License
+
+MIT OR Apache-2.0, at your option.

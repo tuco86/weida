@@ -84,6 +84,7 @@ weida-nng = { path = "crates/nng/weida-nng", version = "0.1.0-alpha.18-dev" }
 weida-py-core = { path = "crates/py/weida-py-core", version = "0.1.0-alpha.18-dev" }
 weida-amqp-codec = { path = "crates/amqp/weida-amqp-codec", version = "0.1.0-alpha.18-dev" }
 weida-mqtt-codec = { path = "crates/mqtt/weida-mqtt-codec", version = "0.1.0-alpha.18-dev" }
+weida-mqtt = { path = "crates/mqtt/weida-mqtt", version = "0.1.0-alpha.18-dev" }
 weida-amqp = { path = "crates/amqp/weida-amqp", version = "0.1.0-alpha.18-dev" }
 weida-nats-codec = { path = "crates/nats/weida-nats-codec", version = "0.1.0-alpha.18-dev" }
 weida-nats = { path = "crates/nats/weida-nats", version = "0.1.0-alpha.18-dev" }

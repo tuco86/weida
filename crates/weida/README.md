@@ -58,6 +58,17 @@ hello
 | `generate` | yes | `Identity::generate`, self-signed identities for pinning; the `weida` binary needs it |
 | `swarm` | no | `Seeder` and `Swarm`, content-addressed blobs from many sources |
 | `test-util` | no | `SimNet`, a simulated network for tests without sockets |
+| `mqtt`, `amqp`, `nats`, `nng`, `zmq`, `http` | no | The protocol library of that name as `weida::mqtt` and so on, each with its own default features |
+| `full` | no | All six protocol libraries |
+
+The protocol libraries ([weida-mqtt](https://crates.io/crates/weida-mqtt),
+[weida-amqp](https://crates.io/crates/weida-amqp), [weida-nats](https://crates.io/crates/weida-nats),
+[weida-nng](https://crates.io/crates/weida-nng), [weida-zmq](https://crates.io/crates/weida-zmq),
+[weida-http](https://crates.io/crates/weida-http)) work on their own and share the caller's
+Tokio runtime; the re-export is a convenience, not a dependency of the library on `weida`. The
+features are not passed through: `weida/mqtt` enables `weida-mqtt` with its defaults (`tls`).
+A caller who wants `blocking`, `h3` or no TLS depends on the protocol crate directly, with the
+feature it needs, next to `weida`.
 
 ## Learn more
 

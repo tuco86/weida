@@ -1,7 +1,6 @@
 [package]
 name = "weida-nats-codec"
 description = "NATS client protocol codec: the twelve control-line verbs and the NATS/1.0 header block, sans-I/O"
-publish = false
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true

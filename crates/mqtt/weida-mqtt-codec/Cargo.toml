@@ -1,7 +1,6 @@
 [package]
 name = "weida-mqtt-codec"
 description = "MQTT 5.0 wire codec: fixed header, Variable Byte Integers, the property framework and the control packets, sans-I/O"
-publish = false
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true

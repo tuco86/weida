@@ -10,9 +10,6 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 autotests = false
-# Published, unlike the other family libraries: `weida-openbao` speaks HTTP
-# through this crate and is itself published
-# (`docs/decisions/0044-weida-http.md` §4).
 
 [dependencies]
 # The machine room only: the reactor, the resolver and the close budget, plus
