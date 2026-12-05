@@ -14,6 +14,7 @@ cd "$(dirname "$0")"
 headers="
 ../weida-c/include/weida.h
 ../weida-c/include/weida_easy.h
+../amqp/weida-amqp-c/include/weida_amqp.h
 ../http/weida-http-c/include/weida_http.h
 ../mqtt/weida-mqtt-c/include/weida_mqtt.h
 ../nats/weida-nats-c/include/weida_nats.h

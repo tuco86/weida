@@ -15,6 +15,7 @@ export CARGO_TARGET_DIR
 cd "$root"
 crates/weida-full-c/header.sh --verify
 cargo build --release --locked -p weida-full-c
+cargo build --release --locked -p weida-amqp-c --example smoke_peer
 cargo build --release --locked -p weida-mqtt-c --example smoke_broker
 cargo build --release --locked -p weida-nats-c --example smoke_server
 
@@ -39,6 +40,7 @@ run() {
 
 smoke weida crates/weida-c/tests/c/smoke.c
 smoke easy crates/weida-c/tests/c/easy.c -pthread
+smoke amqp crates/amqp/weida-amqp-c/tests/c/smoke.c
 smoke http crates/http/weida-http-c/tests/c/smoke.c
 smoke mqtt crates/mqtt/weida-mqtt-c/tests/c/smoke.c
 smoke nats crates/nats/weida-nats-c/tests/c/smoke.c
@@ -68,3 +70,4 @@ with_peer() {
 
 with_peer smoke_broker "$CARGO_TARGET_DIR/weida-full-mqtt"
 with_peer smoke_server "$CARGO_TARGET_DIR/weida-full-nats"
+with_peer smoke_peer "$CARGO_TARGET_DIR/weida-full-amqp"

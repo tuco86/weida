@@ -3581,6 +3581,7 @@ version = "0.1.0-alpha.18-dev"
 name = "weida-full-c"
 version = "0.1.0-alpha.18-dev"
 dependencies = [
+ "weida-amqp-c",
  "weida-c",
  "weida-http-c",
  "weida-mqtt-c",

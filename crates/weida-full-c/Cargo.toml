@@ -34,6 +34,7 @@ doctest = false
 # last: cargo orders link arguments by package name), one `use` in src/lib.rs,
 # smoke.sh.
 [dependencies]
+weida-amqp-c = { path = "../amqp/weida-amqp-c" }
 weida-c = { path = "../weida-c" }
 weida-http-c = { path = "../http/weida-http-c" }
 weida-mqtt-c = { path = "../mqtt/weida-mqtt-c" }

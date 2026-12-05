@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "weida.h"
+#include "weida_amqp.h"
 #include "weida_http.h"
 #include "weida_mqtt.h"
 #include "weida_nats.h"
