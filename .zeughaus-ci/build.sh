@@ -91,6 +91,12 @@ check_docs() {
     unset RUSTDOCFLAGS
 }
 
+# The Python distributions, name=directory: the wheel file stem and the
+# package. Every python- job builds or takes one wheel of each, tests it
+# standalone and in the combination, and hands the set on; publish-pypi
+# uploads it.
+python_dists="weida=crates/py/weida-py weida_native_full=crates/py/weida-native-full weida_mqtt=crates/mqtt/weida-mqtt-py weida_nats=crates/nats/weida-nats-py weida_amqp=crates/amqp/weida-amqp-py weida_nng=crates/nng/weida-nng-py weida_zmq=crates/zmq/weida-zmq-py weida_http=crates/http/weida-http-py"
+
 # The native libraries (plans/protocol-libraries/README.md §1): libweida,
 # the six libweida_<p> and libweida_full, one cargo invocation for all eight
 # crates so that they share one target directory and their dependencies build
@@ -146,7 +152,7 @@ native_static() {
 #   lib-static/  libweida_full.a and libweida.a (the names differ, so one -L
 #                serves, and a -L to lib/ cannot pick a static one)
 #   include/     every header (weida.h, weida_easy.h, weida_<p>.h)
-#   wheels/      the weida wheel
+#   wheels/      one wheel per Python distribution (python_dists)
 # The python-linux- jobs retag the wheel manylinux and install it, the js-,
 # jvm- and beam- jobs build their native glue against lib/, the go- jobs link
 # lib-static/'s libweida.a. The nightly and a release tag also run every
@@ -167,7 +173,9 @@ c_abi() {
     esac
 
     mkdir -p "$CI_OUTPUT/lib" "$CI_OUTPUT/lib-static" "$CI_OUTPUT/include" "$CI_OUTPUT/wheels"
-    step "$venv/bin/pip" wheel --no-build-isolation --no-deps -w "$CI_OUTPUT/wheels" crates/py/weida-py
+    for d in $python_dists; do
+        step "$venv/bin/pip" wheel --no-build-isolation --no-deps -w "$CI_OUTPUT/wheels" "${d#*=}"
+    done
     native_build
     native_static
     ext=$(native_ext)
@@ -191,6 +199,12 @@ c_abi() {
             WEIDA_SMOKE_DIR="$CI_OUTPUT" smoke_libweida "$n"
         done
         WEIDA_PY_PYTHON="$venv/bin/python" step crates/py/weida-py/package.sh
+        # The foreign peer of the amqp interop tests, built once here and
+        # handed on for the python- jobs (python_peers puts it where the
+        # tests look).
+        step cargo build --release --locked -p weida-amqp --example fe2o3_peer
+        mkdir -p "$CI_OUTPUT/peers"
+        cp "$CARGO_TARGET_DIR/release/examples/fe2o3_peer" "$CI_OUTPUT/peers/"
     fi
 }
 
@@ -296,40 +310,97 @@ uv_env() {
     export UV_PYTHON_PREFERENCE=only-managed
 }
 
-# Each python- job's check of the wheel $1 (docs/decisions/0046), on the
-# interpreters that follow as name:uv-request. First `twine check`. Then, per
-# interpreter, a fresh virtualenv with the wheel and the test tools, in which
-# importing weida on the free-threaded one (name cpython-ft) leaves the GIL
-# disabled and the tests run against the installed wheel: the unit tier on a
-# push or manual run, both tiers on the nightly and a release tag.
+# Runs a command in a directory (a function, so `step` can time it).
+in_dir() {
+    dir=$1
+    shift
+    (cd "$dir" && "$@")
+}
+
+# The tests of a distribution's package: both tiers on the nightly and a
+# release tag, the unit tier otherwise.
+python_tests() {
+    case $(tier) in
+        ci) echo tests ;;
+        *) echo tests/unit ;;
+    esac
+}
+
+# Each python- job's check of the wheels in the directory $1 (docs/decisions/0046),
+# on the interpreters that follow as name:uv-request; $2 is the platform tag
+# pattern the wheels must carry. First crates/py/shared/check_wheels.py (one
+# wheel per distribution of python_dists, the workspace version, py3-none and
+# $2, one native library, the shared sources equal to crates/py/shared) and
+# `twine check --strict`. Then, per interpreter:
+#   - every distribution on its own, in a fresh virtualenv with only its wheel
+#     and the test tools: it imports (on the free-threaded one, name
+#     cpython-ft, leaving the GIL disabled) and its tests run against the
+#     installed wheel from the package directory: the unit tier on a push or
+#     manual run, both tiers on the nightly and a release tag. Interop tests
+#     skip where their peer is absent (WP-32); the amqp peer is
+#     $CARGO_TARGET_DIR/release/examples/fe2o3_peer where a job provides it.
+#   - the combination: `weida[full]` installed from the wheels (find-links, no
+#     index), each package's combination.py (both packages open the one
+#     libweida_full), then weida's tests and each protocol's unit tests in
+#     that environment.
 # `cryptography` goes into the CPython venvs that have a GIL only (decision
 # 0047: the package works without it). The nightly and a release tag also run
-# smoke.py in a virtualenv that holds only the wheel, with no cargo on PATH.
+# every smoke.py in a virtualenv that holds only its wheel, with no cargo on PATH.
 python_check() {
-    wheel=$1
-    shift
-    step uvx --from twine==7.0.0 twine check "$wheel"
+    wheels=$1 tag=$2
+    shift 2
+    names=
+    for d in $python_dists; do names="$names ${d%%=*}"; done
+    step uv run --no-project --python cpython-3.14.7 crates/py/shared/check_wheels.py "$wheels" "$tag" $names
+    step uvx --from twine==7.0.0 twine check --strict "$wheels"/*.whl
+    tools="pytest pytest-timeout pytest-socket"
     for pair in "$@"; do
         name=${pair%%:*} request=${pair#*:}
-        venv="$CI_WORKSPACE/.ci-cache/venv-$name"
-        step uv venv --clear --python "$request" "$venv"
         case $name in cpython | cpython313) extra=cryptography ;; *) extra= ;; esac
-        step uv pip install --python "$venv" "$wheel" pytest pytest-timeout pytest-socket $extra
-        step "$venv/bin/python" -c 'import sys, weida; print(sys.version); print("libweida", weida.version())'
-        if [ "$name" = cpython-ft ]; then
-            step "$venv/bin/python" -c 'import sys, weida; assert not sys._is_gil_enabled(), "importing weida re-enabled the GIL"; print("free-threaded: GIL disabled")'
-        fi
-        case $(tier) in
-            ci) step "$venv/bin/python" -m pytest crates/py/weida-py/tests ;;
-            *) step "$venv/bin/python" -m pytest crates/py/weida-py/tests/unit ;;
-        esac
+        venv="$CI_WORKSPACE/.ci-cache/venv-$name"
+        for d in $python_dists; do
+            dist=${d%%=*} dir=${d#*=}
+            step uv venv --clear --python "$request" "$venv"
+            step uv pip install --python "$venv" "$wheels/$dist"-*.whl $tools $extra
+            step "$venv/bin/python" -c "import sys, $dist; print(sys.version); print('$dist', getattr($dist, 'version', lambda: $dist.CARGO_VERSION)())"
+            if [ "$name" = cpython-ft ]; then
+                step "$venv/bin/python" -c "import sys, $dist; assert not sys._is_gil_enabled(), 'importing $dist re-enabled the GIL'; print('free-threaded: GIL disabled')"
+            fi
+            if [ -d "$dir/tests" ]; then
+                step in_dir "$dir" "$venv/bin/python" -m pytest -p no:cacheprovider "$(python_tests)"
+            fi
+        done
+
+        # The combination.
+        step uv venv --clear --python "$request" "$venv"
+        step uv pip install --python "$venv" cffi $tools $extra
+        step uv pip install --python "$venv" --no-index --find-links "$wheels" "weida[full]"
+        version=$("$venv/bin/python" -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+        here=$(pwd)
+        fresh=$(mktemp -d)
+        for d in $python_dists; do
+            dir=${d#*=}
+            if [ -f "$dir/combination.py" ]; then
+                step in_dir "$fresh" env WEIDA_WORKSPACE_VERSION="$version" "$venv/bin/python" "$here/$dir/combination.py"
+            fi
+        done
+        rm -rf "$fresh"
+        for d in $python_dists; do
+            dir=${d#*=}
+            if [ -d "$dir/tests/unit" ]; then
+                step in_dir "$dir" "$venv/bin/python" -m pytest -p no:cacheprovider tests/unit
+            fi
+        done
     done
     if [ "$(tier)" = ci ]; then
         venv="$CI_WORKSPACE/.ci-cache/venv-smoke"
-        step uv venv --clear --python cpython-3.14.7 "$venv"
-        step uv pip install --python "$venv" "$wheel"
-        version=$("$venv/bin/python" -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-        step env PATH=/usr/bin:/bin WEIDA_WORKSPACE_VERSION="$version" "$venv/bin/python" crates/py/weida-py/smoke.py
+        for d in $python_dists; do
+            dist=${d%%=*} dir=${d#*=}
+            step uv venv --clear --python cpython-3.14.7 "$venv"
+            step uv pip install --python "$venv" "$wheels/$dist"-*.whl
+            version=$("$venv/bin/python" -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+            step env PATH=/usr/bin:/bin WEIDA_WORKSPACE_VERSION="$version" "$venv/bin/python" "$dir/smoke.py"
+        done
     fi
 }
 

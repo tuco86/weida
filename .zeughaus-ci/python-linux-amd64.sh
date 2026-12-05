@@ -5,22 +5,31 @@
 # image = "python"
 # timeout_minutes = 30
 # ///
-# weida's Python package (docs/decisions/0046): the job takes the wheel
-# c-abi-linux-amd64 handed on and retags it manylinux_2_<glibc> with
-# `auditwheel repair`. The glibc floor is that of trixie, where libweida is
-# built, and libweida is the only native file, so nothing is grafted. The job
-# then runs python_check of build.sh on CPython 3.14, free-threaded CPython
-# 3.14t and PyPy 3.11 and hands the manylinux wheel on in wheels/.
+# The Python distributions (docs/decisions/0046, build.sh python_dists): the
+# job takes the wheels c-abi-linux-amd64 handed on and retags each
+# manylinux_2_<glibc> with `auditwheel repair`. The glibc floor is that of
+# trixie, where the native libraries are built, and each wheel's one native
+# library is its own, so nothing is grafted. The job then runs python_check of
+# build.sh on CPython 3.14, free-threaded CPython 3.14t and PyPy 3.11 (every
+# distribution alone, then the combination) and hands the manylinux wheels on
+# in wheels/.
 set -eu
 . "$CI_WORKSPACE/.zeughaus-ci/build.sh"
 
 export UV_CACHE_DIR="$CI_WORKSPACE/.ci-cache/uv"
 mkdir -p "$CI_OUTPUT/wheels"
-step uvx --from auditwheel==6.8.2 auditwheel repair --patcher none -w "$CI_OUTPUT/wheels" "$(ls "$(libweida_input)"/wheels/weida-*.whl)"
-wheel=$(ls "$CI_OUTPUT"/wheels/weida-*.whl)
-case $wheel in
-    *-py3-none-manylinux_2_*_x86_64.whl) ;;
-    *) echo "the wheel is not py3-none-manylinux_2_*_x86_64: $wheel" >&2; exit 1 ;;
-esac
-step uvx --from auditwheel==6.8.2 auditwheel show "$wheel"
-python_check "$wheel" cpython:cpython-3.14.7 cpython-ft:cpython-3.14.7+freethreaded pypy:pypy-3.11.15
+for wheel in "$(libweida_input)"/wheels/*.whl; do
+    step uvx --from auditwheel==6.8.2 auditwheel repair --patcher none -w "$CI_OUTPUT/wheels" "$wheel"
+done
+for wheel in "$CI_OUTPUT"/wheels/*.whl; do
+    step uvx --from auditwheel==6.8.2 auditwheel show "$wheel"
+done
+# The amqp interop tests look for the foreign peer under $CARGO_TARGET_DIR/release/examples
+# (c_abi builds it on the nightly and a release tag); without it they skip.
+export CARGO_TARGET_DIR="$CI_WORKSPACE/.ci-cache/peer-target"
+rm -rf "$CARGO_TARGET_DIR"
+if [ -f "$(libweida_input)/peers/fe2o3_peer" ]; then
+    mkdir -p "$CARGO_TARGET_DIR/release/examples"
+    cp "$(libweida_input)/peers/fe2o3_peer" "$CARGO_TARGET_DIR/release/examples/"
+fi
+python_check "$CI_OUTPUT/wheels" 'manylinux_2_*_x86_64' cpython:cpython-3.14.7 cpython-ft:cpython-3.14.7+freethreaded pypy:pypy-3.11.15
