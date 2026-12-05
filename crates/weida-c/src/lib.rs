@@ -29,7 +29,6 @@ mod poll;
 mod pubsub;
 mod push;
 mod radio;
-mod ready;
 mod relay;
 mod requester;
 mod resolver;
@@ -77,5 +76,5 @@ pub use transfer::*;
 /// Always safe to call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_version() -> *const c_char {
-    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+    weida_c_core::version()
 }

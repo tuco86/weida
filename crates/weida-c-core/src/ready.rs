@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::Wake;
 
-use crate::error::fail;
+use crate::error::{Abi, fail};
+
 #[cfg(unix)]
 type Stream = std::os::unix::net::UnixStream;
 #[cfg(windows)]
@@ -83,13 +84,13 @@ impl Pair {
 
 /// The readiness of one handle: raised by a waker or a finished op, cleared
 /// by the try that consumes it.
-pub(crate) struct Signal {
+pub struct Signal {
     signalled: AtomicBool,
     pair: Mutex<Option<Pair>>,
 }
 
 impl Signal {
-    pub(crate) fn new() -> Arc<Signal> {
+    pub fn new() -> Arc<Signal> {
         Arc::new(Signal {
             signalled: AtomicBool::new(false),
             pair: Mutex::new(None),
@@ -102,7 +103,7 @@ impl Signal {
 
     /// Marks the handle ready. Only the first raise after a clear writes a
     /// byte, and only once the descriptor exists.
-    pub(crate) fn raise(&self) {
+    pub fn raise(&self) {
         if !self.signalled.swap(true, Ordering::AcqRel)
             && let Some(pair) = self.pair().as_ref()
         {
@@ -116,7 +117,7 @@ impl Signal {
     /// that swapped the flag just before this clear may write its byte just
     /// after it, and that stale byte must not keep the descriptor readable
     /// for good.
-    pub(crate) fn clear(&self) {
+    pub fn clear(&self) {
         let pair = self.pair();
         self.signalled.store(false, Ordering::Release);
         if let Some(pair) = pair.as_ref() {
@@ -131,12 +132,12 @@ impl Signal {
 
     /// The descriptor, created on first use; readable at once when the
     /// handle is already ready.
-    pub(crate) fn fd(&self) -> Result<i64, c_int> {
+    pub fn fd<L: Abi>(&self) -> Result<i64, c_int> {
         let mut slot = self.pair();
         if let Some(pair) = slot.as_ref() {
             return Ok(pair.descriptor());
         }
-        let pair = Pair::new().map_err(|e| fail(weida_rs::Error::Io(e)))?;
+        let pair = Pair::new().map_err(|e| fail::<L>(L::io(e)))?;
         if self.signalled.load(Ordering::Acquire) {
             pair.poke();
         }
@@ -158,8 +159,8 @@ impl Wake for Signal {
 /// Waits until `fd` is readable: `Ok(true)` when it is, `Ok(false)` when
 /// `timeout_ms` (negative: no bound) passed first.
 #[cfg(unix)]
-pub(crate) fn wait_readable(fd: i64, timeout_ms: i64) -> Result<bool, c_int> {
-    use crate::error::{WEIDA_EINTR, fail_abi};
+pub fn wait_readable<L: Abi>(fd: i64, timeout_ms: i64) -> Result<bool, c_int> {
+    use crate::error::{EINTR, fail_abi};
     use nix::errno::Errno;
     use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
     use std::os::fd::BorrowedFd;
@@ -178,15 +179,15 @@ pub(crate) fn wait_readable(fd: i64, timeout_ms: i64) -> Result<bool, c_int> {
     match poll(&mut fds, timeout) {
         Ok(0) => Ok(false),
         Ok(_) => Ok(true),
-        Err(Errno::EINTR) => Err(fail_abi(WEIDA_EINTR, c"interrupted by a signal")),
-        Err(e) => Err(fail(weida_rs::Error::Io(e.into()))),
+        Err(Errno::EINTR) => Err(fail_abi(EINTR, c"interrupted by a signal")),
+        Err(e) => Err(fail::<L>(L::io(e.into()))),
     }
 }
 
 /// Waits until `fd` is readable: `Ok(true)` when it is, `Ok(false)` when
 /// `timeout_ms` (negative: no bound) passed first.
 #[cfg(windows)]
-pub(crate) fn wait_readable(fd: i64, timeout_ms: i64) -> Result<bool, c_int> {
+pub fn wait_readable<L: Abi>(fd: i64, timeout_ms: i64) -> Result<bool, c_int> {
     use windows_sys::Win32::Networking::WinSock::{POLLRDNORM, WSAPOLLFD, WSAPoll};
 
     let mut fds = [WSAPOLLFD {
@@ -205,6 +206,6 @@ pub(crate) fn wait_readable(fd: i64, timeout_ms: i64) -> Result<bool, c_int> {
     match n {
         0 => Ok(false),
         n if n > 0 => Ok(true),
-        _ => Err(fail(weida_rs::Error::Io(std::io::Error::last_os_error()))),
+        _ => Err(fail::<L>(L::io(std::io::Error::last_os_error()))),
     }
 }

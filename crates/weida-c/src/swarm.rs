@@ -67,6 +67,7 @@ pub struct weida_swarm_connect_op {
 
 impl AsOp for weida_swarm_connect_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -232,6 +233,7 @@ pub struct weida_seed_session_decline_op {
 
 impl AsOp for weida_seed_session_answer_list_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -239,6 +241,7 @@ impl AsOp for weida_seed_session_answer_list_op {
 
 impl AsOp for weida_seed_session_answer_have_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -246,6 +249,7 @@ impl AsOp for weida_seed_session_answer_have_op {
 
 impl AsOp for weida_seed_session_answer_piece_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -253,6 +257,7 @@ impl AsOp for weida_seed_session_answer_piece_op {
 
 impl AsOp for weida_seed_session_answer_gone_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -260,6 +265,7 @@ impl AsOp for weida_seed_session_answer_gone_op {
 
 impl AsOp for weida_seed_session_decline_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }

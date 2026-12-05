@@ -135,6 +135,7 @@ pub struct weida_reporter_report_op {
 
 impl AsOp for weida_reporter_report_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -147,6 +148,7 @@ pub struct weida_reporter_finish_op {
 
 impl AsOp for weida_reporter_finish_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }

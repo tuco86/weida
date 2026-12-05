@@ -33,6 +33,7 @@ pub struct weida_surveyor_connect_op {
 
 impl AsOp for weida_surveyor_connect_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -46,6 +47,7 @@ pub struct weida_surveyor_survey_op {
 
 impl AsOp for weida_surveyor_survey_op {
     type Output = SurveyRun;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<SurveyRun> {
         &self.op
     }

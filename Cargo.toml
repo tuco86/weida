@@ -8,6 +8,9 @@ members = [
     "crates/weida",
     # The C ABI every other language binds (decisions/0045).
     "crates/weida-c",
+    # What every C library shares: handles, errors, readiness, tries, ops,
+    # poll, request queues, TLS values (docs/c/implementing.md).
+    "crates/weida-c-core",
     # L2, and a layer rather than a fork: it depends on `weida` and nothing
     # depends on it (0018 §4.1).
     "crates/broker",
@@ -92,6 +95,9 @@ weida-http-codec = { path = "crates/http/weida-http-codec", version = "0.1.0-alp
 weida-http = { path = "crates/http/weida-http", version = "0.1.0-alpha.18-dev" }
 # Path only, no version: a dev-dependency `cargo publish` drops.
 weida-testkit = { path = "crates/testkit" }
+# The shared machinery of the C libraries; path only, never published. The
+# tls feature is for the protocol libraries that name it.
+weida-c-core = { path = "crates/weida-c-core", default-features = false }
 # The JSON of the OpenBao API, `Value` only, no derive; `weida-openbao` alone.
 serde_json = "1"
 # Public roots for an OpenBao behind a public certificate when no CA is

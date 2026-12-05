@@ -3534,6 +3534,22 @@ dependencies = [
  "rcgen",
  "tokio",
  "weida",
+ "weida-c-core",
+ "weida-core",
+ "weida-runtime",
+ "weida-testkit",
+ "zeroize",
+]
+
+[[package]]
+name = "weida-c-core"
+version = "0.1.0-alpha.18-dev"
+dependencies = [
+ "nix",
+ "rcgen",
+ "rustls",
+ "rustls-pki-types",
+ "tokio",
  "weida-core",
  "weida-runtime",
  "weida-testkit",

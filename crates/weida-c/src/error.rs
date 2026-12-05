@@ -1,12 +1,13 @@
 //! Status codes, the thread-local record of the last failure, and the panic
 //! guards every export runs in (docs/c/README.md R9, R10).
 
-use std::any::Any;
-use std::cell::RefCell;
-use std::ffi::{CStr, CString, c_char, c_int};
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::ptr;
+use std::ffi::{CStr, c_char, c_int};
 
+use weida_c_core::{
+    Abi, Record, last_error_fingerprint, last_error_loss_cause, last_error_max, last_error_message,
+    last_error_os_code, strerror,
+};
+pub(crate) use weida_c_core::{closed, fail_abi, guard, guard_or, guard_ptr, guard_void, null_arg};
 use weida_rs::{Error, LossCause};
 
 /// `Error::Runtime`: the runtime could not be created or used.
@@ -137,154 +138,70 @@ pub(crate) fn loss_code(cause: LossCause) -> c_int {
     }
 }
 
-/// The text of a record: a constant for the ABI's own failures, so an
-/// `EAGAIN` allocates nothing.
-enum Message {
-    Static(&'static CStr),
-    Owned(CString),
-}
+/// weida's failures at the ABI: `weida_core::Error` and the table above.
+/// Public only because the op handles' `AsOp` impls name it; the module is
+/// private.
+pub struct Weida;
 
-/// What the last failing call on this thread said.
-struct Record {
-    message: Message,
-    loss_cause: c_int,
-    fingerprint: Option<CString>,
-    max: i64,
-    os_code: c_int,
-}
+impl Abi for Weida {
+    type Error = Error;
 
-thread_local! {
-    static LAST: RefCell<Option<Record>> = const { RefCell::new(None) };
-}
+    fn code(e: &Error) -> c_int {
+        code(e)
+    }
 
-fn store(record: Record) {
-    LAST.with_borrow_mut(|last| *last = Some(record));
-}
+    fn record(e: &Error, record: &mut Record) {
+        match e {
+            Error::ConnectionLost(cause) => record.set_loss_cause(loss_code(*cause)),
+            Error::Untrusted(fp) => record.set_fingerprint(&fp.to_string()),
+            Error::TooLarge { max } => record.set_max(i64::try_from(*max).unwrap_or(i64::MAX)),
+            Error::Io(io) => record.set_os_code(io.raw_os_error().unwrap_or(0)),
+            _ => {}
+        }
+    }
 
-/// Text with interior NULs replaced by U+FFFD, so it fits a C string whole.
-fn c_text(text: &str) -> CString {
-    CString::new(text.replace('\0', "\u{FFFD}")).expect("no NUL is left")
+    fn describe(code: c_int) -> Option<&'static CStr> {
+        Some(match code {
+            WEIDA_ERUNTIME => c"runtime error",
+            WEIDA_EINVALID_ADDRESS => c"invalid address",
+            WEIDA_EINVALID_ENDPOINT_PATH => c"invalid endpoint path",
+            WEIDA_EINVALID_FINGERPRINT => c"invalid fingerprint",
+            WEIDA_EALREADY_REGISTERED => c"endpoint path already registered",
+            WEIDA_ENOT_CONNECTED => c"endpoint is not connected to any peer",
+            WEIDA_ECONNECTION_LOST => c"connection lost before the transfer completed",
+            WEIDA_ENEGOTIATION => c"negotiation failed",
+            WEIDA_EPROTOCOL => c"protocol violation",
+            WEIDA_EREJECTED => c"peer rejected the transfer",
+            WEIDA_EUNKNOWN_ENDPOINT => c"peer has no such endpoint",
+            WEIDA_EUNSUPPORTED => c"peer does not support the requested feature",
+            WEIDA_ENO_PARKED_CONNECTION => c"peer has no parked connection for a stream toward it",
+            WEIDA_ENO_REPLY => c"peer accepted the request but sent no reply",
+            WEIDA_ECANCELED => c"transfer canceled",
+            WEIDA_EEXPIRED => c"the transfer expired before the peer acknowledged it",
+            WEIDA_EINDETERMINATE => c"outcome indeterminate",
+            WEIDA_ELIMIT_EXCEEDED => c"resource limit exceeded",
+            WEIDA_EDATAGRAMS_UNAVAILABLE => c"datagrams are not available on this connection",
+            WEIDA_ETOO_LARGE => c"payload exceeds the largest datagram this connection carries",
+            WEIDA_ETLS => c"tls error",
+            WEIDA_EUNTRUSTED => c"peer identity is not trusted",
+            WEIDA_EIO => c"io error",
+            WEIDA_ETRANSPORT => c"transport error",
+            _ => return None,
+        })
+    }
+
+    fn io(e: std::io::Error) -> Error {
+        Error::Io(e)
+    }
+
+    fn runtime_ended(why: &str) -> Error {
+        Error::Runtime(why.into())
+    }
 }
 
 /// Records `e` on this thread and returns its negative code.
 pub(crate) fn fail(e: Error) -> c_int {
-    let code = code(&e);
-    let (loss_cause, fingerprint, max, os_code) = match &e {
-        Error::ConnectionLost(cause) => (loss_code(*cause), None, -1, 0),
-        Error::Untrusted(fp) => (0, Some(c_text(&fp.to_string())), -1, 0),
-        Error::TooLarge { max } => (0, None, i64::try_from(*max).unwrap_or(i64::MAX), 0),
-        Error::Io(io) => (0, None, -1, io.raw_os_error().unwrap_or(0)),
-        _ => (0, None, -1, 0),
-    };
-    store(Record {
-        message: Message::Owned(c_text(&e.to_string())),
-        loss_cause,
-        fingerprint,
-        max,
-        os_code,
-    });
-    -code
-}
-
-/// Records one of the ABI's own failures and returns its negative code.
-pub(crate) fn fail_abi(code: c_int, message: &'static CStr) -> c_int {
-    store(Record {
-        message: Message::Static(message),
-        loss_cause: 0,
-        fingerprint: None,
-        max: -1,
-        os_code: 0,
-    });
-    -code
-}
-
-/// `-WEIDA_EINVAL` for a NULL where a pointer is required.
-pub(crate) fn null_arg() -> c_int {
-    fail_abi(WEIDA_EINVAL, c"a required pointer argument was NULL")
-}
-
-/// `-WEIDA_ECLOSED` for a handle that was dropped, spent or consumed.
-pub(crate) fn closed() -> c_int {
-    fail_abi(WEIDA_ECLOSED, c"the handle was dropped, spent or consumed")
-}
-
-fn panic_text(payload: &(dyn Any + Send)) -> String {
-    let what = payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("a non-text payload");
-    format!("panic: {what}")
-}
-
-/// Runs an `int` export: `Ok(n)` returns `n`, `Err(code)` returns the
-/// negative code its failure recorded, and a panic is recorded and returned
-/// as `-WEIDA_EPANIC` (R10).
-pub(crate) fn guard(f: impl FnOnce() -> Result<c_int, c_int>) -> c_int {
-    match catch_unwind(AssertUnwindSafe(f)) {
-        Ok(Ok(n)) => n,
-        Ok(Err(code)) => code,
-        Err(payload) => {
-            store(Record {
-                message: Message::Owned(c_text(&panic_text(payload.as_ref()))),
-                loss_cause: 0,
-                fingerprint: None,
-                max: -1,
-                os_code: 0,
-            });
-            -WEIDA_EPANIC
-        }
-    }
-}
-
-/// Runs a pointer getter: a panic returns NULL (R10).
-pub(crate) fn guard_ptr<T>(f: impl FnOnce() -> *const T) -> *const T {
-    catch_unwind(AssertUnwindSafe(f)).unwrap_or(ptr::null())
-}
-
-/// Runs an infallible scalar accessor: a panic returns `fallback`.
-pub(crate) fn guard_or<T>(fallback: T, f: impl FnOnce() -> T) -> T {
-    catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
-}
-
-/// Runs a `_drop`: a panic is swallowed (R10).
-pub(crate) fn guard_void(f: impl FnOnce()) {
-    let _ = catch_unwind(AssertUnwindSafe(f));
-}
-
-fn description(code: c_int) -> &'static CStr {
-    match code {
-        WEIDA_ERUNTIME => c"runtime error",
-        WEIDA_EINVALID_ADDRESS => c"invalid address",
-        WEIDA_EINVALID_ENDPOINT_PATH => c"invalid endpoint path",
-        WEIDA_EINVALID_FINGERPRINT => c"invalid fingerprint",
-        WEIDA_EALREADY_REGISTERED => c"endpoint path already registered",
-        WEIDA_ENOT_CONNECTED => c"endpoint is not connected to any peer",
-        WEIDA_ECONNECTION_LOST => c"connection lost before the transfer completed",
-        WEIDA_ENEGOTIATION => c"negotiation failed",
-        WEIDA_EPROTOCOL => c"protocol violation",
-        WEIDA_EREJECTED => c"peer rejected the transfer",
-        WEIDA_EUNKNOWN_ENDPOINT => c"peer has no such endpoint",
-        WEIDA_EUNSUPPORTED => c"peer does not support the requested feature",
-        WEIDA_ENO_PARKED_CONNECTION => c"peer has no parked connection for a stream toward it",
-        WEIDA_ENO_REPLY => c"peer accepted the request but sent no reply",
-        WEIDA_ECANCELED => c"transfer canceled",
-        WEIDA_EEXPIRED => c"the transfer expired before the peer acknowledged it",
-        WEIDA_EINDETERMINATE => c"outcome indeterminate",
-        WEIDA_ELIMIT_EXCEEDED => c"resource limit exceeded",
-        WEIDA_EDATAGRAMS_UNAVAILABLE => c"datagrams are not available on this connection",
-        WEIDA_ETOO_LARGE => c"payload exceeds the largest datagram this connection carries",
-        WEIDA_ETLS => c"tls error",
-        WEIDA_EUNTRUSTED => c"peer identity is not trusted",
-        WEIDA_EIO => c"io error",
-        WEIDA_ETRANSPORT => c"transport error",
-        WEIDA_EAGAIN => c"nothing was ready within the timeout",
-        WEIDA_EINTR => c"interrupted by a signal",
-        WEIDA_EINVAL => c"invalid argument",
-        WEIDA_ECLOSED => c"the handle was dropped, spent or consumed",
-        WEIDA_EPANIC => c"a panic was caught at the boundary",
-        _ => c"unknown error",
-    }
+    weida_c_core::fail::<Weida>(e)
 }
 
 /// The description of a status code, positive or negative.
@@ -297,7 +214,7 @@ fn description(code: c_int) -> &'static CStr {
 /// Always safe to call; it is `unsafe` like every export of this library.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_strerror(code: c_int) -> *const c_char {
-    guard_ptr(|| description(code.checked_abs().unwrap_or(0)).as_ptr())
+    strerror::<Weida>(code)
 }
 
 /// The `Display` text of the last failure on this thread, or NULL when no
@@ -311,19 +228,7 @@ pub unsafe extern "C" fn weida_strerror(code: c_int) -> *const c_char {
 /// call on the same thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_last_error_message() -> *const c_char {
-    guard_ptr(|| {
-        LAST.with_borrow(|last| match last {
-            Some(Record {
-                message: Message::Static(text),
-                ..
-            }) => text.as_ptr(),
-            Some(Record {
-                message: Message::Owned(text),
-                ..
-            }) => text.as_ptr(),
-            None => ptr::null(),
-        })
-    })
+    last_error_message()
 }
 
 /// The `WEIDA_LOSS_*` cause of the last failure on this thread when it was
@@ -334,9 +239,7 @@ pub unsafe extern "C" fn weida_last_error_message() -> *const c_char {
 /// Always safe to call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_last_error_loss_cause() -> c_int {
-    guard_or(0, || {
-        LAST.with_borrow(|last| last.as_ref().map_or(0, |r| r.loss_cause))
-    })
+    last_error_loss_cause()
 }
 
 /// The fingerprint (`sha256:` text) the peer presented when the last failure
@@ -350,13 +253,7 @@ pub unsafe extern "C" fn weida_last_error_loss_cause() -> c_int {
 /// call on the same thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_last_error_fingerprint() -> *const c_char {
-    guard_ptr(|| {
-        LAST.with_borrow(|last| {
-            last.as_ref()
-                .and_then(|r| r.fingerprint.as_ref())
-                .map_or(ptr::null(), |fp| fp.as_ptr())
-        })
-    })
+    last_error_fingerprint()
 }
 
 /// The largest payload the connection carries when the last failure on this
@@ -367,9 +264,7 @@ pub unsafe extern "C" fn weida_last_error_fingerprint() -> *const c_char {
 /// Always safe to call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_last_error_max() -> i64 {
-    guard_or(-1, || {
-        LAST.with_borrow(|last| last.as_ref().map_or(-1, |r| r.max))
-    })
+    last_error_max()
 }
 
 /// The raw OS error when the last failure on this thread was `WEIDA_EIO`
@@ -380,9 +275,7 @@ pub unsafe extern "C" fn weida_last_error_max() -> i64 {
 /// Always safe to call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weida_last_error_os_code() -> c_int {
-    guard_or(0, || {
-        LAST.with_borrow(|last| last.as_ref().map_or(0, |r| r.os_code))
-    })
+    last_error_os_code()
 }
 
 #[cfg(test)]
@@ -423,5 +316,31 @@ mod tests {
         assert_eq!(codes.len(), 24, "two variants share a code");
         assert!(codes.iter().all(|c| (1..=24).contains(c)), "{codes:?}");
         assert!(!codes.iter().any(|c| (100..=104).contains(c)), "{codes:?}");
+    }
+
+    /// The header needs the literals; the core needs the same numbers.
+    #[test]
+    fn the_abi_codes_are_the_cores() {
+        assert_eq!(WEIDA_EAGAIN, weida_c_core::EAGAIN);
+        assert_eq!(WEIDA_EINTR, weida_c_core::EINTR);
+        assert_eq!(WEIDA_EINVAL, weida_c_core::EINVAL);
+        assert_eq!(WEIDA_ECLOSED, weida_c_core::ECLOSED);
+        assert_eq!(WEIDA_EPANIC, weida_c_core::EPANIC);
+    }
+
+    #[test]
+    fn every_code_has_a_description() {
+        for code in (1..=24).chain(100..=104) {
+            // SAFETY: `weida_strerror` returns a static NUL-terminated string.
+            let text = unsafe { CStr::from_ptr(weida_strerror(-code)) };
+            assert_ne!(
+                text.to_str().expect("UTF-8"),
+                "unknown error",
+                "code {code}"
+            );
+        }
+        // SAFETY: as above.
+        let text = unsafe { CStr::from_ptr(weida_strerror(999)) };
+        assert_eq!(text.to_str().expect("UTF-8"), "unknown error");
     }
 }

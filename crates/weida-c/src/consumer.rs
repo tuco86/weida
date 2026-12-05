@@ -45,6 +45,7 @@ pub struct weida_consumer_open_op {
 
 impl AsOp for weida_consumer_open_op {
     type Output = OutgoingTransfer;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<OutgoingTransfer> {
         &self.op
     }
@@ -57,6 +58,7 @@ pub struct weida_consumer_deliver_op {
 
 impl AsOp for weida_consumer_deliver_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }

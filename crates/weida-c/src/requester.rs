@@ -27,6 +27,7 @@ pub struct weida_requester_connect_op {
 
 impl AsOp for weida_requester_connect_op {
     type Output = ();
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<()> {
         &self.op
     }
@@ -46,6 +47,7 @@ pub struct weida_requester_open_op {
 
 impl AsOp for weida_requester_open_op {
     type Output = (OutgoingTransfer, ReplyStream);
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<(OutgoingTransfer, ReplyStream)> {
         &self.op
     }
@@ -74,6 +76,7 @@ pub struct weida_reply_stream_recv_op {
 
 impl AsOp for weida_reply_stream_recv_op {
     type Output = IncomingTransfer;
+    type Lib = crate::error::Weida;
     fn op(&self) -> &Op<IncomingTransfer> {
         &self.op
     }
