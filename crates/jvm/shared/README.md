@@ -103,8 +103,10 @@ A JNI library's `drop` and `fd` natives switch on a kind number the Java side pa
 `java.package` (one `static final int` per type, its name the type in upper case:
 `REQUESTER_CONNECT_OP`) and `kinds.c` (`kind_drop` and `kind_fd` of `shared.h`). It checks the
 library's header for each type's `void <lib>_<type>_drop(<lib>_<type> *)` and gives a type its
-`fd` entry where `int <lib>_<type>_fd(const <lib>_<type> *, int64_t *)` exists, so a list
-naming a type the header lacks, or a mapping that drifts, does not build.
+`fd` entry where `int <lib>_<type>_fd(const <lib>_<type> *, int64_t *)` exists, else where
+`int <lib>_<type>_recv_fd(...)` does (libweida_nng's sockets and contexts, whose one descriptor
+is their receive's), so a list naming a type the header lacks, or a mapping that drifts, does not
+build.
 
 ## A JNI library's C side
 

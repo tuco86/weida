@@ -11,7 +11,9 @@
  * (include/<lib>.h), whose name gives the prefix; each type must have its
  * `void <lib>_<type>_drop(<lib>_<type> *)` there, and a type with
  * `int <lib>_<type>_fd(const <lib>_<type> *, int64_t *)` gets a readiness
- * entry. It writes:
+ * entry, else one with `int <lib>_<type>_recv_fd(const <lib>_<type> *,
+ * int64_t *)` (libweida_nng's sockets and contexts, whose one descriptor is
+ * their receive's). It writes:
  *   Kind.java  final class Kind in <java package>: one int constant per
  *              type, its name the type in upper case (RUNTIME_CONFIG)
  *   kinds.c    kind_drop and kind_fd of crates/jvm/shared/src/shared.h,
@@ -33,7 +35,8 @@ import java.util.regex.Pattern;
 public class Kinds {
     static final String GENERATOR = "crates/jvm/shared/tools/Kinds.java";
 
-    record Kind(String type, boolean fd) {}
+    /** A handle type and its readiness function, {@code null} for none. */
+    record Kind(String type, String fd) {}
 
     public static void main(String[] args) throws IOException {
         if (args.length != 5) {
@@ -71,11 +74,9 @@ public class Kinds {
             if (!Pattern.compile("\\bvoid " + t + "_drop\\(" + t + " \\*\\w+\\);").matcher(text).find()) {
                 fail(list + ":" + line + ": " + header + " has no `void " + type + "_drop(" + type + " *)`");
             }
-            boolean fd = Pattern.compile("\\bint " + t + "_fd\\(const " + t + " \\*\\w+, int64_t \\*\\w+\\);")
-                    .matcher(text).find();
-            if (!fd && Pattern.compile("\\b" + t + "_fd\\(").matcher(text).find()) {
-                fail(list + ":" + line + ": " + type + "_fd in " + header + " is not `int " + type + "_fd(const "
-                        + type + " *, int64_t *)`");
+            String fd = readiness(text, type, "_fd", list, line, header);
+            if (fd == null) {
+                fd = readiness(text, type, "_recv_fd", list, line, header);
             }
             kinds.add(new Kind(type, fd));
         }
@@ -90,7 +91,7 @@ public class Kinds {
         for (int i = 0; i < kinds.size(); i++) {
             Kind kind = kinds.get(i);
             String constant = kind.type().substring(lib.length() + 1).toUpperCase(Locale.ROOT);
-            java.append("    /** {@code ").append(kind.type()).append("}").append(kind.fd() ? ", with a readiness descriptor" : "")
+            java.append("    /** {@code ").append(kind.type()).append("}").append(kind.fd() != null ? ", with a readiness descriptor" : "")
                     .append(". */\n");
             java.append("    static final int ").append(constant).append(" = ").append(i + 1).append(";\n");
         }
@@ -115,11 +116,11 @@ public class Kinds {
         c.append("    switch (kind) {\n");
         for (int i = 0; i < kinds.size(); i++) {
             Kind kind = kinds.get(i);
-            if (!kind.fd()) {
+            if (kind.fd() == null) {
                 continue;
             }
             c.append("    case ").append(i + 1).append(":\n");
-            c.append("        *rc = ").append(kind.type()).append("_fd(PTR(const ").append(kind.type())
+            c.append("        *rc = ").append(kind.fd()).append("(PTR(const ").append(kind.type())
                     .append(", handle), fd);\n");
             c.append("        return true;\n");
         }
@@ -127,6 +128,26 @@ public class Kinds {
 
         write(Path.of(args[3]), java.toString());
         write(Path.of(args[4]), c.toString());
+    }
+
+    /**
+     * {@code <type><suffix>} when the header declares it as
+     * {@code int <type><suffix>(const <type> *, int64_t *)}; {@code null} when
+     * it declares no such function; a failure when it declares one of another
+     * shape.
+     */
+    private static String readiness(String text, String type, String suffix, Path list, int line, Path header) {
+        String function = type + suffix;
+        String t = Pattern.quote(type);
+        String f = Pattern.quote(function);
+        if (Pattern.compile("\\bint " + f + "\\(const " + t + " \\*\\w+, int64_t \\*\\w+\\);").matcher(text).find()) {
+            return function;
+        }
+        if (Pattern.compile("\\b" + f + "\\(").matcher(text).find()) {
+            fail(list + ":" + line + ": " + function + " in " + header + " is not `int " + function + "(const "
+                    + type + " *, int64_t *)`");
+        }
+        return null;
     }
 
     private static void write(Path path, String content) throws IOException {
