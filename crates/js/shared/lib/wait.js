@@ -1,9 +1,12 @@
-// Waiting on libweida from the JS thread (docs/c/README.md R3, R4, R11):
-// every native call tries with timeout 0; on AGAIN the handle's descriptor
-// is watched once through the addon's waiter thread and the call is tried
-// again when it turns readable. R11 allows one stale AGAIN, which simply
-// watches again.
-import native from "./native.js";
+// Waiting on a weida library from the JS thread (docs/c/README.md R3, R4,
+// R11): every native call tries with timeout 0; on AGAIN the handle's
+// descriptor is watched once through the addon's waiter thread and the call
+// is tried again when it turns readable. R11 allows one stale AGAIN, which
+// simply watches again.
+//
+// One source in crates/js/shared/lib, copied into each package's lib/shared/
+// (crates/js/shared/README.md); `../native.js` is the package's own addon.
+import native from "../native.js";
 import { closed } from "./errors.js";
 
 /** The pending watches of a handle object: a Set of entries. */
@@ -67,8 +70,8 @@ export async function op(owner, start, waitOf, fdOf, signal) {
 }
 
 /**
- * Ends every pending wait of `owner` with WEIDA_ECLOSED, before its handle
- * is dropped or consumed, so no descriptor is watched once it is closed.
+ * Ends every pending wait of `owner` with ECLOSED, before its handle is
+ * dropped or consumed, so no descriptor is watched once it is closed.
  */
 export function cancelWaits(owner) {
   const pending = owner[WAITS];
