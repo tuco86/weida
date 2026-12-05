@@ -1,0 +1,37 @@
+{
+  "name": "weida-amqp",
+  "version": "0.0.0-dev",
+  "description": "An AMQP 1.0 client for Node, Bun and Deno: a Node-API addon over libweida_amqp",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tuco86/weida.git",
+    "directory": "crates/js/weida-amqp"
+  },
+  "homepage": "https://weida.doodleshnookie.net",
+  "keywords": ["amqp", "amqp10", "amqp-1.0", "messaging", "async", "protocol"],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "types": "./lib/index.d.ts",
+  "files": [
+    "lib",
+    "prebuilds"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "weida-native-full": "0.0.0-dev"
+  },
+  "peerDependenciesMeta": {
+    "weida-native-full": { "optional": true }
+  }
+}

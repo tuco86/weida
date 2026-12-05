@@ -212,7 +212,9 @@ pub enum State {
     Open,
     /// We sent `close` and are waiting for the peer's.
     Closing,
-    /// Done. `Some` where either side gave a condition.
+    /// Done. `Some` with the condition the peer's `close` carried, or the
+    /// one this end closed with when it refused the peer; a condition the
+    /// caller closed with is not kept, the caller knows it.
     Closed(Option<Condition>),
     /// The connection failed; the string is the error as it was reported.
     Failed(String),

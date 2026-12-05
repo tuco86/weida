@@ -869,7 +869,11 @@ pub unsafe extern "C" fn weida_amqp_state_is_usable(h: *const weida_amqp_state) 
 }
 
 /// The condition a `WEIDA_AMQP_CONNECTION_STATE_CLOSED` state carries, as a
-/// new condition: 1 and `*out` when either side gave one, 0 otherwise.
+/// new condition: 1 and `*out`, 0 when there is none. It is the condition
+/// the peer's `close` carried, or the one this end closed with when it
+/// refused the peer (a protocol violation it detected). A condition the
+/// caller gave `weida_amqp_connection_close` is not kept: the caller knows
+/// it, and a plain `close` answering it leaves the state without one.
 /// Release the result with `weida_amqp_condition_drop`.
 ///
 /// # Safety
