@@ -1,0 +1,68 @@
+# The C handle types weida-nng-jvm maps, without the weida_nng_ prefix:
+# the n-th is kind n of the generated Kind.java and kinds.c
+# (crates/jvm/shared/tools/Kinds.java). A socket's and a context's
+# readiness entry is its _recv_fd. The builders (socket_options,
+# endpoint_options, tls_config) live for one call and are dropped through
+# their kind. Append; a kind's number is internal, but reordering churns
+# every generated file for nothing.
+context
+context_shutdown_op
+socket_options
+endpoint_options
+tls_config
+pipe_queue
+pipe_event
+req_socket
+req_socket_dial_op
+req_socket_listen_op
+req_socket_send_op
+req_ctx
+req_ctx_send_op
+rep_socket
+rep_socket_dial_op
+rep_socket_listen_op
+rep_socket_send_op
+rep_ctx
+rep_ctx_send_op
+push_socket
+push_socket_dial_op
+push_socket_listen_op
+push_socket_send_op
+pull_socket
+pull_socket_dial_op
+pull_socket_listen_op
+pub_socket
+pub_socket_dial_op
+pub_socket_listen_op
+sub_socket
+sub_socket_dial_op
+sub_socket_listen_op
+pair0_socket
+pair0_socket_dial_op
+pair0_socket_listen_op
+pair0_socket_send_op
+pair1_socket
+pair1_socket_dial_op
+pair1_socket_listen_op
+pair1_socket_send_op
+surveyor_socket
+surveyor_socket_dial_op
+surveyor_socket_listen_op
+surveyor_socket_send_op
+surveyor_ctx
+surveyor_ctx_send_op
+respondent_socket
+respondent_socket_dial_op
+respondent_socket_listen_op
+respondent_socket_send_op
+respondent_ctx
+respondent_ctx_send_op
+bus_socket
+bus_socket_dial_op
+bus_socket_listen_op
+raw_socket
+raw_socket_dial_op
+raw_socket_listen_op
+raw_socket_send_op
+raw_socket_send_to_op
+device_op
