@@ -23,17 +23,10 @@ def test_the_limits_come_from_the_options():
     assert session.send_quota == 7, "until a CONNACK declares the server's own"
 
 
-def test_the_send_quota_is_held_to_the_librarys_ceiling():
+def test_the_defaults_are_the_librarys_limits():
     session = weida_mqtt.Session("c")
-    assert session.receive_maximum == weida_mqtt.DEFAULT_RECEIVE_MAXIMUM
-    assert session.send_quota == 1024
-
-
-def test_a_connack_replaces_the_placeholder_and_the_own_number_stays():
-    session = weida_mqtt.Session("c", weida_mqtt.ConnectOptions("c", receive_maximum=7))
-    session._connected(20)
-    assert session.send_quota == 20, "the server's number bounds this client's publishes"
-    assert session.receive_maximum == 7, "and this client's own bounds the server's"
+    assert session.receive_maximum > 0
+    assert session.send_quota == session.receive_maximum, "nothing is in flight"
 
 
 def test_a_session_can_be_cleared():

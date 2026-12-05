@@ -199,7 +199,7 @@ option, and a Protocol Error from the broker names a byte". Every option is read
 
 ## 8. Interop evidence
 
-**184 tests in two tiers** (`tests/unit/`: 130, no sockets; `tests/integration/`: 54,
+**183 tests in two tiers** (`tests/unit/`: 129, no sockets; `tests/integration/`: 54,
 loopback) — counted with the commands of §11. Of the 54, **27 need the broker** and skip with its install
 command where the port does not answer; **27 run without one** (the TLS handshakes, the AUTH exchanges,
 the scripted peers). The unit tier runs under `pytest-socket` with sockets disabled and has no per-test
@@ -237,7 +237,7 @@ untrusted authorities, a certificate for another name, no verification, and a cl
 asks for (`test_tls.py`, certificates made with the `openssl` command line, since the package has no
 `cryptography` dependency); the AUTH rounds of enhanced authentication on both surfaces, a refused round, a
 raising handler, a coroutine handler and a re-authentication (`test_auth.py`); and the waits of a loop that
-cannot watch a descriptor, forced on Linux by making `_proactor` answer yes (`test_proactor.py`).
+cannot watch a descriptor, forced on Linux by making `proactor` answer yes (`test_proactor.py`).
 
 **One measured disagreement.** rumqttd 0.20.0 answers a two-filter UNSUBSCRIBE with **one** reason code where
 [MQTT-3.11.3-1] requires one per filter in order. Position is the only thing binding a code to a filter, so a
@@ -410,7 +410,7 @@ deliberate change asserts differently is a row here.
 | cffi over `libweida_mqtt`; a `py3-none-<platform>` wheel, not `abi3`; `Context.current()` always raises `Runtime` | the C ABI has no constructor that joins an ambient reactor. `tests/unit/test_surfaces.py::TestContext` asserts `Runtime` where the PyO3 test asserted any `MqttError` |
 | `Context.sharing(other)` shares the C context handle; `worker_threads` must be an int of at least 1 | the library has `Context::owned` only; 0 threads is the library's `Runtime` error and is refused earlier |
 | the value classes are pure Python, immutable, and expose every field (`Message`, `Will`, `ConnectOptions`, `Subscription` had a few getters) | built from C accessors and into C builders; additions only |
-| `Session.send_quota` and `Session.receive_maximum` are derived in Python | `libweida_mqtt` has no getter for them (§9.10) |
+| `Session.send_quota` and `Session.receive_maximum` read the library's getters | the C crate gained them for this package (§9.10) |
 | `Client.session` returns the `Session` object the caller passed | the old binding made a new wrapper of the same state; `None` for a connect without a session, as before |
 | the asyncio iterator ends with `StopAsyncIteration` on an orderly end | it raised `NotConnected` once and then stopped, while the blocking one ended; both end now. `next_event` still raises every failure |
 | `Timeout` is also the class of a blocking receive's expiry | as before for `Deliveries.recv`; the ABI's `EAGAIN` maps to it |
@@ -418,19 +418,14 @@ deliberate change asserts differently is a row here.
 | `ConnectOptions(tls=Tls(...))`, `AuthRequest`, `authenticator=`, `Session.awaiting_pubrel`, `is_empty`, `clear()`, `Deliveries.next_event`, `version()`, `library_path()`, `weida_mqtt.asyncio` | what the C ABI makes expressible (§9.1, §9.8) |
 | `test_payload_is_the_bytes_object_given` and `test_no_event_loop_exists_in_this_process` are unit tests; `test_bad_seconds_are_exceptions_not_panics` asserts `ValueError` and splits its broker-free half into `test_convert.py` | tier moves, and the PyO3 `PanicException` caveat is gone with PyO3 |
 
-### 9.10 What the C library lacks
+### 9.10 What the C library lacked
 
-Reported to the owner of `libweida_mqtt`; the package works around each and does not edit the crate.
-
-- **`weida_mqtt_session_send_quota(s)` and `weida_mqtt_session_receive_maximum(s)`** (`Session::send_quota`,
-  `Session::receive_maximum`: the quota left for QoS 1 and 2 publishes, and this client's own declared Receive
-  Maximum). `Session.send_quota` is derived as the smaller of the server's `Receive Maximum` (recorded from the
-  last CONNACK of a connection on the session; the client's own until then) and 1024 (`Limits::max_inflight`'s
-  default, which the package cannot change), minus `in_flight`; `Session.receive_maximum` is the value the
-  session was built from. Both agree with the PyO3 binding's values for the library's defaults
-  (`test_the_send_quota_is_the_servers_receive_maximum`) and would disagree if a keyword for `max_inflight` were
-  ever added.
-- **`weida_mqtt_share_prefix()`**, a constant for `SHARE_PREFIX`. Trivial; the package spells the literal.
+- **`weida_mqtt_session_send_quota(s)` and `weida_mqtt_session_receive_maximum(s)`** were missing and are now
+  exported ([`../c/mqtt.md`](../c/mqtt.md), "Subscriptions and sessions"); `Session.send_quota` and
+  `Session.receive_maximum` read them, with nothing derived in Python.
+- **A `SHARE_PREFIX` constant** does not exist and will not: cbindgen cannot emit a string constant
+  ([`mqtt-c.md`](mqtt-c.md) §5, "absent"). `weida_mqtt.SHARE_PREFIX` is the Python literal `"$share/"`, and
+  `Subscription.shared` asks the library.
 
 ## 10. The definition of done
 
@@ -461,7 +456,7 @@ Counts, each reproducible from the repository root:
 
 | Count | Command | Result |
 | --- | --- | --- |
-| collected tests, unit tier | `./crates/mqtt/weida-mqtt-py/develop.sh tests/unit --collect-only -q` | **130** |
+| collected tests, unit tier | `./crates/mqtt/weida-mqtt-py/develop.sh tests/unit --collect-only -q` | **129** |
 | collected tests, integration tier | `./crates/mqtt/weida-mqtt-py/develop.sh tests/integration --collect-only -q` | **54**, 27 of them needing the broker |
 | reason-code exception classes | `grep -cE '^    reason_code = 0x[0-9A-F]{2}$' crates/mqtt/weida-mqtt-py/src/weida_mqtt/_errors.py` | **36** |
 | classes for failures with no byte | the `UNCODED` list of `tests/unit/test_errors.py` | **14**, and the base `MqttError` makes 51 |

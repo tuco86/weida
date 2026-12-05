@@ -805,6 +805,10 @@ size_t weida_mqtt_session_in_flight(const weida_mqtt_session *s);
 
 size_t weida_mqtt_session_awaiting_pubrel(const weida_mqtt_session *s);
 
+uint16_t weida_mqtt_session_send_quota(const weida_mqtt_session *s);
+
+uint16_t weida_mqtt_session_receive_maximum(const weida_mqtt_session *s);
+
 int weida_mqtt_session_clear(const weida_mqtt_session *s);
 
 int weida_mqtt_session_subscriptions(const weida_mqtt_session *s, weida_mqtt_subscriptions **out);

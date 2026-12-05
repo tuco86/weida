@@ -6,7 +6,7 @@ is dropped when its task is cancelled (which ends the thread's wait), the
 events are waited in short slices a cancel ends within one, and a
 serving authenticator runs the blocking serving loop on the thread and hands
 coroutines back to the loop. These tests force that path on any platform, by
-making `_proactor` answer yes, and run the round trips of the normal one over
+making `proactor` answer yes, and run the round trips of the normal one over
 it.
 """
 
@@ -23,7 +23,7 @@ from weida_mqtt import _auth, _events, _wait
 @pytest.fixture(autouse=True)
 def proactor(monkeypatch):
     for module in (_wait, _events, _auth):
-        monkeypatch.setattr(module, "_proactor", lambda loop: True)
+        monkeypatch.setattr(module, "proactor", lambda loop: True)
 
 
 def test_a_round_trip_runs_without_a_descriptor(broker, run, client_id):

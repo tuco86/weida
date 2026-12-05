@@ -22,10 +22,6 @@ from weida_mqtt._handle import Handle
 from weida_mqtt._native import ffi, lib
 from weida_mqtt._values import ConnectOptions, matches
 
-# `Limits::max_inflight`, which has no keyword: the library holds the send
-# quota to it whatever the server declares.
-_MAX_INFLIGHT = 1024
-
 
 class Session(Handle):
     """The client half of an MQTT session, keyed by `client_id`.
@@ -43,14 +39,6 @@ class Session(Handle):
         finally:
             lib.weida_mqtt_limits_drop(limits)
         super().__init__(out[0], lib.weida_mqtt_session_drop)
-        self._own_receive_maximum = (
-            options.receive_maximum
-            if options.receive_maximum is not None
-            else lib.WEIDA_MQTT_DEFAULT_RECEIVE_MAXIMUM
-        )
-        # What the server's CONNACK declared the last time this session was
-        # connected; see `send_quota`.
-        self._server_receive_maximum: Optional[int] = None
 
     @property
     def client_id(self) -> str:
@@ -80,23 +68,16 @@ class Session(Handle):
         """This client's own declared `Receive Maximum`, which is a
         **different** number from `send_quota` and is not overwritten by the
         server's (3.1.2.11.3 against 3.2.2.3.3)."""
-        return self._own_receive_maximum
+        return lib.weida_mqtt_session_receive_maximum(self._p())
 
     @property
     def send_quota(self) -> int:
         """How many more QoS 1 or 2 publishes may be in flight before the
         next one stalls: the smaller of the server's `Receive Maximum` (this
         client's own until a CONNACK has declared one) and the library's
-        in-flight ceiling (1024, with no keyword), minus what is outstanding.
-
-        Derived here from `in_flight` and the CONNACK of the last connection
-        made on this session: libweida_mqtt exports no getter for the
-        library's own figure (docs/libraries/mqtt-py.md, "What the C library
-        lacks")."""
-        base = self._server_receive_maximum
-        if base is None:
-            base = self._own_receive_maximum
-        return max(0, min(base, _MAX_INFLIGHT) - self.in_flight)
+        in-flight ceiling (1024, with no keyword), minus what is
+        outstanding."""
+        return lib.weida_mqtt_session_send_quota(self._p())
 
     @property
     def subscriptions(self) -> List[Tuple[str, int, Optional[int]]]:
@@ -135,10 +116,6 @@ class Session(Handle):
         """Throws the whole session away, as Clean Start 1 does before
         connecting."""
         check(lib.weida_mqtt_session_clear(self._p()))
-
-    def _connected(self, receive_maximum: int) -> None:
-        """A connection on this session got its CONNACK."""
-        self._server_receive_maximum = receive_maximum
 
     def __repr__(self) -> str:
         if self._ptr is None:

@@ -18,7 +18,7 @@ from weida_mqtt._errors import AGAIN, Configuration, build, check
 from weida_mqtt._handle import Handle
 from weida_mqtt._native import ffi, lib
 from weida_mqtt._values import Completion, Delivery
-from weida_mqtt._wait import _SLICE_MS, _proactor, call_sync
+from weida_mqtt._wait import SLICE_MS, call_sync, proactor
 
 # `(kind, value)`: `("delivered", Delivery)`, `("completed", (packet_id,
 # Completion))`, `("abandoned", (packet_id, cause))` or `("disconnected",
@@ -112,7 +112,7 @@ class EventsBase(Handle):
         out, attempt = self._attempt()
         loop = asyncio.get_running_loop()
         try:
-            if _proactor(loop):
+            if proactor(loop):
                 await _in_thread(loop, attempt)
             else:
                 await self._waiters().wait(attempt)
@@ -143,7 +143,7 @@ async def _in_thread(loop: asyncio.AbstractEventLoop, attempt) -> None:
         failure = None
         try:
             while not stop.is_set():
-                rc = attempt(_SLICE_MS)
+                rc = attempt(SLICE_MS)
                 if rc != AGAIN:
                     check(rc)
                     break

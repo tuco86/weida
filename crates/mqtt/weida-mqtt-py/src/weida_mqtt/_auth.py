@@ -31,7 +31,7 @@ from weida_mqtt._convert import binary, byte_args, raw
 from weida_mqtt._errors import AGAIN, INTERRUPTED, MqttError, check, error
 from weida_mqtt._handle import Handle
 from weida_mqtt._native import ffi, lib
-from weida_mqtt._wait import _SLICE_MS, _WINDOWS, _proactor, _run_signal_handlers
+from weida_mqtt._wait import SLICE_MS, WINDOWS, proactor, run_signal_handlers
 from weida_mqtt._wait import call_async as _call_async
 
 # How long a request waits for its answer before the library refuses it. The
@@ -181,9 +181,9 @@ class Serving:
                 if rc < 0:
                     raise self._chained(error(rc))
                 return rc
-            polled = lib.weida_mqtt_poll(items, 2, _SLICE_MS if _WINDOWS else -1)
+            polled = lib.weida_mqtt_poll(items, 2, SLICE_MS if WINDOWS else -1)
             if polled == INTERRUPTED:
-                _run_signal_handlers()
+                run_signal_handlers()
                 continue
             check(polled)
 
@@ -196,7 +196,7 @@ class Serving:
     ) -> int:
         """`_wait.call_async` of `attempt` that serves the queue meanwhile."""
         loop = asyncio.get_running_loop()
-        if _proactor(loop):
+        if proactor(loop):
             # The loop cannot watch a descriptor: the blocking wait runs in an
             # executor thread and hands coroutines back to the loop.
             self._loop = loop

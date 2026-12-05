@@ -100,8 +100,6 @@ class ContextBase:
         client_ptr, events_ptr = results
         client = self._client_class(client_ptr, self._core, session, serving)
         events = self._events_class(events_ptr, self._core)
-        if session is not None:
-            session._connected(client.server["receive_maximum"])
         return client, events
 
 
