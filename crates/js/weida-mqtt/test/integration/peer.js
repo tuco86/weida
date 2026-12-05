@@ -11,8 +11,11 @@ import tls from "node:tls";
 export const CONNECT = 1;
 export const CONNACK = 2;
 export const PUBLISH = 3;
+export const PUBACK = 4;
 export const SUBSCRIBE = 8;
 export const SUBACK = 9;
+export const UNSUBSCRIBE = 10;
+export const UNSUBACK = 11;
 export const DISCONNECT = 14;
 export const AUTH = 15;
 
@@ -88,8 +91,14 @@ export function suback(packetId, ...codes) {
   return packet(SUBACK, 0, concat(u16(packetId), Uint8Array.of(0), Uint8Array.from(codes)));
 }
 
-export function publish(topic, payload) {
-  return packet(PUBLISH, 0, concat(string(topic), Uint8Array.of(0), payload));
+export function unsuback(packetId, ...codes) {
+  return packet(UNSUBACK, 0, concat(u16(packetId), Uint8Array.of(0), Uint8Array.from(codes)));
+}
+
+/** A PUBLISH; at QoS 1 and 2 it carries `packetId`. */
+export function publish(topic, payload, { qos = 0, packetId = 0 } = {}) {
+  const id = qos > 0 ? u16(packetId) : Uint8Array.of();
+  return packet(PUBLISH, qos << 1, concat(string(topic), id, Uint8Array.of(0), payload));
 }
 
 function readVarint(body, offset) {

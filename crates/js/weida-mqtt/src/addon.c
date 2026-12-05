@@ -359,7 +359,8 @@ static napi_value delivery_value(napi_env env, weida_mqtt_delivery *d) {
     ok = ok && set(env, obj, "retain", js_bool(env, weida_mqtt_delivery_retain(d) == 1));
     ok = ok && set(env, obj, "dup", js_bool(env, weida_mqtt_delivery_dup(d) == 1));
     ok = ok && set(env, obj, "packetId",
-                   optional_u32(env, weida_mqtt_delivery_packet_id(d, &packet_id), packet_id));
+                   weida_mqtt_delivery_packet_id(d, &packet_id) == 1 ? js_int64(env, packet_id)
+                                                                     : js_null(env));
     napi_value origins = new_array(env, 2);
     ok = ok && origins && push(env, origins, 0, js_int64(env, weida_mqtt_delivery_origin(d, 0))) &&
          push(env, origins, 1, js_int64(env, weida_mqtt_delivery_origin(d, 1))) &&
@@ -541,8 +542,9 @@ static napi_value server_limits_value(napi_env env, weida_mqtt_server_limits *s)
     ok = ok && set(env, obj, "receiveMaximum",
                    js_int64(env, weida_mqtt_server_limits_receive_maximum(s)));
     ok = ok && set(env, obj, "maximumPacketSize",
-                   optional_u32(env, weida_mqtt_server_limits_maximum_packet_size(s, &packet_size),
-                                packet_size));
+                   weida_mqtt_server_limits_maximum_packet_size(s, &packet_size) == 1
+                       ? js_int64(env, packet_size)
+                       : js_null(env));
     ok = ok && set(env, obj, "topicAliasMaximum",
                    js_int64(env, weida_mqtt_server_limits_topic_alias_maximum(s)));
     ok = ok && set(env, obj, "wildcardSubscriptionAvailable",
@@ -1065,7 +1067,8 @@ static napi_value client_subscribe_op_wait(napi_env env, napi_callback_info info
     const weida_mqtt_client_subscribe_op *op = live(env, argv[0], drop_client_subscribe_op);
     if (!op)
         return NULL;
-    return outcome(env, weida_mqtt_client_subscribe_op_wait(op, 0, &out), codes_value, out);
+    int rc = weida_mqtt_client_subscribe_op_wait(op, 0, &out);
+    return outcome(env, rc, codes_value, out);
 }
 
 /* `clientUnsubscribe(c, filters) -> op` */
@@ -1110,7 +1113,8 @@ static napi_value client_unsubscribe_op_wait(napi_env env, napi_callback_info in
     const weida_mqtt_client_unsubscribe_op *op = live(env, argv[0], drop_client_unsubscribe_op);
     if (!op)
         return NULL;
-    return outcome(env, weida_mqtt_client_unsubscribe_op_wait(op, 0, &out), codes_value, out);
+    int rc = weida_mqtt_client_unsubscribe_op_wait(op, 0, &out);
+    return outcome(env, rc, codes_value, out);
 }
 
 static napi_value client_ping(napi_env env, napi_callback_info info) {

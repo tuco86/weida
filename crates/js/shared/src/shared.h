@@ -205,7 +205,10 @@ napi_value throw_napi(napi_env env);
 napi_value again(napi_env env);
 /* What a try or op wait returned: AGAIN for -ABI_EAGAIN, the error for
  * another negative `rc`, else `value(env, out)` (true when `value` is
- * NULL). */
+ * NULL). Call the library in a statement of its own and pass its `rc`: in
+ * `outcome(env, f(&out), value, out)` the order in which C evaluates the
+ * arguments is unspecified, and gcc on x86-64 reads `out` before `f` has
+ * written it. */
 napi_value outcome(napi_env env, int rc, napi_value (*value)(napi_env, void *), void *out);
 
 /* ---- values ---- */

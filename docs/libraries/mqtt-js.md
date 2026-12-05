@@ -20,7 +20,7 @@ are **present** (with the test), **refused** (with the reason) or **absent** (wi
 there is no "partial".
 
 The tests are `crates/js/weida-mqtt/test/unit/` (81 tests: values, topics, errors, options,
-sessions, contexts; no socket) and `test/integration/` (43 tests: 19 against rumqttd 0.20.0, the
+sessions, contexts; no socket) and `test/integration/` (44 tests: 19 against rumqttd 0.20.0, the
 rest against scripted peers on loopback, TLS with certificates from the `openssl` command line),
 run with `node --test`; neither tier has a per-test time limit (`AGENTS.md`), and the integration
 waits report "still waiting for ..." on stderr at every ten seconds instead (`waits.js`).
@@ -205,7 +205,7 @@ What the package adds over Python, each from the C ABI: `Client.resumption`,
 ## 8. Test evidence
 
 Every case of the Python suite has a JavaScript test, in the tier Python has it in, except the
-rows of §7 that have no counterpart. 124 tests: 81 unit, 43 integration.
+rows of §7 that have no counterpart. 125 tests: 81 unit, 44 integration.
 
 **Against rumqttd 0.20.0**, this client on both sides of the broker (`interop.test.js`, 19 tests,
 all run in the acceptance with the broker started): "a qos 2 publish is awaited to its pubcomp",
@@ -225,7 +225,12 @@ TLS with trusted and untrusted authorities, a certificate for another name, no v
 client identity the server asks for (`tls.test.js`, 10); the AUTH rounds, a refused round, a
 throwing and a rejecting authenticator as the failure's `cause`, an asynchronous authenticator and
 a re-authentication (`auth.test.js`, 12); a publish that is never acknowledged and arguments
-refused before anything starts (`hardening.test.js`, 2).
+refused before anything starts (`hardening.test.js`, 2); the codes of a SUBACK (one a refusal) and
+an UNSUBACK, a QoS 1 delivery's packet identifier and its PUBACK, and the CONNACK's Maximum Packet
+Size (`acks.test.js`, 1). The CI has no rumqttd, so this test is what checks those values on all
+four platforms; each is read through an out-pointer, and an addon that read one in the same
+argument list as the call writing it got it before the call when gcc built it on x86-64 (an empty
+array of codes), which only `js-linux-amd64` showed.
 
 The Python suite's wall-clock bound (`test_the_deadline_is_where_cancellation_goes` asserts the
 receive waited more than 0.2 s) is not ported: `AGENTS.md` forbids asserting a wall-clock bound,
