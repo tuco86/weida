@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import * as mqtt from "../../lib/index.js";
 import * as peer from "./peer.js";
 import { CLIENT_SUBJECT, certificates } from "../../../shared/testing/tls-material.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const files = certificates();
 const needsOpenssl = files === null ? { skip: "the TLS tests make their certificates with the openssl command line" } : {};
