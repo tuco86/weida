@@ -91,16 +91,70 @@ check_docs() {
     unset RUSTDOCFLAGS
 }
 
-# The C ABI and the Python package on it (docs/decisions/0045): the committed
-# headers match what cbindgen derives from crates/weida-c, the Python tests
-# run against an editable install, and libweida, weida.h and the wheel are
-# handed on in $CI_OUTPUT for the language jobs (lib/, lib-static/, include/,
-# wheels/): the python-linux- jobs retag the wheel manylinux and install it,
-# the js-, jvm- and beam- jobs build their native glue against lib/, the go-
-# jobs link lib-static/'s libweida.a. The nightly and a release tag also run
-# the C smoke program and the wheel's smoke in a fresh virtualenv.
+# The native libraries (plans/protocol-libraries/README.md §1): libweida,
+# the six libweida_<p> and libweida_full, one cargo invocation for all eight
+# crates so that they share one target directory and their dependencies build
+# once. Each crate's `header.sh --verify` checks its committed header, and
+# libweida_full's checks its include/ copies of all of them.
+native_crates="weida-c weida-mqtt-c weida-nats-c weida-amqp-c weida-nng-c weida-zmq-c weida-http-c weida-full-c"
+native_libs="weida weida_mqtt weida_nats weida_amqp weida_nng weida_zmq weida_http weida_full"
+native_header_dirs="crates/weida-c crates/mqtt/weida-mqtt-c crates/nats/weida-nats-c crates/amqp/weida-amqp-c crates/nng/weida-nng-c crates/zmq/weida-zmq-c crates/http/weida-http-c crates/weida-full-c"
+
+# The dynamic library suffix of this platform (unix; Windows has its own
+# function in windows.ps1).
+native_ext() {
+    case "$CI_PLATFORM" in
+        darwin-*) echo dylib ;;
+        *) echo so ;;
+    esac
+}
+
+# header.sh --verify of every native library.
+native_headers() {
+    for d in $native_header_dirs; do
+        step "$d/header.sh" --verify
+    done
+}
+
+# The dynamic libraries of all eight crates into $CARGO_TARGET_DIR/release,
+# which is what the darwin and Windows language jobs call instead of building
+# `-p weida-c` on their own (windows.ps1 has the PowerShell twin,
+# Build-NativeLibs). The static libweida_full.a is built separately
+# (native_static): a staticlib is never a manifest crate type, because on
+# Windows a third crate type made the debug links fail on the PDB.
+native_build() {
+    set --
+    for c in $native_crates; do
+        set -- "$@" -p "$c"
+    done
+    step cargo build --release --locked "$@"
+}
+
+# libweida_full.a, the only static archive Go and Swift need, and libweida.a
+# for as long as the Go and Swift packages link it.
+native_static() {
+    step cargo rustc --release --locked -p weida-full-c --lib --crate-type staticlib
+    step cargo rustc --release --locked -p weida-c --lib --crate-type staticlib
+}
+
+# The C ABI and the Python package on it (docs/decisions/0045): every native
+# library's committed header matches what cbindgen derives, the Python tests
+# run against an editable install, and the native libraries and the wheel are
+# handed on in $CI_OUTPUT for the language jobs:
+#   lib/         every dynamic library (libweida, libweida_<p> for p in
+#                mqtt nats amqp nng zmq http, libweida_full)
+#   lib-static/  libweida_full.a and libweida.a (the names differ, so one -L
+#                serves, and a -L to lib/ cannot pick a static one)
+#   include/     every header (weida.h, weida_easy.h, weida_<p>.h)
+#   wheels/      the weida wheel
+# The python-linux- jobs retag the wheel manylinux and install it, the js-,
+# jvm- and beam- jobs build their native glue against lib/, the go- jobs link
+# lib-static/'s libweida.a. The nightly and a release tag also run every
+# library's C smoke (the crates' smoke.sh, then the peerless ones again
+# against the handed-on files), the export check of libweida_full and the
+# wheel's smoke in a fresh virtualenv.
 c_abi() {
-    step crates/weida-c/header.sh --verify
+    native_headers
 
     venv="$CI_WORKSPACE/.ci-cache/venv"
     step python3 -m venv "$venv"
@@ -112,37 +166,59 @@ c_abi() {
         *) step "$venv/bin/python" -m pytest crates/py/weida-py/tests/unit ;;
     esac
 
-    # The wheel build runs `cargo build --release -p weida-c` (hatch_build.py),
-    # so libweida.so exists afterwards. The static library is not one of the
-    # manifest's crate types (crates/weida-c/Cargo.toml) and is built here; it
-    # gets a directory of its own, so that a -L to it cannot pick the shared one.
     mkdir -p "$CI_OUTPUT/lib" "$CI_OUTPUT/lib-static" "$CI_OUTPUT/include" "$CI_OUTPUT/wheels"
     step "$venv/bin/pip" wheel --no-build-isolation --no-deps -w "$CI_OUTPUT/wheels" crates/py/weida-py
-    step cargo rustc --release --locked -p weida-c --lib --crate-type staticlib
-    cp "$CARGO_TARGET_DIR/release/libweida.so" "$CI_OUTPUT/lib/"
-    cp "$CARGO_TARGET_DIR/release/libweida.a" "$CI_OUTPUT/lib-static/"
-    cp crates/weida-c/include/weida.h "$CI_OUTPUT/include/"
+    native_build
+    native_static
+    ext=$(native_ext)
+    for n in $native_libs; do
+        cp "$CARGO_TARGET_DIR/release/lib$n.$ext" "$CI_OUTPUT/lib/"
+    done
+    cp "$CARGO_TARGET_DIR/release/libweida_full.a" "$CARGO_TARGET_DIR/release/libweida.a" "$CI_OUTPUT/lib-static/"
+    # libweida_full's include/ holds a verified copy of every header.
+    cp crates/weida-full-c/include/*.h "$CI_OUTPUT/include/"
+    echo "== hand-off in $CI_OUTPUT"
+    (cd "$CI_OUTPUT" && find lib lib-static include wheels -type f | sort)
 
     if [ "$(tier)" = ci ]; then
-        step crates/weida-c/smoke.sh
+        for d in $native_header_dirs; do
+            step "$d/smoke.sh"
+        done
+        step crates/weida-full-c/exports.sh
+        # The standalone libraries without a loopback peer and libweida_full,
+        # again against the files handed on.
+        for n in weida full http nng; do
+            WEIDA_SMOKE_DIR="$CI_OUTPUT" smoke_libweida "$n"
+        done
         WEIDA_PY_PYTHON="$venv/bin/python" step crates/py/weida-py/package.sh
     fi
 }
 
-# The libweida a c-abi job of this platform handed on (c_abi's layout).
+# The native libraries a c-abi job of this platform handed on (c_abi's layout).
 libweida_input() {
     echo "$CI_INPUTS/c-abi-$CI_PLATFORM"
 }
 
-# Compiles crates/weida-c/tests/c/smoke.c with this image's C compiler
-# against the handed-on header and library and runs it: proves the C
-# toolchain every binding's glue needs, and that libweida, built on trixie,
-# loads with this image's libc. Prints "c smoke: ok".
+# Compiles a C smoke with this image's C compiler against the handed-on
+# headers and library and runs it: proves the C toolchain every binding's glue
+# needs, and that the library, built on trixie, loads with this image's libc.
+# Prints "c smoke: ok". $1 names the library: weida (the default, and what
+# every language job runs), full (libweida_full, running weida's smoke), or
+# a standalone library whose smoke needs no peer: http, nng. The others
+# (mqtt, nats, amqp, zmq) start a loopback peer and are run by their crates'
+# smoke.sh in c_abi. $WEIDA_SMOKE_DIR overrides libweida_input (c_abi itself).
 smoke_libweida() {
-    in=$(libweida_input)
-    step cc -std=c11 -Wall -Wextra -Werror -I "$in/include" \
-        crates/weida-c/tests/c/smoke.c -L "$in/lib" -lweida -o /tmp/weida-c-smoke
-    step env LD_LIBRARY_PATH="$in/lib" /tmp/weida-c-smoke
+    in="${WEIDA_SMOKE_DIR:-$(libweida_input)}"
+    case "${1:-weida}" in
+        weida) lib=weida src=crates/weida-c/tests/c/smoke.c ;;
+        full) lib=weida_full src=crates/weida-c/tests/c/smoke.c ;;
+        http) lib=weida_http src=crates/http/weida-http-c/tests/c/smoke.c ;;
+        nng) lib=weida_nng src=crates/nng/weida-nng-c/tests/c/smoke.c ;;
+        *) echo "smoke_libweida: no peerless smoke for $1" >&2; return 1 ;;
+    esac
+    step cc -std=c11 -Wall -Wextra -Werror -I "$in/include" "$src" \
+        -L "$in/lib" "-l$lib" -o "/tmp/$lib-smoke"
+    step env LD_LIBRARY_PATH="$in/lib" "/tmp/$lib-smoke"
 }
 
 # Node, Bun and Deno for a host job, at the js image's versions: the image
