@@ -1584,3 +1584,148 @@ pub unsafe extern "C" fn weida_amqp_link_options_drop(h: *mut weida_amqp_link_op
     // SAFETY: forwarded from this function's contract.
     guard_void(|| drop(unsafe { release(h) }));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::WEIDA_AMQP_ECONFIGURATION;
+    use crate::machinery::WEIDA_AMQP_EINVAL;
+    use crate::terminus::{weida_amqp_source_address, weida_amqp_source_drop, weida_amqp_target_drop};
+    use crate::values::*;
+    use std::ffi::CStr;
+    use std::ptr::{null, null_mut};
+
+    fn text(ptr: *const c_char) -> Option<String> {
+        // SAFETY: a getter's non-NULL result is a NUL-terminated string.
+        (!ptr.is_null()).then(|| unsafe { CStr::from_ptr(ptr) }.to_str().expect("UTF-8").to_owned())
+    }
+
+    #[test]
+    fn connection_options_land_on_their_fields_and_read_back() {
+        let mut h = null_mut();
+        // SAFETY: live handles, C strings and writable out-parameters.
+        unsafe {
+            assert_eq!(weida_amqp_connection_options_new(c"me".as_ptr(), &mut h), 0);
+            assert_eq!(text(weida_amqp_connection_options_container_id(h, null_mut())).as_deref(), Some("me"));
+            assert_eq!(weida_amqp_connection_options_max_frame_size(h), WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE);
+            assert_eq!(weida_amqp_connection_options_idle_time_out_ms(h), WEIDA_AMQP_DEFAULT_IDLE_TIME_OUT_MS);
+            assert_eq!(weida_amqp_connection_options_set_max_frame_size(h, 4096), 0);
+            assert_eq!(weida_amqp_connection_options_set_channel_max(h, 9), 0);
+            assert_eq!(weida_amqp_connection_options_max_sessions(h), 10);
+            assert_eq!(weida_amqp_connection_options_set_hostname(h, c"vhost:a".as_ptr()), 0);
+            assert_eq!(text(weida_amqp_connection_options_hostname(h, null_mut())).as_deref(), Some("vhost:a"));
+            assert_eq!(weida_amqp_connection_options_set_hostname(h, null()), 0);
+            assert!(weida_amqp_connection_options_hostname(h, null_mut()).is_null());
+            assert_eq!(weida_amqp_connection_options_add_offered_capability(h, c"a".as_ptr()), 0);
+            assert_eq!(weida_amqp_connection_options_add_desired_capability(h, c"b".as_ptr()), 0);
+            assert_eq!(weida_amqp_connection_options_offered_capability_count(h), 1);
+            assert_eq!(
+                text(weida_amqp_connection_options_desired_capability_at(h, 0, null_mut())).as_deref(),
+                Some("b")
+            );
+            assert!(weida_amqp_connection_options_desired_capability_at(h, 1, null_mut()).is_null());
+            assert_eq!(weida_amqp_connection_options_set_handshake_timeout_ms(h, 1500), 0);
+            assert_eq!(weida_amqp_connection_options_handshake_timeout_ms(h), 1500);
+            assert_eq!(weida_amqp_connection_options_set_max_resolved_addresses(h, 3), 0);
+            assert_eq!(weida_amqp_connection_options_max_resolved_addresses(h), 3);
+
+            // Half the threshold is advertised, and none turns it off.
+            assert_eq!(weida_amqp_connection_options_set_idle_time_out_ms(h, 1000), 0);
+            let mut advertised = 0;
+            assert_eq!(weida_amqp_connection_options_advertised_idle_time_out_ms(h, &mut advertised), 1);
+            assert_eq!(advertised, 500);
+            assert_eq!(weida_amqp_connection_options_set_idle_time_out_ms(h, -1), 0);
+            assert_eq!(weida_amqp_connection_options_advertised_idle_time_out_ms(h, &mut advertised), 0);
+            assert_eq!(weida_amqp_connection_options_idle_time_out_ms(h), -1);
+
+            // The four SASL choices, and a password that is not read back.
+            assert!(weida_amqp_connection_options_sasl_mechanism(h).is_null());
+            assert_eq!(weida_amqp_connection_options_set_sasl_anonymous(h), 0);
+            assert_eq!(text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(), Some("ANONYMOUS"));
+            assert_eq!(
+                weida_amqp_connection_options_set_sasl_plain(h, c"user".as_ptr(), c"secret".as_ptr()),
+                0
+            );
+            assert_eq!(text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(), Some("PLAIN"));
+            assert_eq!(text(weida_amqp_connection_options_sasl_username(h, null_mut())).as_deref(), Some("user"));
+            assert_eq!(weida_amqp_connection_options_set_sasl_external(h, null()), 0);
+            assert_eq!(text(weida_amqp_connection_options_sasl_mechanism(h)).as_deref(), Some("EXTERNAL"));
+            assert_eq!(text(weida_amqp_connection_options_sasl_authzid(h, null_mut())).as_deref(), Some(""));
+            assert_eq!(weida_amqp_connection_options_set_sasl_none(h), 0);
+            assert!(weida_amqp_connection_options_sasl_mechanism(h).is_null());
+
+            // Refusals are at configuration time.
+            assert_eq!(weida_amqp_connection_options_validate(h), 0);
+            assert_eq!(weida_amqp_connection_options_set_max_frame_size(h, 100), 0);
+            assert_eq!(weida_amqp_connection_options_validate(h), -WEIDA_AMQP_ECONFIGURATION);
+            assert_eq!(weida_amqp_connection_options_set_max_frame_size(h, 4096), 0);
+            assert_eq!(weida_amqp_connection_options_set_tls_server_name(h, c"x".as_ptr()), 0);
+            assert_eq!(
+                weida_amqp_connection_options_validate(h),
+                -WEIDA_AMQP_ECONFIGURATION,
+                "a server name without TLS"
+            );
+            assert_eq!(weida_amqp_connection_options_set_tls_mode(h, 7), -WEIDA_AMQP_EINVAL);
+            assert_eq!(weida_amqp_connection_options_set_container_id(h, null()), -WEIDA_AMQP_EINVAL);
+            weida_amqp_connection_options_drop(h);
+        }
+    }
+
+    #[test]
+    fn session_options_default_to_the_rust_defaults() {
+        let mut h = null_mut();
+        // SAFETY: live handles and writable out-parameters.
+        unsafe {
+            assert_eq!(weida_amqp_session_options_new(&mut h), 0);
+            assert_eq!(weida_amqp_session_options_incoming_window(h), WEIDA_AMQP_DEFAULT_WINDOW);
+            assert_eq!(weida_amqp_session_options_outgoing_window(h), WEIDA_AMQP_DEFAULT_WINDOW);
+            assert_eq!(weida_amqp_session_options_handle_max(h), WEIDA_AMQP_DEFAULT_HANDLE_MAX);
+            assert_eq!(weida_amqp_session_options_set_handle_max(h, 7), 0);
+            assert_eq!(weida_amqp_session_options_handle_max(h), 7);
+            assert_eq!(weida_amqp_session_options_add_desired_capability(h, c"c".as_ptr()), 0);
+            assert_eq!(weida_amqp_session_options_desired_capability_count(h), 1);
+            assert_eq!(weida_amqp_session_options_clear_desired_capabilities(h), 0);
+            assert_eq!(weida_amqp_session_options_desired_capability_count(h), 0);
+            weida_amqp_session_options_drop(h);
+        }
+    }
+
+    #[test]
+    fn link_options_give_the_other_end_the_rust_default_terminus() {
+        let (mut sender, mut receiver) = (null_mut(), null_mut());
+        let (mut source, mut target) = (null_mut(), null_mut());
+        // SAFETY: live handles, C strings and writable out-parameters.
+        unsafe {
+            assert_eq!(weida_amqp_link_options_sender(c"s".as_ptr(), null(), &mut sender), 0);
+            assert_eq!(weida_amqp_link_options_role(sender), WEIDA_AMQP_ROLE_SENDER);
+            // `LinkOptions::sender` gives the sender a default source and the
+            // named (here: anonymous) target.
+            assert_eq!(weida_amqp_link_options_source(sender, &mut source), 1);
+            assert_eq!(weida_amqp_link_options_target(sender, &mut target), 1);
+            assert!(weida_amqp_source_address(source, null_mut()).is_null());
+            weida_amqp_source_drop(source);
+            weida_amqp_target_drop(target);
+            assert_eq!(weida_amqp_link_options_snd_settle_mode(sender), WEIDA_AMQP_SND_SETTLE_MODE_MIXED);
+            assert_eq!(weida_amqp_link_options_max_message_size(sender), 16 * 1024 * 1024);
+            assert_eq!(weida_amqp_link_options_set_max_message_size(sender, -1), 0);
+            assert_eq!(weida_amqp_link_options_max_message_size(sender), -1);
+            assert_eq!(weida_amqp_link_options_set_rcv_settle_mode(sender, WEIDA_AMQP_RCV_SETTLE_MODE_SECOND), 0);
+            assert_eq!(weida_amqp_link_options_rcv_settle_mode(sender), WEIDA_AMQP_RCV_SETTLE_MODE_SECOND);
+            assert_eq!(weida_amqp_link_options_set_role(sender, 5), -WEIDA_AMQP_EINVAL);
+            assert_eq!(weida_amqp_link_options_set_target(sender, null()), 0);
+            assert_eq!(weida_amqp_link_options_target(sender, &mut target), 0, "NULL removes it");
+            assert_eq!(weida_amqp_link_options_validate(sender), 0);
+
+            assert_eq!(weida_amqp_link_options_receiver(c"r".as_ptr(), null(), &mut receiver), 0);
+            assert_eq!(weida_amqp_link_options_role(receiver), WEIDA_AMQP_ROLE_RECEIVER);
+            assert_eq!(weida_amqp_link_options_source(receiver, &mut source), 1);
+            assert_eq!(weida_amqp_link_options_target(receiver, &mut target), 1);
+            weida_amqp_source_drop(source);
+            weida_amqp_target_drop(target);
+            assert_eq!(weida_amqp_link_options_set_name(receiver, c"".as_ptr()), 0);
+            assert_eq!(weida_amqp_link_options_validate(receiver), -WEIDA_AMQP_ECONFIGURATION);
+            weida_amqp_link_options_drop(sender);
+            weida_amqp_link_options_drop(receiver);
+        }
+    }
+}

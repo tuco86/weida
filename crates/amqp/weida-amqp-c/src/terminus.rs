@@ -976,3 +976,98 @@ pub unsafe extern "C" fn weida_amqp_target_drop(h: *mut weida_amqp_target) {
     // SAFETY: forwarded from this function's contract.
     guard_void(|| drop(unsafe { release(h) }));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::WEIDA_AMQP_EDECODE;
+    use crate::machinery::WEIDA_AMQP_EINVAL;
+    use crate::message::{weida_amqp_bytes_data, weida_amqp_bytes_drop};
+    use crate::values::*;
+    use std::ffi::CStr;
+    use std::ptr::{null, null_mut};
+    use weida_amqp_codec::Value;
+
+    fn text(ptr: *const c_char) -> Option<String> {
+        // SAFETY: a getter's non-NULL result is a NUL-terminated string.
+        (!ptr.is_null()).then(|| unsafe { CStr::from_ptr(ptr) }.to_str().expect("UTF-8").to_owned())
+    }
+
+    #[test]
+    fn a_source_lands_on_its_fields_and_survives_its_encoding() {
+        let filter = weida_amqp_codec::encode::to_vec(&Value::Map(vec![(
+            Value::Symbol("f"),
+            Value::String("x = 1"),
+        )]))
+        .expect("encodes");
+        let mut s = null_mut();
+        // SAFETY: live handles, C strings and readable bytes.
+        unsafe {
+            assert_eq!(weida_amqp_source_at(c"q".as_ptr(), &mut s), 0);
+            assert_eq!(weida_amqp_source_set_durable(s, WEIDA_AMQP_DURABILITY_CONFIGURATION), 0);
+            assert_eq!(weida_amqp_source_set_expiry_policy(s, WEIDA_AMQP_EXPIRY_POLICY_NEVER), 0);
+            assert_eq!(weida_amqp_source_set_timeout(s, 30), 0);
+            assert_eq!(weida_amqp_source_set_distribution_mode(s, WEIDA_AMQP_DISTRIBUTION_MODE_COPY), 0);
+            assert_eq!(weida_amqp_source_set_filter(s, filter.as_ptr(), filter.len()), 0);
+            assert_eq!(weida_amqp_source_add_outcome(s, c"amqp:accepted:list".as_ptr()), 0);
+            assert_eq!(weida_amqp_source_add_capability(s, c"shared".as_ptr()), 0);
+
+            let mut wire = null_mut();
+            assert_eq!(weida_amqp_source_encode(s, &mut wire), 0);
+            let mut len = 0;
+            let data = weida_amqp_bytes_data(wire, &mut len);
+            let mut back = null_mut();
+            assert_eq!(weida_amqp_source_decode(data, len, &mut back), 0);
+            assert_eq!(text(weida_amqp_source_address(back, null_mut())).as_deref(), Some("q"));
+            assert_eq!(weida_amqp_source_durable(back), WEIDA_AMQP_DURABILITY_CONFIGURATION);
+            assert_eq!(weida_amqp_source_expiry_policy(back), WEIDA_AMQP_EXPIRY_POLICY_NEVER);
+            assert_eq!(weida_amqp_source_timeout(back), 30);
+            assert_eq!(weida_amqp_source_distribution_mode(back), WEIDA_AMQP_DISTRIBUTION_MODE_COPY);
+            let mut n = 0;
+            let kept = weida_amqp_source_filter(back, &mut n);
+            assert_eq!(std::slice::from_raw_parts(kept, n), filter.as_slice());
+            assert_eq!(weida_amqp_source_outcome_count(back), 1);
+            assert_eq!(
+                text(weida_amqp_source_capability_at(back, 0, null_mut())).as_deref(),
+                Some("shared")
+            );
+            assert!(weida_amqp_source_default_outcome(back, &mut n).is_null());
+            assert_eq!(weida_amqp_source_dynamic(back), 0);
+
+            // What does not decode, and what is not a source, is refused.
+            assert_eq!(weida_amqp_source_set_filter(s, [0xff].as_ptr(), 1), -WEIDA_AMQP_EDECODE);
+            assert_eq!(weida_amqp_source_set_durable(s, 3), -WEIDA_AMQP_EINVAL);
+            assert_eq!(weida_amqp_source_set_distribution_mode(s, 2), -WEIDA_AMQP_EINVAL);
+            assert_eq!(weida_amqp_source_set_distribution_mode(s, -1), 0);
+            assert_eq!(weida_amqp_source_distribution_mode(s), -1);
+            let mut target = null_mut();
+            assert_eq!(weida_amqp_target_decode(data, len, &mut target), -WEIDA_AMQP_EDECODE);
+            let mut bad = null_mut();
+            assert_eq!(weida_amqp_source_decode([0xff].as_ptr(), 1, &mut bad), -WEIDA_AMQP_EDECODE);
+
+            weida_amqp_source_drop(back);
+            weida_amqp_bytes_drop(wire);
+            weida_amqp_source_drop(s);
+        }
+    }
+
+    #[test]
+    fn a_target_is_anonymous_without_an_address_and_dynamic_on_request() {
+        let (mut t, mut d) = (null_mut(), null_mut());
+        // SAFETY: live handles and writable out-parameters.
+        unsafe {
+            assert_eq!(weida_amqp_target_anonymous(&mut t), 0);
+            assert!(weida_amqp_target_address(t, null_mut()).is_null());
+            assert_eq!(weida_amqp_target_set_dynamic(t, 1), 0);
+            assert_eq!(weida_amqp_target_dynamic(t), 1);
+            assert_eq!(weida_amqp_target_set_address(t, c"a".as_ptr()), 0);
+            assert_eq!(text(weida_amqp_target_address(t, null_mut())).as_deref(), Some("a"));
+            assert_eq!(weida_amqp_source_new_dynamic(&mut d), 0);
+            assert_eq!(weida_amqp_source_dynamic(d), 1);
+            weida_amqp_source_drop(d);
+            weida_amqp_target_drop(t);
+            weida_amqp_target_drop(null_mut());
+            assert_eq!(weida_amqp_target_set_address(null(), c"a".as_ptr()), -WEIDA_AMQP_EINVAL);
+        }
+    }
+}
