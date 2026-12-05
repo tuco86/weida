@@ -1172,33 +1172,35 @@ static napi_value socket_options_read(napi_env env, napi_callback_info info) {
     napi_value obj = new_object(env);
     if (!obj)
         return NULL;
-#define PLAIN(key, f) \
+/* FIELD a plain getter, MAYBE_FIELD one answering 1 (set) or 0. (The
+ * Windows headers define OPTIONAL.) */
+#define FIELD(key, f) \
     v = (uint64_t)f(o); \
     if (!set(env, obj, key, u64_value(env, v))) \
         return NULL;
-#define OPTIONAL(key, f) \
+#define MAYBE_FIELD(key, f) \
     has = f(o, &v); \
     if (!set(env, obj, key, has == 1 ? u64_value(env, v) : js_null(env))) \
         return NULL;
-    PLAIN("recvMaxSize", weida_nng_socket_options_recv_max_size)
-    OPTIONAL("sendDepth", weida_nng_socket_options_send_depth)
-    OPTIONAL("recvDepth", weida_nng_socket_options_recv_depth)
-    OPTIONAL("sendTimeoutUs", weida_nng_socket_options_send_timeout_us)
-    OPTIONAL("recvTimeoutUs", weida_nng_socket_options_recv_timeout_us)
-    PLAIN("reconnectMinUs", weida_nng_socket_options_reconnect_min_us)
-    PLAIN("reconnectMaxUs", weida_nng_socket_options_reconnect_max_us)
-    PLAIN("maxPipes", weida_nng_socket_options_max_pipes)
-    PLAIN("handshakeTimeoutUs", weida_nng_socket_options_handshake_timeout_us)
-    PLAIN("maxAddresses", weida_nng_socket_options_max_addresses)
-    PLAIN("maxPipesPerPeer", weida_nng_socket_options_max_pipes_per_peer)
-    PLAIN("maxTlsHandshakes", weida_nng_socket_options_max_tls_handshakes)
-    OPTIONAL("messageTimeoutUs", weida_nng_socket_options_message_timeout_us)
-    OPTIONAL("idleTimeoutUs", weida_nng_socket_options_idle_timeout_us)
-    PLAIN("resendTimeUs", weida_nng_socket_options_resend_time_us)
-    PLAIN("maxTtl", weida_nng_socket_options_max_ttl)
-    PLAIN("surveyTimeUs", weida_nng_socket_options_survey_time_us)
-#undef PLAIN
-#undef OPTIONAL
+    FIELD("recvMaxSize", weida_nng_socket_options_recv_max_size)
+    MAYBE_FIELD("sendDepth", weida_nng_socket_options_send_depth)
+    MAYBE_FIELD("recvDepth", weida_nng_socket_options_recv_depth)
+    MAYBE_FIELD("sendTimeoutUs", weida_nng_socket_options_send_timeout_us)
+    MAYBE_FIELD("recvTimeoutUs", weida_nng_socket_options_recv_timeout_us)
+    FIELD("reconnectMinUs", weida_nng_socket_options_reconnect_min_us)
+    FIELD("reconnectMaxUs", weida_nng_socket_options_reconnect_max_us)
+    FIELD("maxPipes", weida_nng_socket_options_max_pipes)
+    FIELD("handshakeTimeoutUs", weida_nng_socket_options_handshake_timeout_us)
+    FIELD("maxAddresses", weida_nng_socket_options_max_addresses)
+    FIELD("maxPipesPerPeer", weida_nng_socket_options_max_pipes_per_peer)
+    FIELD("maxTlsHandshakes", weida_nng_socket_options_max_tls_handshakes)
+    MAYBE_FIELD("messageTimeoutUs", weida_nng_socket_options_message_timeout_us)
+    MAYBE_FIELD("idleTimeoutUs", weida_nng_socket_options_idle_timeout_us)
+    FIELD("resendTimeUs", weida_nng_socket_options_resend_time_us)
+    FIELD("maxTtl", weida_nng_socket_options_max_ttl)
+    FIELD("surveyTimeUs", weida_nng_socket_options_survey_time_us)
+#undef FIELD
+#undef MAYBE_FIELD
     int prefer_new = weida_nng_socket_options_sub_prefer_new(o);
     if (!set(env, obj, "subPreferNew", js_bool(env, prefer_new == 1)))
         return NULL;
