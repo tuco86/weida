@@ -8,6 +8,7 @@ The sources every cffi package of the workspace shares. Not a package itself.
 | `_load.py` | the loader: `load(ffi, own_dir, own_name, prefix, cargo_version)` |
 | `_wait.py` | blocking and asyncio waiting on the C ABI (R4, R11); imports `AGAIN`, `INTERRUPTED`, `check` from the package's own `_errors.py` |
 | `pep440.py` | the Cargo to PEP 440 version spelling, used by the hook and by the smoke scripts |
+| `testing/tls_material.py` | test code for the packages' integration tests, never copied by the hook nor packed in a wheel (each `tests/integration/conftest.py` puts the directory on `sys.path`): `find_openssl()` and `make(directory, client_subject)`, throwaway authorities and server, client and other-name certificates made with the `openssl` command line (on Windows without one on `PATH`, the one Git for Windows ships) |
 
 A package's `hatch_build.py` is a call to `hatch_build_cffi.hooks(here=..., package=..., crate=...,
 library=..., extras=...)` (see `weida-py/hatch_build.py`). The hook copies `_load.py` and `_wait.py` into
@@ -83,7 +84,7 @@ A protocol package (WP-22 on) calls `load(ffi, dir, "weida_<p>", "weida_<p>", CA
 - **Tests.** `tests/unit/` runs under `pytest-socket` with sockets disabled and calls the library in
   process; `tests/integration/` has the broker fixture that skips with the command that starts it, scripted
   peers (`peer.py`: a socket and a few packets), throwaway certificates made with `openssl`
-  (`tls_material.py`; the packages have no `cryptography` dependency), and `waits.py`. No per-test time
+  (`testing/tls_material.py`, shared; the packages have no `cryptography` dependency), and `waits.py`. No per-test time
   limit anywhere. Each test of the previous suite is kept; each changed assertion is a row of the parity
   document.
 - **What differs per protocol:** the C crate and its prefix, the error table, the values, the ops and their
