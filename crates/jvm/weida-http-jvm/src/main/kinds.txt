@@ -1,0 +1,34 @@
+# The C handle types weida-http-jvm maps, without the weida_http_ prefix:
+# the n-th is kind n of the generated Kind.java and kinds.c
+# (crates/jvm/shared/tools/Kinds.java). The builders (fields to
+# server_options) live for one call and are dropped through their kind; a
+# responder is taken and dropped inside the native that answers, so it has
+# no kind. Append; a kind's number is internal, but reordering churns every
+# generated file for nothing.
+context
+client
+client_request_op
+client_open_op
+response
+body_reader
+body_reader_collect_op
+open_request
+open_request_write_op
+open_request_finish_op
+server
+server_bind_tcp_op
+server_bind_tls_op
+server_bind_quic_op
+server_close_op
+exchange
+responder_respond_op
+responder_respond_bytes_op
+body_writer
+body_writer_write_op
+body_writer_finish_op
+fields
+limits
+tls_client
+tls_server
+client_options
+server_options
