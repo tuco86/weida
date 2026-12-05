@@ -242,6 +242,11 @@ connecting), "plain with this package as the server", "plain with libzmq as the 
 with this package as the server", "curve with libzmq as the server", "a rep of this package
 answers a libzmq req". Nothing disagreed.
 
+In the CI's `ci` tier the four js jobs run all 169: on linux-x64, linux-arm64 and darwin-arm64 132
+pass and the 37 interop tests skip; on win32-x64 118 pass and 51 skip, the 37 and the 14 that bind
+`ipc://` (Unix only in the library), named in `sockets.test.js`. The default tier runs the 56 unit
+tests on all four.
+
 ### 8.1 What a round trip costs
 
 `crates/js/weida-zmq/roundtrip_cost.mjs`, the shape of the Python package's `roundtrip_cost.py`
