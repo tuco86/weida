@@ -53,8 +53,8 @@ kind: code | size: 30 | status: done 3ae9464 | needs: [B-367]
 acceptance: the HTTP/2 server driver refuses a new stream with REFUSED_STREAM while `max_concurrent_streams` exchanges wait for the accept queue, so a client that opens and resets streams while the application is not accepting grows `pending_exchanges` to at most that number; a unit test over `tokio::io::duplex` (a raw peer opens and resets 3 × the limit with nobody accepting, then sees REFUSED_STREAM for every stream past the limit); INVARIANTS and `docs/libraries/http.md` §5 (hyper's `max_pending_accept_reset_streams`) and §9 name it. Found in the review pass after B-370: RST_STREAM removes a stream from `streams`, so the admission check no longer counts its exchange, which stays queued in the driver while the application's accept queue is full.
 
 ### B-371 — `weida-http-py`
-kind: protocol | size: 90 | status: ready | needs: [B-366]
-acceptance: `crates/http/weida-http-py` on `weida-py-core` with an asyncio and a synchronous surface over `Client` and `Server`, the shape of `weida-nats-py`; `docs/libraries/http-py.md`; excluded from the darwin/windows checks like the other bindings.
+kind: protocol | size: 90 | status: done e0645ef | needs: [B-366]
+acceptance: `crates/http/weida-http-py` with an asyncio and a synchronous surface over `Client` and `Server`; `docs/libraries/http-py.md`. Done as cffi over `libweida_http` (`crates/http/weida-http-c`), not on `weida-py-core`, which was retired with PyO3 (decision 0049).
 
 ### B-372 — `weida-http`: a client request deadline
 kind: code | size: 45 | status: ready | needs: [B-369]
@@ -145,6 +145,22 @@ note: done as two causes, both found by the stress. (1) Lag: a closing link now 
 ### B-393 — SWARM over the internet: two seeders on sadala, a fetch on tuco-pc
 kind: measure | size: 45 | status: done 58b74f3 | needs: [B-390]
 acceptance: `weida-perf` takes `--ports` on both sides and `serve --for`; job `perf-seed-sadala` serves two seeders and the baselines on sadala's experiment ports 2334-2336; the internet numbers against TCP, raw quinn and one HTTPS download in IMPLEMENTATION §4.19.
+
+### B-394 — `weida-http`: concurrent HTTP/2 requests through a fresh `Client` to one origin
+kind: code | size: 45 | status: ready | needs: []
+acceptance: two concurrent GETs through a fresh `Client` to the same origin over HTTP/2 both succeed; today each dials its own connection and all but the first fail with Reset 0x5 (STREAM_CLOSED), because `crates/http/weida-http/src/client.rs:344-348` closes the later connections after their one request. The pool shares one h2 connection per origin (B-367), and concurrent first requests must find it. A unit or integration test reproduces it with two concurrent GETs through a fresh `Client` against `bind_tls` of the same library; fails before, passes after. Found writing the Python package (B-371).
+
+### B-395 — `weida-http`: `accept` on a server that was never bound
+kind: code | size: 15 | status: ready | needs: []
+acceptance: `accept` on a `Server` that was never bound fails with `Closed` after `close` instead of timing out; a unit test calls `close` and then `accept` with a timeout on an unbound server. Found writing `weida-http-c`.
+
+### B-396 — `weida-nng`: `TlsConfig::key_pem` is not wiped on drop
+kind: code | size: 15 | status: ready | needs: []
+acceptance: `TlsConfig::key_pem` is a type that wipes its bytes on drop, as the key material of the other libraries is; the C handle (`weida-nng-c`) already wipes its own copy, so after the change no copy of the private key outlives its owner. A unit test observes the wipe. Found writing `weida-nng-c`.
+
+### B-397 — `weida-nats-c`: `Subscription::dropped`, `refusal` and `Refusals::lost` read stale values during a take
+kind: code | size: 30 | status: ready | needs: []
+acceptance: while a take on a subscription is in flight, `dropped`, `refusal` and `Refusals::lost` give the current counts, not the value from before the take began; a `poll_next` on the Rust `Subscription` would remove the item and the counts with it, which the C library cannot do while it holds the in-flight future. A unit test reads the three while a take is pending. Found writing `weida-nats-c`.
 
 ### B-351 — A busy seeder makes a session wait instead of dropping it
 kind: code | size: 45 | status: done d9fdd29 | needs: []

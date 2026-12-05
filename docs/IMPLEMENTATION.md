@@ -27,7 +27,7 @@ across phases. A phase is `done`, `partial` (its row says what is missing) or `n
 | 7 | Broker clustering | not started | Nothing is built. `weida-raft` is the consensus transport it will use. |
 | 8 | Web binding | not started | Nothing is built. |
 | 9 | Standalone foreign-protocol libraries | partial | All six libraries with codecs, fuzzing and interop; the NATS interop is written and not run. |
-| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the first five libraries; HTTP's is filed (B-371); JavaScript, the JVM and Android, Erlang/Elixir, Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
+| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript, the JVM and Android, Erlang/Elixir, Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
 | 11 | CLI and administration | partial | The `weida` binary with `serve`, `request`, `send` and `sub`; no broker or cluster inspection. |
 | 12 | Documentation/site/stabilization | partial | [GUIDE.md](GUIDE.md) and the website, which lives in its own repository ([0033](decisions/0033-the-website-moves-out.md)). |
 
@@ -376,7 +376,7 @@ set, which is Phases 5 and 7.
 ### Phase 9 — Standalone foreign-protocol libraries
 
 Six independent families, each a sans-I/O codec with an empty `[dependencies]`, a native
-library with a bounded resource model and a Python binding (Phase 10; HTTP's is B-371). A library depends on
+library with a bounded resource model, a C library and a Python package (Phase 10). A library depends on
 `weida-core`, `weida-runtime` and its codec, never on `weida` or `weida-protocol`, needs none
 of the later weida phases and keeps its own protocol semantics: no general bridge or mapping
 onto weida patterns exists ([0013](decisions/0013-competitor-libraries.md),
@@ -471,10 +471,17 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   `SecCertificate` and `SecKey`. The `swift-darwin-arm64` job runs the unit tests on atik, and
   on the nightly and tags builds every slice, runs the QUIC tests and links the test bundle for
   iOS and the simulator.
-- `weida-zmq-py`, `weida-nng-py`, `weida-mqtt-py`, `weida-amqp-py` and `weida-nats-py` are
-  cffi packages over `libweida_<p>` of the C ABI (decision 0049), with an asyncio and a
-  synchronous surface and one exception class per error variant; each builds a
-  `py3-none-<platform>` wheel with `package.sh`. `weida-http-py` is filed as B-371.
+- The protocol libraries have the same boundary ([decision 0049](decisions/0049-protocol-libraries-in-every-language.md)).
+  `crates/weida-c-core` holds the machinery every C library shares; each of
+  `crates/{mqtt,nats,amqp,nng,zmq,http}/weida-<p>-c` exports it and its protocol under the
+  prefix `weida_<p>_` as `libweida_<p>`, and `crates/weida-full-c` links weida and all six into
+  `libweida_full` (its helper `weida-zz-full-link` carries the link arguments). None of these
+  crates is published; how to write one is [c/implementing.md](c/implementing.md). The Python
+  packages `weida-<p>-py` for all six protocols, `weida-http-py` included, are cffi over
+  `libweida_<p>`, with an asyncio and a synchronous surface and one exception class per error
+  variant; they share the loader, wait and hook code of `crates/py/shared`, and
+  `weida[<p>]` extras put `weida.<p>` on one `libweida_full` from `weida-native-full`. PyO3 and
+  `weida-py-core` are gone.
 
 **Not built:** the rest of weida in the C ABI (0045 §5), and a binding for any language but
 Python, JavaScript, the JVM, Erlang/Elixir, Go and Swift

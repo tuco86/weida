@@ -23,10 +23,16 @@ got rather than only whether it finished, and no pattern changes shape to gain a
 
 **Status:** alpha. `weida`, `weida-core`, `weida-protocol`, `weida-runtime`, `weida-winpipe`,
 `weida-broker`, `weida-raft`, `weida-openbao`, `weida-http-codec` and `weida-http` are
-published on crates.io, all at `0.1.0-alpha.17`. The other eighteen members are not
-published: `weida-c`, the protocol C libraries, the other five protocol libraries with
-their codecs, and `weida-testkit`, which only tests use. The one exception on crates.io,
-`weida-zmtp` `0.1.0-alpha.2`, is an old release that receives no updates. The Python package
+published on crates.io, all at `0.1.0-alpha.17`. From the next release the other protocol
+libraries follow: `weida-zmq` (with `weida-zmtp`), `weida-nng` (with `weida-sp`),
+`weida-mqtt` (with `weida-mqtt-codec`), `weida-amqp` (with `weida-amqp-codec`) and
+`weida-nats` (with `weida-nats-codec`), twenty of the thirty-one members in all. Each
+protocol library works on its own and shares the caller's Tokio runtime; `weida` re-exports
+them behind the features `mqtt`, `amqp`, `nats`, `nng`, `zmq`, `http` and `full`. The other
+eleven members are never published: `weida-c`, `weida-c-core`, the six protocol C libraries,
+`weida-full-c` with its link helper, and `weida-testkit`, which only tests use. The one
+earlier release on crates.io, `weida-zmtp` `0.1.0-alpha.2`, is an old release that the next one
+supersedes. The Python package
 `weida` goes to pypi.org with every `v*` tag from `0.1.0-alpha.16` on, as wheels for manylinux
 x86_64 and aarch64, macOS 11 arm64 and win_amd64 and with no sdist.
 The JavaScript package `weida` goes to npmjs.org with every `v*` tag from `0.1.0-alpha.14` on,
@@ -84,7 +90,7 @@ beside each finished library. A user may compose those public APIs explicitly. T
 does not define a general translation from foreign socket types onto weida patterns.
 The `kind` column says which product a crate belongs to
 ([decisions/0013](docs/decisions/0013-competitor-libraries.md) §4). The table lists **every
-one of the twenty-eight `[workspace] members`** and is read off `cargo metadata`, not kept by
+one of the thirty-one `[workspace] members`** and is read off `cargo metadata`, not kept by
 hand.
 
 | Path | Package | kind | Responsibility |
@@ -95,28 +101,40 @@ hand.
 | `crates/winpipe` | `weida-winpipe` | weida | the Win32 calls a named pipe needs and nothing else — an owner-only DACL, the client's token SID, the pipe's owner SID, both process ids — behind a safe surface; the one crate that may use `unsafe`, and empty off Windows |
 | `crates/weida` | `weida` | weida | runtime, the QUIC, in-process, `AF_UNIX` and named-pipe transports, the raw stream core, every pattern — Req/Rep, Push/Pull, Pub/Sub, PAIR, SURVEY, BUS, RADIO/DISH and, behind the feature `swarm`, SWARM — and the cursor back channel |
 | `crates/weida-c` | `weida-c` | weida | the C ABI every other language binds, `libweida` and `weida.h`: typed handles, status codes, readiness descriptors and `weida_poll`; so far the runtime, TLS values and streamed Req/Rep ([docs/c/](docs/c/README.md), [0045](docs/decisions/0045-the-c-abi-is-the-boundary.md), [docs/libraries/weida-c.md](docs/libraries/weida-c.md)) |
+| `crates/weida-c-core` | `weida-c-core` | weida | what every C library shares: handles, errors and the thread-local record, readiness, tries, ops, `poll`, request queues, TLS values; never published ([docs/c/implementing.md](docs/c/implementing.md)) |
+| `crates/weida-full-c` | `weida-full-c` | weida | `libweida_full`: weida and every protocol library in one native library and one static archive, the library the `weida[mqtt]`-style extras share; never published ([0049](docs/decisions/0049-protocol-libraries-in-every-language.md)) |
+| `crates/weida-zz-full-link` | `weida-zz-full-link` | weida | helper of `weida-full-c`: its build script carries the macOS install name and MSVC PDB link arguments, in a crate named to sort last so they win; never published |
 | `crates/py/weida-py` | `weida` (Python) | binding | weida for Python over `libweida` with cffi, synchronous and asyncio; one wheel per platform for CPython, free-threaded CPython and PyPy; not a Cargo member ([docs/libraries/weida-py.md](docs/libraries/weida-py.md)) |
+| `crates/py/weida-native-full` | `weida-native-full` | binding | `libweida_full` as a Python package with no Python code; not a Cargo member |
+| `crates/py/shared` | (shared sources) | binding | the loader, wait, hook and version check every Python package uses; not a Cargo member |
 | `crates/broker` | `weida-broker` | weida | L2, and a layer rather than a fork: queues at endpoint paths, the publisher confirm, the absolute per-subscription credit and consumer settlement with requeue; depends only on `weida`, and nothing depends on it ([0018](docs/decisions/0018-minimal-broker.md) §4.1) |
 | `crates/raft/weida-raft` | `weida-raft` | weida | openraft plus the I/O it deliberately does not have — weida's transport under it — so a Raft service supplies only its state machine and log store ([0021](docs/decisions/0021-consensus-openraft.md)) |
 | `crates/openbao/weida-openbao` | `weida-openbao` | weida | OpenBao/Vault for weida: token, AppRole and wrapped hand-off authentication, and identity sources signed by a PKI mount, anchored on its CA, or read from KV; its own crate because it carries the HTTP client and JSON the core does not ([0032](docs/decisions/0032-identity-sources-and-the-handoff.md) §4.3, [docs/libraries/weida-openbao.md](docs/libraries/weida-openbao.md)) |
 | `crates/testkit` | `weida-testkit` | test support | waits for tests that report instead of killing: an expected time, a "still waiting" line at each multiple of it, and a hard limit only on a paused clock, where reaching it means a hang; a dev-dependency named by path, never published |
 | `crates/zmq/weida-zmtp` | `weida-zmtp` | codec | ZMTP 3.1 — greeting, framing, commands, metadata — with no I/O and no dependency on weida at all |
 | `crates/zmq/weida-zmq` | `weida-zmq` | library | the ZeroMQ implementation: every socket type of `zmq_socket(3)` bar `ZMQ_STREAM`, `tcp`/`ipc`/`inproc`, NULL/PLAIN/CURVE with ZAP, the option table, the monitor and the devices, interop-tested against libzmq 4.3.5 in both roles ([docs/libraries/zmq.md](docs/libraries/zmq.md)) |
-| `crates/zmq/weida-zmq-py` | `weida-zmq-py` | binding | the Python ZeroMQ surface: all eleven socket types, the three transports, the option table, PLAIN/CURVE/ZAP with a handler in Python, and a synchronous surface beside the asyncio one ([docs/libraries/zmq-py.md](docs/libraries/zmq-py.md)) |
+| `crates/zmq/weida-zmq-py` | `weida-zmq-py` | binding | the Python package for ZeroMQ, cffi over `libweida_zmq` (not a Cargo member): all eleven socket types, the three transports, the option table, PLAIN/CURVE/ZAP with a handler in Python, and a synchronous surface beside the asyncio one ([docs/libraries/zmq-py.md](docs/libraries/zmq-py.md)) |
+| `crates/zmq/weida-zmq-c` | `weida-zmq-c` | binding | `libweida_zmq`, the C ABI of weida-zmq ([docs/c/zmq.md](docs/c/zmq.md)); never published |
 | `crates/nng/weida-sp` | `weida-sp` | codec | nanomsg/NNG Scalability Protocols — the eight-octet header, the 64-bit framing, the REQ/REP tag stacks — with no I/O and no dependency on weida |
 | `crates/nng/weida-nng` | `weida-nng` | library | the SP implementation: one socket type per protocol, endpoints and pipes, the option table, TLS and IPC credentials, interop-tested against NNG 1.4.0-rc.0 in both roles ([docs/libraries/nng.md](docs/libraries/nng.md)) |
-| `crates/nng/weida-nng-py` | `weida-nng-py` | binding | the Python SP surface: one class per protocol, contexts as objects, asyncio and synchronous |
+| `crates/nng/weida-nng-py` | `weida-nng-py` | binding | the Python package for SP, cffi over `libweida_nng` (not a Cargo member): one class per protocol, contexts as objects, asyncio and synchronous |
+| `crates/nng/weida-nng-c` | `weida-nng-c` | binding | `libweida_nng`, the C ABI of weida-nng ([docs/c/nng.md](docs/c/nng.md)); never published |
 | `crates/mqtt/weida-mqtt-codec` | `weida-mqtt-codec` | codec | MQTT 5.0 — the fixed header, Variable Byte Integers, the property framework and every control packet — sans-I/O |
 | `crates/mqtt/weida-mqtt` | `weida-mqtt` | library | the MQTT 5.0 **client**: connection, session, both QoS machines, subscriptions, retain and Will, aliases, TLS and AUTH, interop-tested against `rumqttd` 0.20.0 and `rmqtt` 0.23.1 ([docs/libraries/mqtt.md](docs/libraries/mqtt.md)) |
-| `crates/mqtt/weida-mqtt-py` | `weida-mqtt-py` | binding | the Python MQTT surface: publish, subscribe and an iterator of deliveries, 51 exception classes, asyncio and synchronous |
+| `crates/mqtt/weida-mqtt-py` | `weida-mqtt-py` | binding | the Python package for MQTT, cffi over `libweida_mqtt` (not a Cargo member): publish, subscribe and an iterator of deliveries, 51 exception classes, asyncio and synchronous |
+| `crates/mqtt/weida-mqtt-c` | `weida-mqtt-c` | binding | `libweida_mqtt`, the C ABI of weida-mqtt ([docs/c/mqtt.md](docs/c/mqtt.md)); never published |
 | `crates/amqp/weida-amqp-codec` | `weida-amqp-codec` | codec | AMQP 1.0 — the Part 1 type system, frames, performatives and message sections — sans-I/O |
 | `crates/amqp/weida-amqp` | `weida-amqp` | library | the AMQP 1.0 client: connection, session and link with both credit schemes, the settle modes, dispositions and SASL, interop-tested against `fe2o3-amqp` 0.18.4 in both roles ([docs/libraries/amqp.md](docs/libraries/amqp.md)) |
-| `crates/amqp/weida-amqp-py` | `weida-amqp-py` | binding | the Python AMQP surface: connection, session and link as objects, `send` returning the delivery's terminal state, asyncio and synchronous |
+| `crates/amqp/weida-amqp-py` | `weida-amqp-py` | binding | the Python package for AMQP, cffi over `libweida_amqp` (not a Cargo member): connection, session and link as objects, `send` returning the delivery's terminal state, asyncio and synchronous |
+| `crates/amqp/weida-amqp-c` | `weida-amqp-c` | binding | `libweida_amqp`, the C ABI of weida-amqp ([docs/c/amqp.md](docs/c/amqp.md)); never published |
 | `crates/nats/weida-nats-codec` | `weida-nats-codec` | codec | the NATS client protocol — twelve control-line verbs and the `NATS/1.0` header block — sans-I/O |
 | `crates/nats/weida-nats` | `weida-nats` | library | the Core NATS client: subjects and wildcards, queue groups, request-reply over an inbox, five credential forms and TLS; its interop tests are written and **not run**, because they need a `nats-server` ([docs/libraries/nats.md](docs/libraries/nats.md)) |
-| `crates/nats/weida-nats-py` | `weida-nats-py` | binding | the Python NATS surface: publish with headers, subscriptions as iterators, queue groups, `request` with a mandatory timeout, asyncio and synchronous |
+| `crates/nats/weida-nats-py` | `weida-nats-py` | binding | the Python package for NATS, cffi over `libweida_nats` (not a Cargo member): publish with headers, subscriptions as iterators, queue groups, `request` with a mandatory timeout, asyncio and synchronous |
+| `crates/nats/weida-nats-c` | `weida-nats-c` | binding | `libweida_nats`, the C ABI of weida-nats ([docs/c/nats.md](docs/c/nats.md)); never published |
 | `crates/http/weida-http-codec` | `weida-http-codec` | codec | HTTP/1.1 heads and chunked bodies, HPACK with Huffman, HTTP/2 frames, QUIC varints, static-table QPACK and HTTP/3 frames — sans-I/O, every cap an argument |
 | `crates/http/weida-http` | `weida-http` | library | the HTTP client and pull-style server: HTTP/1.1, HTTP/2 over TLS by ALPN, HTTP/3 over QUIC (feature `h3`), per-origin pooling, interop-tested against hyper 1.12.0 and h3 0.0.8 in both roles ([docs/libraries/http.md](docs/libraries/http.md)) |
+| `crates/http/weida-http-c` | `weida-http-c` | binding | `libweida_http`, the C ABI of weida-http ([docs/c/http.md](docs/c/http.md)); never published |
+| `crates/http/weida-http-py` | `weida-http-py` | binding | the Python package for HTTP, cffi over `libweida_http` (not a Cargo member): client and pull-style server, asyncio and synchronous ([docs/libraries/http-py.md](docs/libraries/http-py.md)) |
 
 ## Quick start, without writing a program
 

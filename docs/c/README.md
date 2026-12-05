@@ -309,6 +309,12 @@ boundary as weida, in libraries of their own ([decisions/0049](../decisions/0049
 protocol. R1 to R13 above apply to every one of them unchanged, with the library's prefix in
 place of `weida_`. What differs is stated here and nowhere else.
 
+The pages: [implementing.md](implementing.md) is how to write one such library on
+`weida-c-core`; each library has its own tables in [mqtt.md](mqtt.md), [nats.md](nats.md),
+[amqp.md](amqp.md), [nng.md](nng.md), [zmq.md](zmq.md) and [http.md](http.md), and its parity
+document under [libraries/](../libraries/README.md) (`<p>-c.md`). `libweida_full` has no page
+of its own: it exports weida's pages and every protocol's, unchanged.
+
 **The prefix rule.** In a protocol library `<p>` every exported symbol starts with
 `weida_<p>_` (functions, statics) or `WEIDA_<P>_` (constants), the shared machinery included,
 so that `libweida_full` exports each name once and a C file can include two headers. With

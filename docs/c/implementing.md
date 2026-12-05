@@ -352,6 +352,35 @@ rule, or absent with why; it never says "partial".
 - **The default bound of a request queue is the caller's argument** (`_queue_new(bound_ms, ..)`):
   a default belongs in the documentation where the protocol knows what an interactive answer is.
 
+### What the other libraries found
+
+- **A C function and a C type must not share a name.** The header is one namespace and cffi's
+  cdef refuses the clash. `weida-nats-c` names the received header block
+  `weida_nats_header_block` because the accessor is `weida_nats_message_headers`;
+  `weida-amqp-c` renamed three accessors to `_get_state` and `_get_options` for the same
+  reason. Check every `weida_<p>_<x>` function against the type names before choosing a type
+  name.
+- **A readiness descriptor can stay readable after a take** (R11 allows one stale wake). A
+  caller, and a test, that sees `-EAGAIN` right after a wake treats it as stale and waits
+  again; it is not a failure and not proof that nothing arrived.
+- **Header constants are literals.** A `pub const` that cbindgen emits as `#define` must be a
+  literal, not an expression such as `a * b`: cffi's cdef rejects the expression. `amqp` and
+  `zmq` hit it; write the product out and keep a unit test that compares it with the Rust
+  value.
+
+### Candidates for the core
+
+Three crates grew a pattern the core does not hold yet. A later change may hoist each into
+`weida-c-core` once a second library needs it; until then they stay where they are:
+
+- `crates/amqp/weida-amqp-c/src/held.rs`: a value taken from the Rust side and held for the
+  caller until it asks for it.
+- `crates/zmq/weida-zmq-c/src/held.rs`: the same, with a waiting-call ticket that keeps a
+  re-arming receive from starving the other calls waiting on the handle.
+- `crates/nng/weida-nng-c/src/gate.rs`: `NoticeQueue` and `NoticeBridge`, the queue of
+  notices a synchronous callback leaves and the bridge that lets a C caller drain it, beside
+  the core's request queue.
+
 ## Tests
 
 The unit tier of a C crate has no I/O: the record and the panic guard, a try or an op at timeout

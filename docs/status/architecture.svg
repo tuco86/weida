@@ -36,7 +36,7 @@
   <text x="28" y="180" class="sub">0013 §4, one</text>
   <text x="28" y="192" class="sub">directory per family</text>
   <text x="28" y="204" class="sub">codec / library /</text>
-  <text x="28" y="216" class="sub">Python binding</text>
+  <text x="28" y="216" class="sub">C lib / Python pkg</text>
 
   <rect x="140" y="144" width="152" height="38" rx="4" class="built"/><text x="148" y="160" class="lbl">weida-zmtp</text><text x="148" y="174" class="sub">ZMTP 3.1, empty deps</text>
   <rect x="140" y="188" width="152" height="50" rx="4" class="built"/><text x="148" y="204" class="lbl">weida-zmq</text><text x="148" y="218" class="sub">11 socket types, 3 transports</text><text x="148" y="231" class="sub">ZAP, 98 option rows</text>
@@ -57,6 +57,7 @@
   <rect x="788" y="144" width="152" height="38" rx="4" class="built"/><text x="796" y="160" class="lbl">weida-nats-codec</text><text x="796" y="174" class="sub">12 verbs, empty deps</text>
   <rect x="788" y="188" width="152" height="50" rx="4" class="built"/><text x="796" y="204" class="lbl">weida-nats</text><text x="796" y="218" class="sub">core client, both wildcards</text><text x="796" y="231" class="sub">queue groups, inbox reply</text>
   <rect x="788" y="244" width="118" height="34" rx="4" class="built"/><text x="796" y="259" class="lbl">weida-nats-py</text><text x="796" y="272" class="sub">asyncio + sync</text>
+  <rect x="140" y="284" width="800" height="26" rx="4" class="built"/><text x="148" y="300" class="lbl">C libraries: libweida_mqtt · nats · amqp · nng · zmq · http</text><text x="520" y="300" class="sub">weida-&lt;p&gt;-c, cffi packages weida-&lt;p&gt;-py, all in libweida_full</text>
 
   <!-- libraries -> shared foundation -->
   <path d="M216,314 L216,334" class="arrow"/>
@@ -104,5 +105,5 @@
   <rect x="746" y="636" width="192" height="46" rx="4" class="built"/><text x="754" y="652" class="lbl">Named pipes (Windows)</text><text x="754" y="665" class="sub">built, Windows-gated</text><text x="754" y="677" class="sub">same grouped transport (0012)</text>
 
   <text x="20" y="704" class="sub">No foreign-protocol library depends on weida or weida-protocol (0013 §4.2): it names its codec, weida-runtime and weida-core, while a codec names nothing.</text>
-  <text x="20" y="720" class="sub">Sources: decisions 0013 §4.1–§4.2, 0014 §2, 0045, 0046; cargo metadata (28 members).</text>
+  <text x="20" y="720" class="sub">Sources: decisions 0013 §4.1–§4.2, 0014 §2, 0045, 0046, 0049; cargo metadata (31 members).</text>
 </svg>
