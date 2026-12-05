@@ -328,9 +328,11 @@ class _Socket(SocketBase, _Awaiting):
 
     async def close(self) -> None:
         """`zmq_close`: stops accepting and dialling, and destroys every
-        queue. The socket's slot under `ZMQ_MAX_SOCKETS` is returned when
-        Python collects the object (or `drop()` releases it)."""
-        await self._ready(lambda: self._fn("close")(self._p()))
+        queue. A receive or a send parked on the socket ends with
+        `ENOTSOCK`, as every later one does. The socket's slot under
+        `ZMQ_MAX_SOCKETS` is returned when Python collects the object (or
+        `drop()` releases it)."""
+        check(self._fn("close")(self._p()))
 
 
 def _socket(shape: SocketShape):

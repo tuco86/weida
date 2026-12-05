@@ -9,42 +9,17 @@ not sent, a device ends and gives its sockets back.
 """
 
 import asyncio
-import time
 from typing import Callable, Optional, Tuple
 
-from weida_zmq._errors import EAGAIN, ZmqError, build, check, telling_the_library_apart
+from weida_zmq._errors import ZmqError, build, check, telling_the_library_apart
 from weida_zmq._native import ffi, lib
 from weida_zmq._wait import Waiters, call_async, call_sync
-
-# How long a blocking wait that something else can end (`close()` from
-# another thread) waits before it looks, in seconds.
-SLICE = 0.05
 
 
 def expired(what: str = "the call's timeout ran out") -> ZmqError:
     """The `EAGAIN` of a caller's own wait giving up (R4), as opposed to the
     library's, which `ZMQ_SNDTIMEO` and `ZMQ_RCVTIMEO` raise."""
     return build(lib.WEIDA_ZMQ_EAGAIN, what, expired=True)
-
-
-def sliced(attempt: Callable[[int], int], timeout: Optional[float], closed: Optional[Callable[[], None]] = None) -> int:
-    """`call_sync`, except that `closed()` is asked between slices of
-    `SLICE` seconds and may raise: the C library does not end a wait that
-    another thread's `close()` made pointless, so a blocking surface asks."""
-    if closed is None:
-        return call_sync(attempt, timeout)
-    deadline = None if timeout is None else time.monotonic() + timeout
-    while True:
-        closed()
-        remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-        step = SLICE if remaining is None else min(SLICE, remaining)
-        try:
-            return call_sync(attempt, step)
-        except EAGAIN as waited:
-            # The library's own `EAGAIN` is an answer; the slice running out
-            # is not, until the caller's own deadline has passed.
-            if not waited.expired or (deadline is not None and time.monotonic() >= deadline):
-                raise
 
 
 class Spec:
@@ -81,14 +56,14 @@ class Op:
         wait, ptr = self._spec.wait, self._ptr
         return telling_the_library_apart(lambda ms: wait(ptr, ms, *outs)), outs
 
-    def result(self, timeout: Optional[float] = None, closed: Optional[Callable[[], None]] = None) -> tuple:
+    def result(self, timeout: Optional[float] = None) -> tuple:
         """Blocks until the op finished and returns what its wait wrote, one
         value per out-parameter, or fails with `EAGAIN` after `timeout`
         seconds (the op is then dropped, which cancels it). Ctrl-C ends the
         wait."""
         attempt, outs = self._attempt()
         try:
-            sliced(attempt, timeout, closed)
+            call_sync(attempt, timeout)
             return tuple(out[0] for out in outs)
         finally:
             self._drop()
