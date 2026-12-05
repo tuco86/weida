@@ -1085,7 +1085,10 @@ mod tests {
             );
             let text = std::ffi::CStr::from_ptr(crate::weida_nats_last_error_message());
             assert!(text.to_str().expect("UTF-8").contains("subscription_queue"));
-            assert_eq!(weida_nats_connection_options_set_subscription_queue(o, 8), 0);
+            assert_eq!(
+                weida_nats_connection_options_set_subscription_queue(o, 8),
+                0
+            );
             assert_eq!(
                 weida_nats_connection_options_set_outgoing_queue(o, u64::MAX),
                 0
