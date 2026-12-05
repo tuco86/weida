@@ -43,14 +43,16 @@ smoke easy crates/weida-c/tests/c/easy.c -pthread
 smoke amqp crates/amqp/weida-amqp-c/tests/c/smoke.c
 smoke http crates/http/weida-http-c/tests/c/smoke.c
 smoke mqtt crates/mqtt/weida-mqtt-c/tests/c/smoke.c
+smoke nng crates/nng/weida-nng-c/tests/c/smoke.c
 smoke nats crates/nats/weida-nats-c/tests/c/smoke.c
 smoke errors crates/weida-full-c/tests/c/errors.c
 
 run "$CARGO_TARGET_DIR/weida-full-weida"
 run "$CARGO_TARGET_DIR/weida-full-easy"
 run "$CARGO_TARGET_DIR/weida-full-errors"
-# http: the library's own server runs in the smoke's process.
+# http and nng: the library is its own other end, in the smoke's process.
 run "$CARGO_TARGET_DIR/weida-full-http"
+run "$CARGO_TARGET_DIR/weida-full-nng"
 
 # with_peer <example> <program>: starts a loopback peer example of a
 # protocol crate, which tells its port through a FIFO, and runs the program

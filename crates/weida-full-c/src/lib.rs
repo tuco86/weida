@@ -15,4 +15,5 @@ use weida_amqp as _;
 use weida_http as _;
 use weida_mqtt as _;
 use weida_nats as _;
+use weida_nng as _;
 use weida_zz_full_link as _;

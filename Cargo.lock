@@ -3586,6 +3586,7 @@ dependencies = [
  "weida-http-c",
  "weida-mqtt-c",
  "weida-nats-c",
+ "weida-nng-c",
  "weida-zz-full-link",
 ]
 
