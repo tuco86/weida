@@ -118,6 +118,36 @@ pub unsafe extern "C" fn weida_mqtt_session_awaiting_pubrel(s: *const weida_mqtt
     })
 }
 
+/// `Session::send_quota`: how many more QoS 1 or 2 publishes may be in
+/// flight before the next stalls (the smaller of the server's `Receive
+/// Maximum` and the library's in-flight ceiling, minus what is
+/// outstanding); 0 for NULL.
+///
+/// # Safety
+///
+/// `s` is NULL or a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_mqtt_session_send_quota(s: *const weida_mqtt_session) -> u16 {
+    // SAFETY: forwarded from this function's contract.
+    guard_or(0, || {
+        unsafe { borrow(s) }.map_or(0, |s| s.session.send_quota())
+    })
+}
+
+/// `Session::receive_maximum`: this client's own declared `Receive Maximum`,
+/// not overwritten by the server's; 0 for NULL.
+///
+/// # Safety
+///
+/// `s` is NULL or a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_mqtt_session_receive_maximum(s: *const weida_mqtt_session) -> u16 {
+    // SAFETY: forwarded from this function's contract.
+    guard_or(0, || {
+        unsafe { borrow(s) }.map_or(0, |s| s.session.receive_maximum())
+    })
+}
+
 /// `Session::clear`: throws the whole session away, as Clean Start 1 does
 /// before connecting.
 ///
@@ -190,6 +220,13 @@ mod tests {
             assert_eq!(weida_mqtt_session_is_empty(s), 1);
             assert_eq!(weida_mqtt_session_in_flight(s), 0);
             assert_eq!(weida_mqtt_session_awaiting_pubrel(s), 0);
+            assert_eq!(
+                weida_mqtt_session_receive_maximum(s),
+                weida_mqtt_rs::Limits::default().receive_maximum
+            );
+            assert_eq!(weida_mqtt_session_send_quota(s), (*s).session.send_quota());
+            assert!(weida_mqtt_session_send_quota(s) > 0);
+            assert_eq!(weida_mqtt_session_send_quota(std::ptr::null()), 0);
             assert_eq!(weida_mqtt_session_clear(s), 0);
             assert_eq!(weida_mqtt_session_subscriptions(s, &mut mirror), 0);
             assert_eq!(crate::subscription::weida_mqtt_subscriptions_len(mirror), 0);

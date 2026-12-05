@@ -1,162 +1,196 @@
-#!/usr/bin/env python3
-"""The whole binding in one file, against nothing but itself.
+"""What the wheel must do, run from a fresh virtualenv that holds only it.
 
-What it proves without a broker: the module imports, every class is there,
-every reason-code class exists and carries its byte, the topic matcher is
-MQTT's, and a connect to a closed port fails with a **named** class rather
-than a hang. `package.sh` runs exactly this from a wheel with no Rust
-toolchain on `PATH`, which is what makes "the wheel works" a fact.
-
-The round trip through a broker is `tests/test_interop.py`, which needs one.
+Not a test suite (that is `tests/`, against an editable install): the wheel's
+own proof, with no cargo or compiler on PATH, of the things a wheel can get
+wrong. It imports, its metadata carries the workspace version and the native
+library reports the same one, and a connection works end to end: a scripted
+broker (a socket and a few packets, no real broker) answers CONNECT and
+SUBSCRIBE and publishes one message, which both surfaces receive.
 """
 
 import asyncio
+import importlib
+import importlib.metadata
+import os
 import socket
+import struct
+import sys
+import threading
 
 import weida_mqtt
+from weida_mqtt import sync
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "py", "shared"))
+from pep440 import pep440  # noqa: E402
+
+CONNACK = bytes([0x20, 0x03, 0x00, 0x00, 0x00])  # no Session Present, Success, no properties
 
 
-def unused_port():
-    """A port nothing is listening on, for the refusal below."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+def metadata() -> None:
+    distribution = importlib.metadata.distribution("weida-mqtt")
+    assert distribution.metadata["Name"] == "weida-mqtt", distribution.metadata["Name"]
+    expected = pep440(os.environ["WEIDA_WORKSPACE_VERSION"])
+    assert distribution.version == expected, (distribution.version, expected)
+    assert weida_mqtt.__version__ == expected, weida_mqtt.__version__
+    assert weida_mqtt.version() == os.environ["WEIDA_WORKSPACE_VERSION"], weida_mqtt.version()
+    assert os.path.exists(weida_mqtt.library_path()), weida_mqtt.library_path()
+    print(f"weida-mqtt {distribution.version} installed as a wheel, libweida_mqtt {weida_mqtt.version()}")
 
 
-def the_sync_surface_is_there():
-    """`weida_mqtt.sync`, importable under both spellings.
-
-    A PyO3 submodule is not in `sys.modules` unless the binding puts it
-    there, so `from weida_mqtt import sync` would work and
-    `import weida_mqtt.sync` would not — which is the kind of asymmetry a
-    smoke test exists to catch.
-    """
-    from weida_mqtt import sync
-
-    import importlib
-
-    also = importlib.import_module("weida_mqtt.sync")
-    assert also is sync
+def surface() -> None:
+    for name in (
+        "Context", "Client", "Events", "Session", "ConnectOptions", "Will", "Tls", "Message", "Delivery",
+        "Subscription", "Completion", "AuthRequest", "MqttError",
+    ):  # fmt: skip
+        assert hasattr(weida_mqtt, name), name
+    assert importlib.import_module("weida_mqtt.sync") is sync
+    assert importlib.import_module("weida_mqtt.asyncio").Context is weida_mqtt.Context
     for name in ("Context", "Client", "Deliveries"):
         assert hasattr(sync, name), name
-    # A context with no loop in the process, which is the whole claim.
-    sync.Context(worker_threads=1)
-    print("the synchronous surface is there and needs no loop")
-
-
-def the_module_has_its_surface():
-    for name in (
-        "Context",
-        "Client",
-        "Events",
-        "Session",
-        "ConnectOptions",
-        "Will",
-        "Message",
-        "Delivery",
-        "Subscription",
-        "Completion",
-        "MqttError",
-    ):
-        assert hasattr(weida_mqtt, name), name
     assert weida_mqtt.NORMAL_DISCONNECTION == 0x00
     assert weida_mqtt.DISCONNECT_WITH_WILL_MESSAGE == 0x04
     assert weida_mqtt.DEFAULT_RECEIVE_MAXIMUM == 65535
     assert weida_mqtt.SHARE_PREFIX == "$share/"
+    # Every reason-code class is a class under one base, and carries its byte.
+    for name, code in (("NotAuthorized", 0x87), ("RetainNotSupported", 0x9A), ("SessionTakenOver", 0x8E)):
+        assert getattr(weida_mqtt, name).reason_code == code, name
+        assert issubclass(getattr(weida_mqtt, name), weida_mqtt.MqttError), name
     print("the surface is there")
 
 
-def the_reason_codes_are_classes_carrying_their_byte():
-    # A sample across the groups, each its own class under one base.
-    for name in (
-        "NotAuthorized",
-        "RetainNotSupported",
-        "QosNotSupported",
-        "SharedSubscriptionsNotSupported",
-        "TopicAliasInvalid",
-        "SessionTakenOver",
-        "KeepAliveTimeout",
-    ):
-        klass = getattr(weida_mqtt, name)
-        assert issubclass(klass, weida_mqtt.MqttError), name
-    # And the failures MQTT gives no code, which are classes too.
-    for name in ("NotConnected", "ConnectionClosed", "Timeout", "InvalidTopic"):
-        assert issubclass(getattr(weida_mqtt, name), weida_mqtt.MqttError), name
-    print("every reason code is its own class")
-
-
-def the_matcher_is_mqtts():
-    # The specification's own worked examples, which are the cases a plausible
-    # matcher gets wrong in the opposite direction.
+def matcher_and_values() -> None:
     assert weida_mqtt.matches("sport/tennis/player1/#", "sport/tennis/player1")
-    assert weida_mqtt.matches("sport/#", "sport")
-    assert weida_mqtt.matches("sport/+", "sport/")
     assert not weida_mqtt.matches("sport/+", "sport")
-    assert weida_mqtt.matches("+/+", "/finance")
-    assert not weida_mqtt.matches("+", "/finance")
-    # [MQTT-4.7.2-1]: a leading wildcard never reaches a `$` topic.
     assert not weida_mqtt.matches("#", "$SYS/broker/uptime")
-    assert weida_mqtt.matches("$SYS/#", "$SYS/broker/uptime")
-    # And the grammar's refusals.
-    for illegal in ("sport/tennis#", "sport/#/ranking", "sp+rt", ""):
+    weida_mqtt.check_topic_filter("sport/+/player1")
+    for illegal in ("sport/tennis#", "sport/#/ranking", ""):
         try:
             weida_mqtt.check_topic_filter(illegal)
         except ValueError:
             pass
         else:
             raise AssertionError(f"{illegal!r} should be refused")
-    weida_mqtt.check_topic_filter("sport/+/player1")
-    print("the matcher and the grammar are MQTT's")
-
-
-def the_values_refuse_what_the_protocol_forbids():
-    # Retain Handling 3 "is a Protocol Error to send" (3.8.3.1), so it is not
-    # a value this binding has.
-    try:
-        weida_mqtt.Subscription("a/+", 1, retain_handling=3)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("Retain Handling 3 should be refused")
-    # QoS 3 does not exist.
-    try:
-        weida_mqtt.Message("a", b"x", qos=3)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("QoS 3 should be refused")
-    # The delete is RETAIN 1 and an empty payload.
+    for refused in (
+        lambda: weida_mqtt.Subscription("a/+", 1, retain_handling=3),  # a Protocol Error to send
+        lambda: weida_mqtt.Message("a", b"x", qos=3),
+        lambda: weida_mqtt.Message("a", "not bytes"),
+        lambda: weida_mqtt.ConnectOptions("c", authentication_data=b"x"),  # data without a method
+    ):
+        try:
+            refused()
+        except (ValueError, TypeError):
+            pass
+        else:
+            raise AssertionError("the value should be refused")
     delete = weida_mqtt.Message.delete_retained("a/b", qos=1)
     assert delete.retain and delete.payload == b""
-    print("the values refuse what the protocol forbids")
+    print("the matcher, the grammar and the values are MQTT's")
 
 
-def a_connect_to_nothing_is_named_and_not_a_hang():
-    async def run():
-        context = weida_mqtt.Context(worker_threads=1)
-        port = unused_port()
-        options = weida_mqtt.ConnectOptions("smoke", connect_timeout=2.0)
-        try:
-            await context.connect(f"127.0.0.1:{port}", options)
-        except weida_mqtt.MqttError as failed:
-            # `Io` for a refused connection, `Timeout` where nothing answers:
-            # either is a name, which is the claim.
-            assert failed.errno in ("Io", "Timeout", "Runtime"), failed.errno
-            assert failed.cause
-            return failed.errno
-        raise AssertionError("a connect to a closed port should fail")
-
-    # No outer deadline: `connect_timeout` above is the expected end of a
-    # connect that nothing answers, and the CI job's budget is the hang guard.
-    errno = asyncio.run(run())
-    print(f"a connect to nothing raised {errno} rather than hanging")
+def a_connect_to_nothing_is_named_and_not_a_hang() -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        address = f"127.0.0.1:{probe.getsockname()[1]}"
+    options = weida_mqtt.ConnectOptions("smoke", connect_timeout=2.0)
+    try:
+        sync.Context(worker_threads=1).connect(address, options)
+    except weida_mqtt.MqttError as failed:
+        # `Io` for a refused connection, `Timeout` where nothing answers:
+        # either is a name, which is the claim.
+        assert failed.errno in ("Io", "Timeout"), failed.errno
+        assert failed.cause
+        print(f"a connect to nothing raised {failed.errno} rather than hanging")
+        return
+    raise AssertionError("a connect to a closed port should fail")
 
 
-if __name__ == "__main__":
-    the_module_has_its_surface()
-    the_sync_surface_is_there()
-    the_reason_codes_are_classes_carrying_their_byte()
-    the_matcher_is_mqtts()
-    the_values_refuse_what_the_protocol_forbids()
-    a_connect_to_nothing_is_named_and_not_a_hang()
-    print("smoke: ok")
+def scripted_broker():
+    """A broker that answers CONNECT, answers SUBSCRIBE and publishes one
+    message to it, then reads until the client goes."""
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def read(conn):
+        first = conn.recv(1)
+        if not first:
+            raise EOFError
+        length, shift = 0, 0
+        while True:
+            byte = conn.recv(1)[0]
+            length |= (byte & 0x7F) << shift
+            if not byte & 0x80:
+                break
+            shift += 7
+        body = b""
+        while len(body) < length:
+            body += conn.recv(length - len(body))
+        return first[0] >> 4, body
+
+    def serve():
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    kind, _ = read(conn)
+                    assert kind == 1, "CONNECT first"
+                    conn.sendall(CONNACK)
+                    while True:
+                        kind, body = read(conn)
+                        if kind == 8:  # SUBSCRIBE: grant QoS 1, then deliver one message
+                            conn.sendall(bytes([0x90, 0x04]) + body[:2] + bytes([0x00, 0x01]))
+                            topic = b"smoke/topic"
+                            publish = struct.pack(">H", len(topic)) + topic + b"\x00" + b"hello"
+                            conn.sendall(bytes([0x30, len(publish)]) + publish)
+                except (EOFError, OSError):
+                    pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    return listener, f"127.0.0.1:{listener.getsockname()[1]}"
+
+
+def sync_round_trip(address: str) -> None:
+    context = sync.Context(worker_threads=1)
+    client, deliveries = context.connect(address, weida_mqtt.ConnectOptions("smoke-sync"))
+    assert client.client_id == "smoke-sync" and not client.is_encrypted
+    assert client.subscribe([weida_mqtt.Subscription("smoke/#", 1)]) == [1]
+    delivery = deliveries.recv(timeout=10.0)
+    assert (delivery.topic, delivery.payload, delivery.qos) == ("smoke/topic", b"hello", 0), delivery
+    assert delivery.origin() == "live"
+    try:
+        deliveries.recv(timeout=0.05)
+    except weida_mqtt.Timeout:
+        pass
+    else:
+        raise AssertionError("a receive with nothing to take should time out")
+    client.disconnect()
+    print("sync round trip: ok")
+
+
+async def asyncio_round_trip(address: str) -> None:
+    context = weida_mqtt.Context(worker_threads=1)
+    client, events = await context.connect(address, weida_mqtt.ConnectOptions("smoke-async"))
+    assert await client.subscribe([weida_mqtt.Subscription("smoke/#", 1)]) == [1]
+    delivery = await events.__anext__()
+    assert (delivery.topic, delivery.payload) == ("smoke/topic", b"hello"), delivery
+    task = asyncio.ensure_future(events.__anext__())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    await client.disconnect()
+    print("asyncio round trip: ok")
+
+
+metadata()
+surface()
+matcher_and_values()
+a_connect_to_nothing_is_named_and_not_a_hang()
+listener, address = scripted_broker()
+sync_round_trip(address)
+asyncio.run(asyncio_round_trip(address))
+listener.close()
+print("smoke: ok")

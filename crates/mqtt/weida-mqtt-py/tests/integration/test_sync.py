@@ -23,20 +23,6 @@ import weida_mqtt
 from weida_mqtt import sync
 
 
-def test_no_event_loop_exists_in_this_process():
-    """The claim, asserted before anything else uses it.
-
-    Every other test in this file runs under the same condition, so stating it
-    once here is what makes them all evidence: a surface that secretly needed a
-    loop would fail on the first `connect`, and this is the assertion that says
-    there is none to need.
-    """
-    import asyncio
-
-    with pytest.raises(RuntimeError):
-        asyncio.get_running_loop()
-
-
 class TestRoundTrip:
     def test_the_qos_2_round_trip_runs_unchanged_in_synchronous_form(
         self, broker, client_id

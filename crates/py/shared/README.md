@@ -38,3 +38,54 @@ A protocol package (WP-22 on) calls `load(ffi, dir, "weida_<p>", "weida_<p>", CA
   (`weida_<p>.asyncio`) are imported under their own name.
 - A copy of `_load.py` or `_wait.py` in a package that differs from this directory is a build
   artifact gone stale; WP-31 checks them in CI.
+
+## Reference package
+
+`crates/mqtt/weida-mqtt-py` (WP-22) is the package the other protocol packages (`weida-nats`,
+`weida-amqp`, `weida-nng`, `weida-zmq`, `weida-http`) copy, file for file; its parity document
+`docs/libraries/mqtt-py.md` is the shape of theirs. What is copied and what is adapted:
+
+- **Layout.** `pyproject.toml` (hatchling, the shared hooks, `artifacts` naming `_ffi.py`, `_load.py`,
+  `_wait.py`, `_version.py` and the three library file names), `hatch_build.py` (the one call to
+  `hatch_build_cffi.hooks(...)`), `.gitignore` (what the hook writes), `develop.sh`, `package.sh`,
+  `smoke.py`, `combine.sh` and `combination.py` (the combination test with `weida` and
+  `weida-native-full`), `README.md`, `src/weida_<p>/`, `tests/unit/`, `tests/integration/`.
+- **Scripts.** `develop.sh` installs editable into a uv venv (`WEIDA_PY_VENV`, `UV_PYTHON` for 3.14t and
+  PyPy, `WEIDA_NATIVE_FULL=1` for the shared library) and runs both tiers, or the pytest arguments given.
+  `package.sh` builds the wheel, refuses a name that is not `py3-none`, installs it into a fresh venv and
+  runs `smoke.py` with `PATH=/usr/bin:/bin`. `smoke.py` needs no peer: metadata against the workspace
+  version and `<p>_version()`, the surface, the refusals, a connect to nothing raising a *named* failure,
+  and a round trip on both surfaces against a scripted peer of a few packets.
+- **Module split** (`src/weida_<p>/`): `__init__` (public names, constants, `version()`, `library_path()`),
+  `_native` (`ffi`, `lib`, `LIBRARY_PATH` from `_load.choose` then `_load.load`), `_errors` (the exception
+  family, `class_of(code, reason)`, `check`, `AGAIN`, `INTERRUPTED`, the names `_wait.py` imports),
+  `_convert` (Python values to the ABI's argument shapes and its getters back), `_handle` (`Handle`: one C
+  handle under `ffi.gc`, `drop()`, `fileno()`, per-handle `Waiters`), `_values` (immutable values:
+  `_Value`, and `_Builder` for those that become a C builder for one call), `_ops` (`Spec` and `Op`: start
+  an op by name, `result()` blocking and `await result_async()` on the loop), `_events` (a try handle's
+  stream shared by both surfaces), `_auth` (a request queue served while an op is awaited; the protocols
+  with a callback copy it), `_connection` (the base classes: every start and every getter, once), and
+  `asyncio.py` and `sync.py`, which add **only the waiting**. The top-level names of the package are the
+  asyncio classes, as in the PyO3 bindings; `weida_<p>.sync` is a real submodule.
+- **Errors.** One class per name under `<P>Error`, each with `errno` (the class name, set by
+  `__init_subclass__`), `cause`, `reason_code` and `condition`; the class is chosen from the library's
+  positive code and the reason it recorded, read right after the failing call on the same thread, and ABI
+  codes (>= 100) read no record. Tables derived from the header's constants at import fail the import on
+  a constant with no class. An orderly end of a stream is `StopAsyncIteration` / `StopIteration`, not a
+  raise.
+- **Waiting.** Every wait goes through `_wait.py`: blocking `call_sync(attempt, timeout)`, asyncio
+  `Waiters` over the descriptor. A try handle that can lose a take to a cancel keeps the taken event and
+  hands it out first; the loop that cannot watch a descriptor (Windows Proactor) has its own path, forced
+  on Linux in `tests/integration/test_proactor.py` by making `proactor` answer yes. The two waits that
+  serve something besides one descriptor (`_events.py`, `_auth.py`) import the public `proactor`,
+  `SLICE_MS`, `WINDOWS` and `run_signal_handlers` from `_wait.py` (documented in its docstring); a
+  package that has neither needs none of them.
+- **Tests.** `tests/unit/` runs under `pytest-socket` with sockets disabled and calls the library in
+  process; `tests/integration/` has the broker fixture that skips with the command that starts it, scripted
+  peers (`peer.py`: a socket and a few packets), throwaway certificates made with `openssl`
+  (`tls_material.py`; the packages have no `cryptography` dependency), and `waits.py`. No per-test time
+  limit anywhere. Each test of the PyO3 suite is kept; each changed assertion is a row of the parity
+  document.
+- **What differs per protocol:** the C crate and its prefix, the error table, the values, the ops and their
+  out-parameters (`Spec`), the events, whether a callback queue exists, and the peer the integration tier
+  scripts.

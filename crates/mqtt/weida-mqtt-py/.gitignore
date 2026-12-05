@@ -1,0 +1,7 @@
+# What the shared hook (crates/py/shared/hatch_build_cffi.py) builds and copies into the package.
+src/weida_mqtt/_ffi.py
+src/weida_mqtt/_load.py
+src/weida_mqtt/_wait.py
+src/weida_mqtt/_version.py
+src/weida_mqtt/libweida_mqtt.*
+src/weida_mqtt/weida_mqtt.dll

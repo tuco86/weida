@@ -227,21 +227,3 @@ class TestOptions:
             except ValueError:
                 continue
             raise AssertionError(f"{kwargs} should be refused")
-
-
-class TestContext:
-    def test_the_ambient_reactor_is_absent_in_a_plain_python_process(self):
-        # `Context.current()` is the third constructor and a plain Python
-        # process has no Tokio reactor, so it raises rather than quietly
-        # starting a second one.
-        try:
-            weida_mqtt.Context.current()
-        except weida_mqtt.MqttError as failed:
-            assert failed.cause
-        else:
-            raise AssertionError("there is no ambient reactor here")
-
-    def test_a_context_owns_a_reactor_and_shares_it(self):
-        first = weida_mqtt.Context(worker_threads=1)
-        second = weida_mqtt.Context.sharing(first)
-        assert repr(second) == "Context()"

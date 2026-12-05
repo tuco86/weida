@@ -322,6 +322,7 @@ shared handle in Rust), so reading it while connected reads the live state.
 | `weida_mqtt_session_new(client_id, const weida_mqtt_limits *limits, out)` | `Session::new` (NULL limits: the default) |
 | `weida_mqtt_session_client_id(s, len_out)` | `client_id` |
 | `weida_mqtt_session_is_empty(s)`, `_in_flight(s)`, `_awaiting_pubrel(s)` | `is_empty`, `in_flight`, `awaiting_pubrel` |
+| `uint16_t weida_mqtt_session_send_quota(s)`, `_receive_maximum(s)` | `send_quota` (what is left of the smaller of the server's `Receive Maximum` and the in-flight ceiling), `receive_maximum` (this client's own declaration); 0 for NULL |
 | `weida_mqtt_session_clear(s)` | `clear` |
 | `weida_mqtt_session_subscriptions(s, out)` | `subscriptions` |
 
