@@ -13,18 +13,19 @@ def pem(certificates, name):
     return certificates[name].read_bytes()
 
 
-def server_tls(certificates, **kwargs):
-    return ServerTls((pem(certificates, "server.pem"), pem(certificates, "server.key")), **kwargs)
+def server_tls(certificates, name="server", **kwargs):
+    return ServerTls((pem(certificates, f"{name}.pem"), pem(certificates, f"{name}.key")), **kwargs)
 
 
 def client_tls(certificates, ca="ca.pem", **kwargs):
     return ClientTls(pem(certificates, ca), **kwargs)
 
 
-async def secured(certificates, quic=False, **kwargs):
-    """A server bound to TLS (or QUIC) with the application running."""
+async def secured(certificates, quic=False, name="server", **kwargs):
+    """A server bound to TLS (or QUIC) with the application running, its
+    certificate `<name>.pem`."""
     server = weida_http.Server()
-    tls = server_tls(certificates, **kwargs)
+    tls = server_tls(certificates, name, **kwargs)
     if quic:
         address = await server.bind_quic("127.0.0.1:0", tls)
     else:
@@ -133,18 +134,20 @@ def test_no_verification_accepts_any_certificate(certificates, run):
 
 
 def test_the_name_checked_is_the_host_of_the_url(certificates, run):
-    """The certificate carries `localhost` and 127.0.0.1; `127.0.0.2` is
-    neither (and loopback answers on all of 127/8)."""
+    """The `server` certificate carries `localhost` and 127.0.0.1; the
+    `elsewhere` one only elsewhere.test, so the same URL host, 127.0.0.1, is
+    accepted by the first server and refused by the second."""
 
     async def main():
-        server = weida_http.Server()
-        address = await server.bind_tls("0.0.0.0:0", server_tls(certificates))
-        app = apps.AsyncApp(server)
+        server, app, address = await secured(certificates)
         client = weida_http.Client(ClientOptions(tls=client_tls(certificates)))
         for host in ("127.0.0.1", "localhost"):
             assert (await client.request("GET", f"https://{host}:{address.port}/three")).status == 200
+        await app.stop()
+
+        server, app, address = await secured(certificates, name="elsewhere")
         with pytest.raises(weida_http.Tls):
-            await client.request("GET", f"https://127.0.0.2:{address.port}/three")
+            await client.request("GET", f"https://127.0.0.1:{address.port}/three")
         await app.stop()
 
     run(main())
