@@ -10,7 +10,9 @@
 # python-windows-amd64 builds them). The runtimes are downloaded once into
 # .ci-cache\js, at the js image's versions (build.sh, js_env). The rest
 # mirrors js_check of build.sh, with build.ps1 and package.ps1; the job hands
-# prebuilds/win32-x64/ on to publish-npm.
+# prebuilds/win32-x64/ on to publish-npm. The nightly and a release tag also
+# run the loader stubs' C test (crates\weida-c-core\tools\dynload\test.ps1,
+# test.sh's twin; c-abi runs test.sh on linux), the stubs' Windows coverage.
 . (Join-Path $env:CI_WORKSPACE '.zeughaus-ci\windows.ps1')
 # Windows PowerShell 5.1's progress bar slows Invoke-WebRequest down.
 $ProgressPreference = 'SilentlyContinue'
@@ -70,8 +72,12 @@ Run 'deno' @('--version')
 
 # Only this job and python-windows-amd64 build `release` in this workspace,
 # with the same RUSTFLAGS, so the check job's debug build keeps its cache.
+# The stub test's cargo build of the libraries and its peers shares them.
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
 Build-NativeLibs
+if ($tier -eq 'ci') {
+    Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'crates\weida-c-core\tools\dynload\test.ps1')
+}
 Remove-Item Env:RUSTFLAGS
 
 $env:WEIDA_LIB_DIR = Join-Path $env:CARGO_TARGET_DIR 'release'
