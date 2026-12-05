@@ -15,7 +15,7 @@ ERRNO = [
     "ETIMEDOUT", "ENOENT", "EIO",
 ]  # fmt: skip
 
-# What the C ABI adds to the family the PyO3 binding had: its own codes.
+# What the C ABI adds to the family the previous binding had: its own codes.
 ABI = ["InvalidArgument", "Closed", "Panic", "Interrupted"]
 
 
@@ -32,7 +32,7 @@ def family():
 
 def test_the_family_is_the_19_errnos_and_the_abi_codes():
     assert {cls.__name__ for cls in family()} == set(ERRNO) | set(ABI)
-    assert len(ERRNO) == 19, "the 19 classes of the PyO3 binding, under one base"
+    assert len(ERRNO) == 19, "the 19 classes of the previous binding, under one base"
     assert set(weida_zmq._errors.NAMES) == set(ERRNO)
 
 

@@ -2,7 +2,7 @@
 
 Every converter raises where the value is written, with the argument's
 name: a `TypeError` for a value of the wrong kind, `EINVAL` for one the
-library or the C types cannot hold (the class the PyO3 binding raised, so an
+library or the C types cannot hold (the class the previous binding raised, so an
 `except EINVAL` written against it keeps working).
 """
 

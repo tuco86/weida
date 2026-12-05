@@ -8,7 +8,7 @@ or to hand over), so:
 | Python | What it is |
 | --- | --- |
 | `Context()` / `Context.owned()` | The context owns a reactor sized by `worker_threads`, and no asyncio loop is involved in driving it. |
-| `Context.current()` | The *ambient* reactor of a Rust host. A Python process has none, so this raises `EMTHREAD`, as the PyO3 binding did in every Python process. |
+| `Context.current()` | The *ambient* reactor of a Rust host. A Python process has none, so this raises `EMTHREAD`, as the previous binding did in every Python process. |
 | `Context.sharing(other)` | A second context with its own `inproc://` namespace and its own socket ceiling. It runs on **its own** reactor of `other`'s worker count, not on `other`'s: sharing a reactor between contexts is a later, additive step of the C ABI (plans/protocol-libraries/README.md, rule 5). |
 
 A context object is a handle: `Context` objects are not shared with each

@@ -65,7 +65,7 @@ UNCODED = [
     "Runtime",
 ]
 
-# What the C ABI adds to the family the PyO3 binding had: its own codes.
+# What the C ABI adds to the family the previous binding had: its own codes.
 ABI = ["InvalidArgument", "Closed", "Panic", "Interrupted"]
 
 
@@ -82,7 +82,7 @@ def family():
 
 def test_the_family_is_the_51_classes_and_the_abi_codes():
     assert {cls.__name__ for cls in family()} == set(CODED) | set(UNCODED) | set(ABI)
-    assert len(CODED) + len(UNCODED) + 1 == 51, "the 50 subclasses and the base of the PyO3 binding"
+    assert len(CODED) + len(UNCODED) + 1 == 51, "the 50 subclasses and the base of the previous binding"
 
 
 @pytest.mark.parametrize("name, code", sorted(CODED.items()))

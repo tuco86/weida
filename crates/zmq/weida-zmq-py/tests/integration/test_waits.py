@@ -45,7 +45,7 @@ def test_a_parked_receive_does_not_stop_connect_or_subscribe_on_the_same_socket(
 def test_a_send_is_not_held_up_by_a_receive_parked_on_the_same_object():
     """On the asyncio surface a receive is polled and not held, so the
     DEALER that waits for its answer can still send its next request; the
-    PyO3 binding made the send queue behind the receive, and `split()` was
+    previous binding made the send queue behind the receive, and `split()` was
     the way round it (it still is where a *blocking* receive of another
     thread is the one that waits)."""
 

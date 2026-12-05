@@ -38,7 +38,7 @@ LIBRARY = [
     "Configuration",
 ]
 
-# What the C ABI adds to the family the PyO3 binding had: its own codes.
+# What the C ABI adds to the family the previous binding had: its own codes.
 ABI = ["InvalidArgument", "Closed", "Panic", "Interrupted"]
 
 

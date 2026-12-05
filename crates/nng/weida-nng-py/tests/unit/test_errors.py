@@ -9,7 +9,7 @@ import weida_nng
 from weida_nng import _errors
 from weida_nng._native import ffi, lib
 
-# The 23 names of the PyO3 binding, each its own class under `NngError`.
+# The 23 names of the previous binding, each its own class under `NngError`.
 NNG = [
     "ESTATE",
     "ETIMEDOUT",
