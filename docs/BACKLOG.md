@@ -148,11 +148,11 @@ acceptance: `weida-perf` takes `--ports` on both sides and `serve --for`; job `p
 
 ### B-394 — `weida-http`: concurrent HTTP/2 requests through a fresh `Client` to one origin
 kind: code | size: 45 | status: ready | needs: []
-acceptance: two concurrent GETs through a fresh `Client` to the same origin over HTTP/2 both succeed; today each dials its own connection and all but the first fail with Reset 0x5 (STREAM_CLOSED), because `crates/http/weida-http/src/client.rs:344-348` closes the later connections after their one request. The pool shares one h2 connection per origin (B-367), and concurrent first requests must find it. A unit or integration test reproduces it with two concurrent GETs through a fresh `Client` against `bind_tls` of the same library; fails before, passes after. Found writing the Python package (B-371).
+acceptance: two concurrent GETs through a fresh `Client` to the same origin over HTTP/2 both succeed; today each dials its own connection and all but the first fail with Reset 0x5 (STREAM_CLOSED), because `crates/http/weida-http/src/client.rs:344-348` closes the later connections after their one request. The pool shares one h2 connection per origin (B-367), and concurrent first requests must find it. A unit or integration test reproduces it with two concurrent GETs through a fresh `Client` against `bind_tls` of the same library; fails before, passes after. Found writing the Python package (B-371); reproduces from JavaScript too ([libraries/http-js.md](libraries/http-js.md) §12).
 
 ### B-395 — `weida-http`: `accept` on a server that was never bound
 kind: code | size: 15 | status: ready | needs: []
-acceptance: `accept` on a `Server` that was never bound fails with `Closed` after `close` instead of timing out; a unit test calls `close` and then `accept` with a timeout on an unbound server. Found writing `weida-http-c`.
+acceptance: `accept` on a `Server` that was never bound fails with `Closed` after `close` instead of timing out; a unit test calls `close` and then `accept` with a timeout on an unbound server. Found writing `weida-http-c`. Reproduces from JavaScript too: an `accept` of the npm package `weida-http` on a server nobody bound waits on after `close`, where a bound server's rejects with kind `"ConnectionClosed"` ([libraries/http-js.md](libraries/http-js.md) §12).
 
 ### B-396 — `weida-nng`: `TlsConfig::key_pem` is not wiped on drop
 kind: code | size: 15 | status: ready | needs: []
@@ -161,6 +161,18 @@ acceptance: `TlsConfig::key_pem` is a type that wipes its bytes on drop, as the 
 ### B-397 — `weida-nats-c`: `Subscription::dropped`, `refusal` and `Refusals::lost` read stale values during a take
 kind: code | size: 30 | status: ready | needs: []
 acceptance: while a take on a subscription is in flight, `dropped`, `refusal` and `Refusals::lost` give the current counts, not the value from before the take began; a `poll_next` on the Rust `Subscription` would remove the item and the counts with it, which the C library cannot do while it holds the in-flight future. A unit test reads the three while a take is pending. Found writing `weida-nats-c`.
+
+### B-398 — `weida-zmq`: `Context::shutdown` ends no waiting send or receive with `ETERM`
+kind: code | size: 45 | status: ready | needs: []
+acceptance: a send or a receive waiting on a socket of a context that `Context::shutdown` terminated ends with `ETERM`, as libzmq's `zmq_ctx_term` unblocks a thread parked in `zmq_recv` and as `shutdown`'s own documentation says (`crates/zmq/weida-zmq/src/context.rs:310-312`). Today only `bind` and `connect` ask the terminated flag (`Engine::alive`, `crates/zmq/weida-zmq/src/engine.rs:1213`); a send or a receive asks `ensure_open`, the socket's own closed flag, and the context cannot wake its sockets' waits, because it holds a count of open slots and no reference to their engines. A test parks a receive and a send (on a full queue) on `inproc://` sockets, shuts the context down, and asserts both end with `ETERM`; fails before, passes after. The C library and the Python and JavaScript packages get the ending with no change of their own. Found in the JavaScript wave, writing `weida-zmq` for npm.
+
+### B-399 — `weida-zmq-py`: `test_the_gil_is_released_while_a_call_blocks` fails under load
+kind: test | size: 15 | status: ready | needs: []
+acceptance: `crates/zmq/weida-zmq-py/tests/integration/test_sync.py::test_the_gil_is_released_while_a_call_blocks` passes under load; it failed 3 of 5 runs at a load average of about 20, on the code before and after the close fix (119978a), and passes on an idle machine. It counts a second thread's 10 ms ticks during a 300 ms `recv` and asserts more than five, a wall-clock bound `AGENTS.md` forbids, which a loaded machine misses whether or not the GIL is held [inference: the cause; the count is the test's only clock-dependent assertion]. The test proves the release by an event the second thread must cause while the first is parked, with no count of ticks in a time window. Found in the JavaScript wave, running the Python suites beside the JavaScript ones.
+
+### B-400 — Interop peers in the CI
+kind: test | size: 60 | status: parked: the owner — interop peers in the CI come later (0049 §4.4 answer 4) | needs: []
+acceptance: the nightly's integration tier has every interop peer the suites skip or `#[ignore]` without, pinned: rumqttd 0.20.0 (and rmqtt 0.23.1 for Rust) for MQTT, nats-server 2.15 for NATS, `fe2o3_peer` (`cargo build -p weida-amqp --example fe2o3_peer`) for AMQP, pynng over NNG 1.11.0 and the vendored NNG for nng, pyzmq and libzmq 4.3.5 for ZeroMQ; the Rust, Python and JavaScript interop suites run there and none of their tests is skipped for an absent peer on a platform that has it. Until then those tests skip in the CI wherever their peer is absent, in Python and JavaScript alike, naming the command that provides the peer, and each package's acceptance ran them locally (its parity document, test evidence); only by chance does a job find one, as js-darwin-arm64 and js-windows-amd64 find a `fe2o3_peer` that other jobs built in their workspace ([libraries/amqp-js.md](libraries/amqp-js.md) §1). The plan is `plans/protocol-libraries/WP-32-ci-interop-peers.md`.
 
 ### B-351 — A busy seeder makes a session wait instead of dropping it
 kind: code | size: 45 | status: done d9fdd29 | needs: []

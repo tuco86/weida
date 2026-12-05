@@ -220,6 +220,50 @@ finds one:
 - [0046](0046-how-each-language-binds-libweida.md): there is no longer one `libweida` but the
   three kinds of §4.1, and Go and Swift link `libweida_full.a` (§4.2 rule 4).
 
+### 4.8 What the JavaScript wave decided
+
+Taken under the run policy (§4.5 rule 6) while WP-02 and WP-40 were built:
+
+1. **The loader stub's expected version is a definition of the glue's build**,
+   `-D<LIB>_DYN_EXPECTED_VERSION`, derived from the workspace version as the package's own
+   version is; the generator writes no version into the stub. Reason: a version commit then
+   touches only `Cargo.toml` and the lockfiles (`AGENTS.md`, "Version cycle"), where seven
+   generated stubs carrying the version would fail `header.sh --verify` on every release commit
+   that did not regenerate them ([c/implementing.md](../c/implementing.md), "Loading a library
+   at run time").
+2. **npm's extras are optional peer dependencies at the exact version.** `weida` lists every
+   `weida-<p>` and `weida-native-full` in `peerDependencies`, pinned to its own version and
+   marked optional in `peerDependenciesMeta`, and re-exports each protocol package as
+   `weida/<p>`; every `weida-<p>` lists `weida-native-full` the same way. Reason: npm has no
+   extras; an optional peer lets strict layouts (pnpm, Yarn PnP) resolve the package from the
+   one that names it, npm 7 and later refuse a mismatched version with ERESOLVE, which is the
+   guard the loader rule wants, and `weida/<p>` without its package fails at import with the
+   package's name.
+3. **One `crates/js/shared/` with a package contract, and the CI discovers the packages.** The
+   loader, the handle, wait and error bases, the waiter, the Windows `node.exe` hook and the
+   build exist once there and are copied into each package by its build and its pack, the CI
+   checking that the copies are identical; every directory of `crates/js/` with a
+   `package.json` is a package, which the js jobs build, test, smoke and pack and `publish-npm`
+   publishes, so no CI job names a package
+   ([crates/js/shared/README.md](../../crates/js/shared/README.md)). Reason: §4.2 rule 3 for
+   JavaScript, one source of each shared file and no protocol package depending on `weida`
+   (which would pull `libweida`); and a package added under the contract needs no job edit.
+4. **One error class per JavaScript package, with Python's class name as `kind`.** `MqttError`,
+   `AmqpError`, `NatsError`, `NngError`, `ZmqError` and `HttpError` extend the shared base
+   (`crates/js/shared/lib/errors.js`: `code`, the R9 name, and `errno`), as `weida`'s own
+   `WeidaError` does, and carry in `kind` the name of the Python package's exception class for
+   the failure (`"NoResponders"`, `"ESTATE"`, `"EFSM"`). Reason: a JavaScript caller branches on
+   a field, as on Node's own `SystemError.code`, where Python branches on `except`; one name per
+   failure in both languages keeps their parity documents one vocabulary.
+5. **Each JavaScript addon runs its own waiter thread**, also when several addons open the one
+   `libweida_full`: a process with `weida` and a protocol package runs one waiter per package
+   and runtime environment. Reason: a waiter polls with its own library's `<prefix>_poll` and
+   reports through its own package's thread-safe function, and the addons share no symbol
+   (every name of the shared C sources is hidden), so one waiter for all would need a channel
+   between addons. The cost is one OS thread, a pipe and a thread-safe function per package,
+   started at its first wait, about 32 to 64 KiB resident on darwin-arm64
+   ([libraries/weida-js.md](../libraries/weida-js.md) §4).
+
 ## 5. Follow-ups
 
 The work packages of `plans/protocol-libraries/` (deleted when the work is done):

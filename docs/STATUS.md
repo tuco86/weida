@@ -144,15 +144,21 @@ met** rather than rounding up. HTTP speaks HTTP/1.1, HTTP/2 and HTTP/3 in both r
 `weida-openbao` uses it in place of `reqwest`. Each library has a C library, `libweida_<p>`
 (unpublished, in `crates/<p>/weida-<p>-c`), and all six are in `libweida_full`; each has a
 Python package, cffi over its C library, with an asyncio and a synchronous surface, and
-`weida[<p>]` extras install the protocol modules on the one full library.
+`weida[<p>]` extras install the protocol modules on the one full library. Each also has an npm
+package of the library's name, a Node-API addon over the same C library with one asynchronous
+surface; installed beside `weida-native-full` of its version, it opens `libweida_full`, the one
+`weida` opens, and `weida/<p>` re-exports it.
 
 weida's own Python package is cffi over `libweida`, synchronous and asyncio, and reaches what
 the C ABI maps so far: the runtime, TLS values and streamed Req/Rep. One wheel per platform
 serves CPython, free-threaded CPython and PyPy, and the CI tests the built wheel on CPython
-3.14, 3.14t (where importing `weida` leaves the GIL disabled) and PyPy 3.11, on linux-amd64 and
-linux-arm64. weida's JavaScript package is one Node-API addon in C over `libweida` with Promises,
-`{ signal }` cancellation and one waiter thread polling the readiness descriptors; the CI runs
-its tests under Node and its smoke under Node, Bun and Deno on both Linux architectures. weida's
+3.14, 3.14t (where importing `weida` leaves the GIL disabled) and PyPy 3.11 on linux-amd64,
+linux-arm64, darwin-arm64 and windows-amd64, on the last two also on CPython 3.13. weida's
+JavaScript package is one Node-API addon in C over `libweida` with Promises,
+`{ signal }` cancellation and one waiter thread polling the readiness descriptors; it opens its
+library at run time through a generated loader stub, so the same addon runs on `libweida` or on
+`libweida_full`. The CI runs every npm package's tests under Node and its smoke under Node, Bun
+and Deno on linux-amd64, linux-arm64, darwin-arm64 and windows-amd64. weida's
 JVM package is one JNI library in C over `libweida`, shared by the desktop JVM and Android,
 with a Java API of `CompletableFuture`s and blocking twins and one waiter thread; the CI runs
 its JUnit tests on both Linux architectures, cross-builds the JNI library for the four Android
