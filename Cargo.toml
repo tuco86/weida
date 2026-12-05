@@ -196,10 +196,12 @@ crypto_box = "0.9"
 # owning the Diffie-Hellman step (X25519, then HSalsa20, which is all
 # `crypto_box_beforenm` is) keeps every secret in a `Zeroizing` buffer.
 # `crypto_box` stays for the tests, as the independent implementation the
-# local one is checked against. All three are already in the graph through
-# `crypto_box` itself, so this adds edges and no crate.
+# local one is checked against. `curve25519-dalek` is 5.1 or later, the first
+# release without RUSTSEC-2026-0620 (the AVX-512 backend miscomputes scalar
+# multiplication); `crypto_box` 0.9 keeps its own 4.x copy in the test graph
+# (`deny.toml`).
 crypto_secretbox = { version = "0.1", default-features = false, features = ["alloc", "salsa20"] }
-curve25519-dalek = { version = "4", default-features = false, features = ["precomputed-tables", "zeroize"] }
+curve25519-dalek = { version = "5.1", default-features = false, features = ["precomputed-tables", "zeroize"] }
 zeroize = "1"
 # The Python bindings' one foreign dependency: CPython through PyO3.
 # `abi3-py39` is the limited API, so one wheel covers every CPython from 3.9

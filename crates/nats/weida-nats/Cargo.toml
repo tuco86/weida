@@ -63,7 +63,10 @@ tokio = { workspace = true, features = [
 # `tests/interop_nats_server.rs`). A dev-dependency, so it appears in no build
 # of this library. Its default features with `aws-lc-rs` in place of `ring`,
 # so the test graph has the workspace's one crypto backend too
-# ([decisions/0048](../../../docs/decisions/0048-tls-crypto-on-aws-lc-rs.md)).
+# ([decisions/0048](../../../docs/decisions/0048-tls-crypto-on-aws-lc-rs.md)),
+# and without `nkeys`: the peer connects without credentials, and `nkeys` 0.4
+# would bring `ed25519-dalek` 2 and with it a `curve25519-dalek` 4.x that
+# RUSTSEC-2026-0620 names.
 async-nats = { version = "0.50", default-features = false, features = [
     "server_2_10",
     "server_2_11",
@@ -72,7 +75,6 @@ async-nats = { version = "0.50", default-features = false, features = [
     "service",
     "aws-lc-rs",
     "jetstream",
-    "nkeys",
     "crypto",
     "object-store",
     "kv",
