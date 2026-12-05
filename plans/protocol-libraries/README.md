@@ -272,3 +272,67 @@ From the survey of 2026-12-05 (paths at that commit):
 - Language packages: JS maps the whole ABI; JVM, BEAM, Go and Swift map the Req/Rep slice
   (`docs/libraries/weida-{jvm,beam,go,swift}.md`). Only `weida` on PyPI and npm and the Rust
   crates are published.
+
+## 7. Run state and director notes
+
+**State (2026-12-05).** The Python wave is complete: WP-00, 01, 11-17, 20, 22-28, 30, 31 and 90
+are merged into `main`. The wave gate passed (fmt, workspace clippy `-D warnings`, nextest unit
+tier 2503 passed, the `LOOP.md` §6 feature rows including `weida:full`, `cargo doc -D
+warnings`, doctests). Push pipeline #649 on `7a92d3f` passed all 23 jobs on linux-amd64,
+linux-arm64, darwin-arm64 and windows-amd64. A forced `ci`-tier run of `python-windows-amd64`
+(#648) passed all eight Python distributions on four interpreters. Next: the JavaScript wave,
+starting with WP-02 (then WP-40), then JVM/Android (50), Erlang/Elixir (60), Go (70), Swift (80),
+then the release (run policy 2). The todo list a director keeps: per wave, its WPs, then "docs
+pass, gate, push, green".
+
+**Where decisions are recorded.** Decision 0049; `docs/c/implementing.md` (the core, the
+reference crate, "What the other libraries found", "Candidates for the core": amqp and zmq
+`held.rs`, nng `gate.rs`); each `docs/c/<p>.md` "Decisions this mapping took"; each
+`docs/libraries/<p>-{c,py}.md`; `crates/py/shared/README.md` ("Reference package");
+`docs/libraries/weida-c.md` §11 (`libweida_full` sizes: the full `.so` is 19.73 MiB against
+`libweida`'s 10.48; a static weida-only program grows 0.21 MiB with `libweida_full.a`).
+Deviations worth knowing: `crates/weida-zz-full-link` exists only so its build script's macOS
+install name and MSVC PDB link arguments win in `libweida_full` (it relies on cargo leaking a
+dependency's cdylib link arguments, rust-lang/cargo#9562, which cargo warns may become an
+error); no crates.io renames were needed (0049 §4.6 stays empty); the protocol crates publish
+from the next release.
+
+**Open findings** (`docs/BACKLOG.md`): B-394 `weida-http` concurrent cold HTTP/2 requests fail
+with a Reset; B-395 `accept` on a never-bound, closed server times out; B-396 nng
+`TlsConfig::key_pem` is not wiped; B-397 nats-c accessors read stale while a take is in flight.
+
+**Release blockers to settle with the owner before the release** (vault index in
+`skill://infra`): the PyPI token `PYPI_TOKEN` is scoped to the project `weida` only, so
+publishing `weida-native-full` and the six `weida-<p>` distributions needs an account-wide
+token or per-project tokens (new projects need a first upload by an account-scoped token); the
+npm token is granular read/write on all packages of `tuco86` and expires 2027-02-02; Maven
+Central, Hex and a forge token for release assets (Go archives, the Swift XCFramework) do not
+exist yet (run policy 3: those publish jobs run as dry runs and fail at the release, reported to
+the owner).
+
+**How the director ran the work** (keep doing this):
+
+- Workers: a `good` worker per WP; one `fast` "ops" worker does merges (`--no-ff`, "Merge WP-NN:
+  ..."), worktree housekeeping, the workspace gate, pushes and `ci_wait`; one `good` "docs"
+  worker does the docs pass at each wave's end. `fast` workers are not used for protocol
+  packages (in the Python wave they stalled or shipped a data-loss bug).
+- Model setup from now on (owner, 2026-12-05): `good` workers and the director on Opus 5.5 at
+  xhigh, `fast` on Sonnet 5.5 medium (`modelRoles.good_worker`/`fast_worker`,
+  `task.agentModelOverrides.task`/`sonic`); no advisor, no Fable.
+- Review every result by reading the touched files, not the report. What workers got wrong in
+  the Python wave, each sent back: copying shared helpers into each crate instead of the core
+  (rule 3); dropping a required behaviour (zmq per-socket timeouts, rule 2); declaring a bug a
+  usage rule (zmq send starving behind a blocking receive); skipping a whole test tier on one
+  platform instead of finding the cause (the Windows asyncio thread-pool deadlock in
+  `crates/py/shared/_wait.py`); stopping before the `run_jobs` acceptance; "not rerun after the
+  last change". Before merging a package that runs on Windows, run its platform job once with
+  the tier forced to `ci` (temporary edit, reverted): the Windows-only defects surfaced only
+  there.
+- After every merge: `cargo fmt --all --check` (it failed twice after clean merges). Cargo
+  conflicts: keep both sides, `cargo update -w --offline`.
+- Owner preferences: pause and report after each wave's push pipeline is green, before the next
+  wave starts; reports in English. The owner may push to `main` meanwhile (they did: a CURVE
+  dependency move), so fetch and merge `origin/main` before a push.
+- Hosts: the director works on `atik` from now on (macOS arm64, Xcode 27.2; bun, deno, Temurin,
+  Erlang/rebar3/Elixir, Go and the Android NDK installed for the language waves); the CI runners
+  on tuco-pc may be used.
