@@ -225,7 +225,7 @@ Every case of the Python suite has a JavaScript test, in the tier Python has it 
 
 **Unit** (`test/unit/`, no socket of the test's own; a client or a server is created and the library
 refuses before it connects): `errors.test.js` (13: the family, the mapping, the fields, the record),
-`values.test.js` (31: Fields, Method, Status, Version, the enumerations, the default limits, Url,
+`values.test.js` (29: Fields, Method, Status, Version, the enumerations, the default limits, Url,
 Address), `options.test.js` (18: client and server options, limits, TLS terms), `requests.test.js`
 (17: what the library refuses before a connection, what the arguments refuse, a server nobody
 bound), `context.test.js` (10: the asynchronous methods, no public constructors, the context, the
@@ -241,13 +241,14 @@ flight; the server's close ending the iteration; a closed port as kind `"Io"` wi
 client after failures; connections reused and released; a dropped client.
 
 **All three protocols with the same calls** (`tls.test.js`, 13, certificates made with the `openssl`
-command line): HTTP/1.1 over TLS, HTTP/2 by ALPN, HTTP/2 as the only protocol and HTTP/3 over QUIC,
-each with a GET, a 256 KiB echo, a streamed response with trailers and a streamed upload with
-trailers; fifty concurrent requests on one HTTP/2 connection (after one warming request, B-394, §12);
-a certificate of another authority; no verification; the name checked being the URL's host; a client
-certificate the server requires; anchors as a path, a `file:` URL, an `X509Certificate` and an array;
-identities as `X509Certificate` and `KeyObject`; identity material the library cannot use at bind;
-`https` without TLS terms.
+command line; on Windows, where the runner has none on `PATH`, the one Git for Windows ships, so the
+TLS tests run on all four platforms with none skipped): HTTP/1.1 over TLS, HTTP/2 by ALPN, HTTP/2 as
+the only protocol and HTTP/3 over QUIC, each with a GET, a 256 KiB echo, a streamed response with
+trailers and a streamed upload with trailers; fifty concurrent requests on one HTTP/2 connection
+(after one warming request, B-394, §12); a certificate of another authority; no verification; the
+name checked being the URL's host; a client certificate the server requires; anchors as a path, a
+`file:` URL, an `X509Certificate` and an array; identities as `X509Certificate` and `KeyObject`;
+identity material the library cannot use at bind; `https` without TLS terms.
 
 **Against scripted peers** (`peer.test.js`, 18; a `node:net` listener and a few lines): a chunked
 body with trailers, the chunks the peer framed, an HTTP/1.0 close-delimited body, interim responses
