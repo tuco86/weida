@@ -214,6 +214,7 @@ def test_the_two_surfaces_talk_to_each_other():
     assert result["body"] == b"one implementation"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a console Ctrl-C is not a signal that can be sent to a child process on Windows")
 def test_ctrl_c_ends_a_receive_with_no_peer_and_no_deadline():
     # A child process parks in `recv` on an idle PULL with no timeout; the
     # parent interrupts it after the child reports it is waiting. The wait

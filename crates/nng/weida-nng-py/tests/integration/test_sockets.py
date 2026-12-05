@@ -13,6 +13,7 @@ and the CI job's budget is the hang guard.
 """
 
 import asyncio
+import sys
 import time
 
 import pytest
@@ -40,7 +41,14 @@ def endpoints(tmp_path):
     }
 
 
-@pytest.mark.parametrize("transport", ["tcp", "ipc", "inproc"])
+@pytest.mark.parametrize(
+    "transport",
+    [
+        "tcp",
+        pytest.param("ipc", marks=pytest.mark.skipif(sys.platform == "win32", reason="the engine carries no ipc transport on Windows")),
+        "inproc",
+    ],
+)
 def test_a_request_reaches_a_replier_and_the_reply_comes_back(tmp_path, transport):
     async def exchange():
         ctx = weida_nng.Context()

@@ -317,6 +317,7 @@ def test_an_unbounded_queue_is_a_configuration_error(server):
     nats.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a console Ctrl-C is not a signal that can be sent to a child process on Windows")
 def test_ctrl_c_ends_a_blocking_next_msg(server):
     script = (
         "from weida_nats import sync\n"

@@ -56,7 +56,14 @@ def endpoints(tmp_path):
     }
 
 
-@pytest.mark.parametrize("transport", ["tcp", "ipc", "inproc"])
+@pytest.mark.parametrize(
+    "transport",
+    [
+        "tcp",
+        pytest.param("ipc", marks=pytest.mark.skipif(sys.platform == "win32", reason="ipc:// is Unix only")),
+        "inproc",
+    ],
+)
 def test_req_rep_round_trip(transport, tmp_path):
     """The round trip, over every transport."""
 
@@ -124,6 +131,7 @@ def test_a_multipart_message_crosses_whole():
     run(exchange())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="ipc:// is Unix only")
 @pytest.mark.parametrize("name,kind", ALL_SOCKET_TYPES)
 def test_every_socket_type_binds_connects_and_disconnects(name, kind, tmp_path):
     """All eleven, with the endpoint surface every socket has."""
@@ -202,6 +210,7 @@ def test_the_req_state_machine_reports_efsm():
     run(out_of_step())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="ipc:// is Unix only")
 def test_an_ipc_endpoint_is_a_path_that_exists():
     with tempfile.TemporaryDirectory() as directory:
         path = pathlib.Path(directory) / "socket"

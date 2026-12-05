@@ -30,12 +30,13 @@ BUILD = "cargo build -p weida-amqp --example fe2o3_peer"
 
 def peer_binary():
     """The built example, or `None`."""
+    name = "fe2o3_peer.exe" if sys.platform == "win32" else "fe2o3_peer"
     target = os.environ.get("CARGO_TARGET_DIR")
     roots = [Path(target)] if target else []
     roots.append(Path(__file__).resolve().parents[5] / "target")
     for root in roots:
         for profile in ("debug", "release"):
-            candidate = root / profile / "examples" / "fe2o3_peer"
+            candidate = root / profile / "examples" / name
             if candidate.is_file():
                 return candidate
     return None

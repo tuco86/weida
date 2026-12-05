@@ -271,6 +271,7 @@ def test_close_from_another_thread_ends_a_send_that_has_no_room():
     assert isinstance(outcome.get("error"), weida_zmq.ENOTSOCK), outcome
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a console Ctrl-C is not a signal that can be sent to a child process on Windows")
 def test_ctrl_c_ends_a_receive_with_no_peer_and_no_deadline():
     # A child parks in `recv()` on an idle socket with no timeout; the parent
     # interrupts it once it says it is waiting. The wait must end with
