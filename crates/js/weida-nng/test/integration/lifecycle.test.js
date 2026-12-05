@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 
 import * as nng from "../../lib/index.js";
-import { bytes, scenario, sleep, textOf } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { bytes, sleep, textOf } from "./helpers.js";
 
 scenario("a shutdown reports the sockets still open and refuses new ones", async () => {
   const ctx = new nng.Context({ closeBudgetMs: 50 });

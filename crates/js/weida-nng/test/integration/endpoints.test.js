@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 
 import * as nng from "../../lib/index.js";
-import { bytes, scenario, textOf } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { bytes, textOf } from "./helpers.js";
 
 scenario("a listener with a receive limit of its own ends a connection that exceeds it", async () => {
   const ctx = new nng.Context();

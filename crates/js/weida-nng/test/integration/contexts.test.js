@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 
 import * as nng from "../../lib/index.js";
-import { bytes, scenario, textOf, until } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { bytes, textOf, until } from "./helpers.js";
 
 async function pair(ctx) {
   const server = new nng.RepSocket(ctx);

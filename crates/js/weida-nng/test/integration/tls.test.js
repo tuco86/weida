@@ -13,7 +13,8 @@ import { pathToFileURL } from "node:url";
 
 import * as nng from "../../lib/index.js";
 import { CLIENT_SUBJECT, certificates } from "../../../shared/testing/tls-material.js";
-import { bytes, scenario, textOf } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { bytes, textOf } from "./helpers.js";
 
 const files = certificates();
 const skip = files === null && "the TLS tests make their certificates with the openssl command line";

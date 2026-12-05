@@ -16,7 +16,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import * as nng from "../../lib/index.js";
-import { bytes, scenario, textOf } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { bytes, textOf } from "./helpers.js";
 
 const script = fileURLToPath(new URL("pynng-peer.py", import.meta.url));
 const UV = ["run", "--offline", "--no-project", "--with", "pynng", "python", script];

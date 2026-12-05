@@ -7,7 +7,8 @@
 import assert from "node:assert/strict";
 
 import * as nng from "../../lib/index.js";
-import { bytes, scenario, sleep, textOf, until } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { bytes, sleep, textOf, until } from "./helpers.js";
 
 scenario("a raw rep sees the request id a cooked req put in front of the body", async () => {
   const ctx = new nng.Context();

@@ -23,7 +23,7 @@ the context, the loader; no socket beyond `inproc://`) and `test/integration/` (
 eleven protocols, contexts, pipes and the pipe-event gate, raw sockets and the device, TLS,
 per-endpoint options, refusals, lifecycle, and six against the NNG C library), run with
 `node --test`; neither tier has a per-test time limit (`AGENTS.md`), and the integration waits
-report "still waiting for ..." on stderr at every ten seconds instead (`waits.js`). The TLS tests
+report "still waiting for ..." on stderr at every ten seconds instead (`crates/js/shared/testing/waits.js`). The TLS tests
 take their throwaway certificates from `crates/js/shared/testing/tls-material.js` (the `openssl`
 command line, Git for Windows' on the Windows runner), so they run on all four platforms.
 `smoke.mjs` runs under node, bun and deno, and `package.sh` runs it from a fresh project that

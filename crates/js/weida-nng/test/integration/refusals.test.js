@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 
 import * as nng from "../../lib/index.js";
-import { bytes, scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { bytes } from "./helpers.js";
 
 scenario("a buffer a protocol does not have is refused when the socket opens", async () => {
   // REQ holds one transaction per context, so there is nothing to queue.

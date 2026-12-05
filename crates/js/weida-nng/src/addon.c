@@ -249,17 +249,6 @@ static napi_value error_with(napi_env env, napi_callback_info info) {
 
 /* ---- values out ---- */
 
-/* An unsigned count or size: a number up to Number.MAX_SAFE_INTEGER, a
- * BigInt past it. */
-static napi_value u64_value(napi_env env, uint64_t v) {
-    napi_value out;
-    if (v <= 9007199254740991ULL)
-        return js_int64(env, (int64_t)v);
-    if (napi_create_bigint_uint64(env, v, &out) != napi_ok)
-        return throw_napi(env);
-    return out;
-}
-
 /* Bytes the library handed out (NULL with 0 is empty here). */
 static napi_value bytes_of(napi_env env, const uint8_t *data, size_t len) {
     static const uint8_t none[1];
@@ -269,28 +258,6 @@ static napi_value bytes_of(napi_env env, const uint8_t *data, size_t len) {
 /* A string the library handed out, "" for NULL. */
 static napi_value text_of(napi_env env, const char *s, size_t len) {
     return js_string(env, s ? s : "", s ? len : 0);
-}
-
-static napi_value new_array(napi_env env, size_t n) {
-    napi_value arr;
-    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
-        return throw_napi(env);
-    return arr;
-}
-
-static bool push(napi_env env, napi_value arr, size_t i, napi_value v) {
-    if (!v || napi_set_element(env, arr, (uint32_t)i, v) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    return true;
-}
-
-static napi_value new_object(napi_env env) {
-    napi_value obj;
-    if (napi_create_object(env, &obj) != napi_ok)
-        return throw_napi(env);
-    return obj;
 }
 
 /* The body of a received message, copied out, and the message dropped. */
@@ -404,20 +371,6 @@ static napi_value broadcast_value(napi_env env, size_t queued, size_t dropped) {
 }
 
 /* ---- values in ---- */
-
-/* A string or null (R7 none) the caller frees; false with an error thrown. */
-static bool get_optional_string(napi_env env, napi_value v, char **out) {
-    napi_valuetype type;
-    *out = NULL;
-    if (napi_typeof(env, v, &type) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    if (type == napi_null || type == napi_undefined)
-        return true;
-    *out = get_string(env, v);
-    return *out != NULL;
-}
 
 /* A message made of `header` and `body` (both Uint8Arrays), which go out in
  * that order; NULL with an error thrown. The caller drops it. */

@@ -13,7 +13,8 @@ import { join } from "node:path";
 import process from "node:process";
 
 import * as nng from "../../lib/index.js";
-import { bytes, scenario, sleep, textOf, until } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
+import { bytes, sleep, textOf, until } from "./helpers.js";
 
 const endpoints = {
   tcp: () => "tcp://127.0.0.1:0",
