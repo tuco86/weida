@@ -1,13 +1,41 @@
-# weida-nats
+# weida-nats for Python
 
-Core NATS for asyncio, on a Rust client implementation. No C library is linked
-and no shared object beyond the extension itself is needed.
+A Core NATS **client** for Python, synchronous and asyncio, over `libweida_nats`: the C ABI of the
+Rust `weida-nats` client, loaded through cffi. A request's window is mandatory, the `503` of "nobody
+is listening" is its own exception class, and the server's refusals are something you can read.
+
+- **Request-reply that cannot hang.** `request(subject, payload, timeout)` has no default window.
+  `NoResponders` (nobody was subscribed, now) and `RequestTimeout` (somebody may well have been)
+  are different classes, because the two facts need different handling.
+- **The library's failures as classes.** Every failure is a class under `weida_nats.NatsError`,
+  one per variant of the library's error enum, with `errno`, `cause`, and where there is one
+  `condition`, `max` and `os_errno`.
+- **TLS**, trust anchors and client identity included, and **signers** for NKey and JWT
+  authentication, on both surfaces.
+- **What the server refused** after a publish returned: `connection.refusals()`.
+
+## Install
+
+```sh
+pip install weida-nats
+```
+
+`weida-nats` is published as wheels only. Each wheel contains `libweida_nats`, so installing needs
+no Rust toolchain and no compiler, and every wheel is `py3-none`: one wheel serves CPython 3.9 and
+later, free-threaded CPython and PyPy. With
+[`weida[nats]`](https://weida.doodleshnookie.net/libraries/weida-py/) (which adds
+`weida-native-full`) both packages share one native library and `weida.nats` is this module. From
+a checkout, `crates/nats/weida-nats-py/package.sh` builds a wheel (needs Rust).
+
+## asyncio
 
 ```python
 import asyncio
+
 import weida_nats
 
-async def main():
+
+async def main() -> None:
     nats = await weida_nats.connect("127.0.0.1", 4222)
 
     orders = await nats.subscribe("orders.>")
@@ -21,63 +49,86 @@ async def main():
 
     await nats.close()
 
+
 asyncio.run(main())
 ```
 
-## What is here
+A subscription is an async iterator (`async for message in orders`), beside `next()`,
+`try_next()`, `unsubscribe()` and `unsubscribe_after(n)`. Every call is a coroutine: nothing blocks
+the event loop, and a cancelled task cancels the operation underneath and loses no message.
 
-- `connect(host, port, **options)`, whose connection owns its reactor, plus
-  `Connection.connect_current(...)` for an ambient Tokio one and
-  `Connection.connect_sharing(other, ...)` for a second connection on the
-  first one's threads.
-- `publish`, `publish_with` (reply subject and `NATS/1.0` headers),
-  `subscribe`, `subscribe_with_queue_group`, `request` and `request_many`,
-  `flush`, `close`, and the server's view: `info()`, `max_payload()`,
-  `headers_supported()`, `is_lame_duck()`, `lame_duck_notice()`, `state()`,
-  `closed()`.
-- `Subscription` as an async iterator — `async for message in subscription` —
-  beside `next()`, `try_next()`, `unsubscribe()` and `unsubscribe_after(n)`.
-- `weida_nats.sync`: the same objects with no coroutines, for a process with
-  no event loop. `sync.connect(...)`, and `Subscription.next_msg(timeout)` as
-  the blocking drain.
-- The library's failure vocabulary as exception classes, each under
-  `NatsError`, each carrying `errno` and `cause`. `NoResponders` and
-  `RequestTimeout` are distinct classes, because 503 means "nobody was
-  listening, now" and a timeout means "somebody may well have been".
+## Without an event loop
 
-Every call of the asynchronous surface is a coroutine: nothing blocks the
-event loop, nothing holds the GIL while waiting, and a cancelled task cancels
-the operation underneath. Every call of the synchronous surface releases the
-GIL for as long as it blocks.
+`weida_nats.sync` is the same client for a program with no asyncio loop. Where the asyncio
+surface has cancellation, a blocking receive has a deadline:
 
-## What is not here
+```python
+from weida_nats import sync
 
-TLS. `weida-nats` completes it where `INFO` demands it, and it needs the
-caller's `rustls::ClientConfig` to know which certificates are valid — there
-is no Python object to hand it, so this binding does not choose a trust store
-on its callers' behalf. A server whose `INFO` says `tls_required` arrives as
-`weida_nats.TlsRequired`.
+nats = sync.connect("127.0.0.1", 4222)
+orders = nats.subscribe("orders.>")
+nats.publish("orders.created", b"{}")
 
-There is no reconnect loop either, here or in the library: reconnection is a
-client-library policy, and the material one needs is exposed —
-`info().connect_urls`, `lame_duck_notice()` and `closed()`.
-
-## Building it from a checkout
-
-```sh
-sh crates/nats/weida-nats-py/develop.sh
+message = orders.next_msg(2.0)  # raises weida_nats.RequestTimeout; None once the subscription ended
+reply = nats.request("service.echo", b"ping", 2.0)
+nats.close()
 ```
 
-It creates a `uv`-managed virtualenv at the repository root, installs
-`maturin` and `pytest` into it, runs `maturin develop` and then the Python
-tests. Nothing is installed into a system interpreter. The tests script the
-server half in Python and need no `nats-server`.
+The value classes and the exceptions are the same objects on both surfaces; the GIL is released
+while blocked, so one thread per subscription is several threads and not one.
 
-```sh
-sh crates/nats/weida-nats-py/package.sh
+## TLS
+
+```python
+tls = weida_nats.TlsConfig("ca.pem", server_name="nats.example")  # PEM bytes, a path, or a list
+nats = await weida_nats.connect("nats.example", 4222, tls=tls)
 ```
 
-builds the `abi3` release wheel, installs it into a throwaway virtualenv and
-runs one publish/subscribe round trip, one request-reply and the
-`NATS/1.0 503` with `cargo`, `rustc` and `maturin` off `PATH` — so "no Rust
-toolchain and no C library to install this" is checked rather than claimed.
+A client certificate is `TlsConfig(..., identity=(chain_pem, key_pem))`. Which authorities are
+trusted is yours to say: there is no default store, and verifying with no anchor is refused.
+
+## Authentication
+
+`token=`, `user=` with `password=`, `jwt=` and `nkey_signer=` are alternatives. The two forms that
+sign the server's nonce take a callable (a coroutine function on the asyncio surface): it receives
+the nonce as `bytes`, unchanged, and returns the base64url signature, or a `(signature,
+public_key)` pair for an NKey. No key is held and no algorithm is chosen by this package:
+
+```python
+def sign(nonce: bytes) -> tuple:
+    return my_ed25519_sign(seed, nonce), public_key
+
+nats = await weida_nats.connect("127.0.0.1", 4222, nkey_signer=sign)
+```
+
+## Refusals
+
+Publishing succeeds when the operation was queued, and nothing more. What the server refuses
+afterwards arrives on a reader:
+
+```python
+refusals = nats.refusals()
+await nats.publish("secret.x", b"nope")
+refusal = await refusals.next()
+assert refusal.kind is weida_nats.RefusalKind.PERMISSION_VIOLATION
+```
+
+## Not here
+
+- **No reconnect.** Neither the library nor this package redials: the protocol has no client
+  session to restore, and what a policy needs is exposed (`closed()`, `info().connect_urls`,
+  `lame_duck_notice()`).
+- **No JetStream, no push callbacks, no drain.** A subscription is pulled from, never pushed into.
+
+## Learn more
+
+- [Website](https://weida.doodleshnookie.net/) and this package's
+  [feature sheet](https://weida.doodleshnookie.net/libraries/nats-py/): every row against nats-py,
+  every deviation and every test
+- [Repository](https://github.com/tuco86/weida), package in `crates/nats/weida-nats-py`
+
+Status: alpha (`0.1.0aN`). Breaking changes are permitted within `0.x`.
+
+## License
+
+MIT OR Apache-2.0, at your option.

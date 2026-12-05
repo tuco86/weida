@@ -33,15 +33,6 @@ def run(coroutine):
     return waits.run(coroutine)
 
 
-@pytest.fixture
-def server():
-    running = scripted.Server.start()
-    try:
-        yield running
-    finally:
-        running.stop()
-
-
 async def connected(server, **options):
     return await weida_nats.connect("127.0.0.1", server.port, **options)
 
@@ -415,7 +406,7 @@ def test_the_ambient_reactor_is_absent_in_a_plain_python_process(server):
     async def exchange():
         with pytest.raises(weida_nats.Runtime) as no_reactor:
             await weida_nats.Connection.connect_current("127.0.0.1", server.port)
-        assert "tokio" in no_reactor.value.cause
+        assert "ambient" in no_reactor.value.cause
 
     run(exchange())
 
@@ -553,6 +544,117 @@ def test_an_unbounded_queue_is_a_configuration_error(server):
         nats = await connected(server)
         with pytest.raises(weida_nats.Configuration):
             await nats.request_many("service.echo", b"", 0.1, 2**62)
+        await nats.close()
+
+    run(exchange())
+
+
+# --------------------------------------------------------------------------
+# What the connection reads off the server, and how long things live
+
+
+def test_info_is_a_snapshot_of_every_field_the_server_sent():
+    full = scripted.Server.start(
+        info=dict(
+            scripted.FULL_INFO,
+            host="0.0.0.0",
+            port=4222,
+            auth_required=True,
+            tls_available=True,
+            connect_urls=["10.0.0.2:4222", "10.0.0.3:4222"],
+        )
+    )
+
+    async def exchange():
+        nats = await connected(full, token="t")
+        info = nats.info()
+        assert isinstance(info, weida_nats.RemoteInfo)
+        assert (info.server_id, info.server_name, info.version) == ("SCRIPTED", "scripted", "2.14.0")
+        assert (info.proto, info.host, info.port, info.max_payload) == (1, "0.0.0.0", 4222, 1048576)
+        assert info.headers is True
+        assert info.auth_required is True
+        assert info.tls_available is True
+        assert info.tls_required is False and info.tls_verify is False
+        assert info.nonce is None
+        assert info.connect_urls == ["10.0.0.2:4222", "10.0.0.3:4222"]
+        assert info.lame_duck is False
+        # A later INFO merges into it: the snapshot taken before does not move.
+        full.send_info({"connect_urls": ["10.0.0.4:4222"]})
+        await nats.flush()
+        assert info.connect_urls == ["10.0.0.2:4222", "10.0.0.3:4222"]
+        await nats.close()
+
+    try:
+        run(exchange())
+    finally:
+        full.stop()
+
+
+def test_a_failed_connection_keeps_the_reason_in_its_state(server):
+    async def exchange():
+        nats = await connected(server)
+        ending = asyncio.create_task(nats.closed())
+        server.send(b"-ERR 'Authorization Violation'\r\n")
+        state = await ending
+        assert state.name == "failed"
+        assert state.why
+        assert not state.is_usable
+        assert "failed" in repr(state)
+        assert nats.state().why == state.why
+
+    run(exchange())
+
+
+def test_a_subscription_outlives_the_connection_object(server):
+    async def exchange():
+        nats = await connected(server)
+        orders = await nats.subscribe("orders.>")
+        sid = orders.sid()
+        del nats
+        server.send_msg("orders.a", sid, b"still here")
+        assert (await orders.next()).payload == b"still here"
+
+    run(exchange())
+
+
+def test_closing_twice_is_not_a_failure(server):
+    async def exchange():
+        nats = await connected(server)
+        await nats.close()
+        await nats.close()
+        assert nats.state().name == "closed"
+        with pytest.raises(weida_nats.NatsError):
+            await nats.publish("orders.a", b"late")
+
+    run(exchange())
+
+
+def test_a_publish_with_a_reply_subject_carries_it(server):
+    async def exchange():
+        nats = await connected(server)
+        listening = await nats.subscribe("service.echo")
+        await nats.publish_with("service.echo", reply_to="replies.here", payload=b"ask")
+        message = await listening.next()
+        assert message.reply_to == b"replies.here"
+        assert message.payload == b"ask"
+        await nats.close()
+
+    run(exchange())
+
+
+def test_a_subject_may_be_octets_and_a_payload_may_be_any_bytes_like(server):
+    async def exchange():
+        nats = await connected(server)
+        orders = await nats.subscribe(b"orders.>")
+        assert orders.subject() == b"orders.>"
+        await nats.publish(b"orders.a", bytearray(b"one"))
+        await nats.publish("orders.b", memoryview(b"two"))
+        assert (await orders.next()).payload == b"one"
+        assert (await orders.next()).payload == b"two"
+        with pytest.raises(TypeError):
+            await nats.publish("orders.c", "not bytes")
+        with pytest.raises(weida_nats.InvalidArgument):
+            await nats.publish(b"orders.\xff", b"x")
         await nats.close()
 
     run(exchange())
