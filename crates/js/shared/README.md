@@ -15,26 +15,23 @@ The sources and scripts every npm package of the workspace shares. Not a package
 | `src/load.c` | `load(path)` and `VERSION`: the addon's library opened through its loader stub |
 | `src/win32.c` | Windows: binds the delay-loaded `node.exe` to the running executable |
 | `build.sh`, `build.ps1` | the build of every package: `prebuilds/<platform>-<arch>/` with the library and the addon, and `lib/shared/` |
-| `package.mjs` | packs a package at the workspace version, installs the tarball offline into a fresh project and runs its `smoke.mjs` under node, bun and deno |
+| `package.mjs` | packs a package at the workspace version, installs the tarball offline into a fresh project and runs its `smoke.mjs` there under node, bun and deno, without an argument and with `full` |
 | `combine.mjs` | the combination: every package from its tarball in one project, each package's `combination.mjs` under all three runtimes |
-| `tools.mjs` | what the scripts share; as a script `version`, `copy <package-dir>` and `check <package-dir>` (a package's `lib/shared/`) |
+| `check.mjs` | the CI's check of every package by the package contract below (`node check.mjs <default\|ci> <lib-dir> [<out-dir>]`, called by `js_check` of `.zeughaus-ci/build.sh` and by `js-windows-amd64.ps1`) |
+| `tools.mjs` | what the scripts share; as a script `version`, `packages` (`<name> <dir>` per package, in publish order), `copy <package-dir>` and `check <package-dir>` (a package's `lib/shared/`) |
 | `test/` | the unit tests of `lib/`, the loader's and the waits' (`node --test 'test/*.test.js'`) |
 | `native.js` | what `lib/`'s `../native.js` is in those tests: a stand-in addon with no library and no waiter thread |
 | `testing/tls-material.js` | test code for the packages' integration tests, never copied or packed: `certificates()`, throwaway authorities and server, client and other-name certificates made with the `openssl` command line (on Windows without one on `PATH`, the one Git for Windows ships), and `CLIENT_SUBJECT` |
 | `testing/waits.js` | test code for the packages' integration tests, never copied or packed: the waits that report instead of killing (`within`, `scenario`, `EXPECTED_MS`), `deferred` and `turns` |
 
-The scripts are plain Node, so one script serves every platform; a package's `package.sh` and
-`package.ps1` are one-line calls of `package.mjs`, its `build.sh` and `build.ps1` of the shared
-build with the package's library and sources.
+The scripts are plain Node, so one script serves every platform.
 
 ## The package contract
 
 A package is a directory `crates/js/<dir>/` with a `package.json` (this directory has none). The
-CI finds every one (`node tools.mjs packages`: `<name> <dir>` per package) and checks it with
-`check.mjs` (`node check.mjs <default|ci> <lib-dir> [<out-dir>]`, which `js_check` of
-`.zeughaus-ci/build.sh` and `js-windows-amd64.ps1` call); `publish-npm` publishes every one.
-`package.mjs` and `check.mjs` run a smoke without an argument and with `full`. Nothing in
-`.zeughaus-ci/` names a package, so a package that keeps this contract needs no job edit.
+CI finds every one (`tools.mjs packages`), checks it with `check.mjs` and publishes it with
+`publish-npm`. Nothing in `.zeughaus-ci/` names a package, so a package that keeps this contract
+needs no job edit.
 
 | File | Required | What the CI does with it |
 | --- | --- | --- |
@@ -62,8 +59,9 @@ the package directory run against them) and by `package.mjs` and `combine.mjs` i
 whatever the package directory holds; each package's `.gitignore` names `lib/shared/`, so there is
 one source of each, here. The shared files import the package's own `../native.js` (its addon:
 `AGAIN`, `watch`, `unwatch`, `drop`, `error`), as `crates/py/shared/_wait.py` imports the package's
-`_errors.py`. The CI checks the copies the tests ran against (`tools.mjs check`) and the copies in
-every installed tarball (`package.mjs`, `combine.mjs`).
+`_errors.py`. The CI checks the copies the tests ran against (`check.mjs`; by hand
+`node tools.mjs check <package-dir>`) and the copies in every installed tarball (`package.mjs`,
+`combine.mjs`).
 
 ## The loader rule
 
@@ -82,8 +80,8 @@ would break `require` of an ES module).
 
 Two addons that open the same path share one instance of the library (`dlopen` and
 `LoadLibraryExW` count references by path), each with its own table: a protocol package's
-`combination.mjs` proves it by what the process maps, exactly one weida library
-(`crates/js/weida-mqtt/combination.mjs`).
+`combination.mjs` proves it by what the process maps, exactly one weida library, under node on
+every platform and under bun on Linux (`crates/js/weida-mqtt/combination.mjs`).
 
 ## An addon's C side
 
