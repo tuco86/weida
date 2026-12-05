@@ -1,0 +1,52 @@
+# The C handle types weida-amqp-jvm maps, without the weida_amqp_ prefix:
+# the n-th is kind n of the generated Kind.java and kinds.c
+# (crates/jvm/shared/tools/Kinds.java). A link's and a session's readiness
+# is their event take's (_events_fd), an op's its own (_fd). The builders
+# (connection_options to outcome) live for one call, and the values the
+# package only reads (delivery to pending) until they are copied out; both
+# are dropped through their kind. Append; a kind's number is internal, but
+# reordering churns every generated file for nothing.
+connection
+session
+link
+connection_options
+session_options
+link_options
+tls_client
+source
+target
+message
+outcome
+connection_connect_op
+connection_begin_op
+connection_close_op
+connection_closed_op
+session_attach_op
+session_flow_op
+session_end_op
+link_grant_credit_op
+link_drain_op
+link_stop_op
+link_replenish_session_window_op
+link_accept_op
+link_reject_op
+link_release_op
+link_modify_op
+link_settle_op
+link_settled_op
+link_send_op
+link_send_payload_op
+link_detach_op
+delivery
+sent
+credit
+windows
+negotiated
+remote_open
+state
+session_state
+link_state
+link_event
+session_event
+unsettled
+pending
