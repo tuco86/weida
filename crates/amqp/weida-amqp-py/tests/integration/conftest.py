@@ -12,11 +12,15 @@ budget.
 """
 
 import inspect
-import shutil
+import pathlib
+import sys
 
 import pytest
 
-import tls_material
+# The throwaway-certificate helper the cffi packages share (crates/py/shared/testing).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / "py" / "shared" / "testing"))
+
+import tls_material  # noqa: E402
 import waits
 
 
@@ -40,6 +44,6 @@ def run():
 def certificates(tmp_path_factory):
     """The files of throwaway certificates (`tls_material.make`), or a skip
     where the `openssl` command line is absent."""
-    if shutil.which("openssl") is None:
+    if tls_material.find_openssl() is None:
         pytest.skip("the TLS tests make their certificates with the openssl command line")
-    return tls_material.make(tmp_path_factory.mktemp("certificates"))
+    return tls_material.make(tmp_path_factory.mktemp("certificates"), "weida-amqp-test-client")
