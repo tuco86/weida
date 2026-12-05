@@ -1,0 +1,37 @@
+{
+  "name": "weida-mqtt",
+  "version": "0.0.0-dev",
+  "description": "An MQTT 5.0 client for Node, Bun and Deno: a Node-API addon over libweida_mqtt",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tuco86/weida.git",
+    "directory": "crates/js/weida-mqtt"
+  },
+  "homepage": "https://weida.doodleshnookie.net",
+  "keywords": ["mqtt", "mqtt5", "messaging", "async", "protocol"],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "types": "./lib/index.d.ts",
+  "files": [
+    "lib",
+    "prebuilds"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "weida-native-full": "0.0.0-dev"
+  },
+  "peerDependenciesMeta": {
+    "weida-native-full": { "optional": true }
+  }
+}
