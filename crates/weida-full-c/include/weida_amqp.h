@@ -593,7 +593,7 @@
 /**
  * `ConnectionOptions::new`'s `max_frame_size` (`DEFAULT_MAX_FRAME_SIZE`).
  */
-#define WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE (128 * 1024)
+#define WEIDA_AMQP_DEFAULT_MAX_FRAME_SIZE 131072
 
 /**
  * `ConnectionOptions::new`'s `idle_time_out` in milliseconds
@@ -633,7 +633,7 @@
 /**
  * The longest any deadline may be set to, in milliseconds (`MAX_TIMEOUT`).
  */
-#define WEIDA_AMQP_MAX_TIMEOUT_MS ((((365 * 24) * 60) * 60) * 1000)
+#define WEIDA_AMQP_MAX_TIMEOUT_MS 31536000000
 
 /**
  * The IANA port for AMQP (`PORT`).
@@ -660,7 +660,7 @@
  * `LinkOptions`' `max_message_size` for both constructors
  * (`DEFAULT_MAX_MESSAGE_SIZE`): 16 MiB.
  */
-#define WEIDA_AMQP_DEFAULT_MAX_MESSAGE_SIZE ((16 * 1024) * 1024)
+#define WEIDA_AMQP_DEFAULT_MAX_MESSAGE_SIZE 16777216
 
 /**
  * How many reports a link keeps for a reader that has not come
