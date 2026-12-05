@@ -1,0 +1,4 @@
+# What hatch_build.py builds into the package.
+src/weida_native_full/_version.py
+src/weida_native_full/libweida_full.*
+src/weida_native_full/weida_full.dll

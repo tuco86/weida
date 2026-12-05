@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.26", "tomli>=1.1; python_version < '3.11'"]
+build-backend = "hatchling.build"
+
+[project]
+name = "weida-native-full"
+description = "libweida_full, the native library the weida packages share: weida and every protocol library in one file, no Python code"
+readme = "README.md"
+requires-python = ">=3.9"
+# The workspace version of Cargo.toml in PEP 440 spelling (hatch_build.py).
+dynamic = ["version"]
+license = "MIT OR Apache-2.0"
+keywords = ["quic", "messaging"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Networking",
+]
+
+[project.urls]
+Homepage = "https://weida.doodleshnookie.net"
+Repository = "https://github.com/tuco86/weida"
+
+[tool.hatch.metadata.hooks.custom]
+
+[tool.hatch.build.hooks.custom]
+
+[tool.hatch.build]
+# Built by the hook and ignored by git, so named here to reach the wheel.
+artifacts = [
+    "src/weida_native_full/_version.py",
+    "src/weida_native_full/libweida_full.so",
+    "src/weida_native_full/libweida_full.dylib",
+    "src/weida_native_full/weida_full.dll",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/weida_native_full"]
+dev-mode-dirs = ["src"]
