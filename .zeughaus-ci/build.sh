@@ -404,12 +404,17 @@ python_check() {
     fi
 }
 
-# The JavaScript package's check (docs/libraries/weida-js.md) against the
-# libweida in the directory $1: the Node-API addon built against it, the unit
-# tests under Node and the in-process smoke under Node, Bun and Deno; the
-# nightly and a release tag also run the integration tests, the QUIC smoke
-# and package.sh. The addon and its libweida are handed on as
-# $CI_OUTPUT/prebuilds/<target>/, which publish-npm reads as
+# The JavaScript packages' check (docs/libraries/weida-js.md,
+# crates/js/shared/README.md) against the native libraries in the directory
+# $1 (libweida and libweida_full): weida's Node-API addon and
+# weida-native-full built from them, weida's copies of crates/js/shared/lib
+# checked, the shared loader's unit tests and weida's under Node, and weida's
+# in-process smoke under Node, Bun and Deno; the nightly and a release tag
+# also run weida's integration tests, the QUIC smoke, both packages'
+# package.sh (each tarball in a fresh project) and the combination
+# (crates/js/shared/combine.mjs: every package from its tarball in one
+# project, opening one libweida_full). weida's addon and its libweida are
+# handed on as $CI_OUTPUT/prebuilds/<target>/, which publish-npm reads as
 # $CI_INPUTS/<job>/prebuilds/<target>/.
 js_check() {
     step node --version
@@ -417,8 +422,11 @@ js_check() {
     step deno --version
     step cc --version
 
+    step env WEIDA_LIB_DIR="$1" crates/js/weida-js/build.sh
+    step env WEIDA_LIB_DIR="$1" crates/js/weida-native-full/build.sh
+    step node crates/js/shared/tools.mjs check crates/js/weida-js
+    step node --test 'crates/js/shared/test/*.test.js'
     cd crates/js/weida-js
-    step env WEIDA_LIB_DIR="$1" ./build.sh
     case $(tier) in
         ci) tests=test transports="inproc quic" ;;
         *) tests=test/unit transports=inproc ;;
@@ -431,6 +439,8 @@ js_check() {
     done
     if [ "$(tier)" = ci ]; then
         step ./package.sh
+        step ../weida-native-full/package.sh
+        step node ../shared/combine.mjs
     fi
 
     target=$(node -p 'process.platform + "-" + process.arch')

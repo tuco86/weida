@@ -99,27 +99,33 @@ One class, `WeidaError`, with `code` (the R9 constant name, `"WEIDA_EUNTRUSTED"`
 (the positive code), `message` (the `Display` text), and the thread-local record as
 `lossCause` (`"WEIDA_LOSS_*"` or `null`), `fingerprint`, `max` and `osCode` (each `null` when
 absent), read by the addon in the same native call that failed. A JavaScript caller branches on
-`error.code`, as on Node's own `SystemError`, so there are no subclasses. Present;
-`errors.test.js` "every status code is a WeidaError carrying its R9 name", `quic.test.js` "a
-wrong pin rejects with WEIDA_EUNTRUSTED carrying the fingerprint".
+`error.code`, as on Node's own `SystemError`, so there are no subclasses per code. The class
+extends the base every weida package's error class shares (`crates/js/shared/lib/errors.js`,
+holding `code` and `errno`), whose `name` is `"WeidaError"` too. Present; `errors.test.js`
+"every status code is a WeidaError carrying its R9 name", `quic.test.js` "a wrong pin rejects
+with WEIDA_EUNTRUSTED carrying the fingerprint".
 
 ## 4. Waiting
 
 | Behaviour | Verdict |
 | --- | --- |
 | The JS thread never blocks: every native call passes `timeout_ms = 0`, and a try or op wait that would block returns `AGAIN` to the JavaScript layer | present by construction (`src/addon.c`) |
-| One waiter thread per runtime environment runs `weida_poll` over the descriptors of every pending wait plus a wake pipe (on Windows a loopback UDP socket connected to itself, since `WSAPoll` takes only sockets), and reports each readable one, once, to the JS thread through one `napi_threadsafe_function`; the call is then tried again | present; every unit test past its first `AGAIN` |
+| One waiter thread per addon and runtime environment runs `weida_poll` over the descriptors of every pending wait plus a wake pipe (on Windows a loopback UDP socket connected to itself, since `WSAPoll` takes only sockets), and reports each readable one, once, to the JS thread through one `napi_threadsafe_function`; the call is then tried again | present; every unit test past its first `AGAIN` |
 | Two waits on one handle (two `accept`s on a replier) both watch its descriptor and are both retried; the one that finds nothing watches again | present; `inproc.test.js` "two concurrent accepts on one replier serve two requests" |
 | An idle process exits: the threadsafe function is referenced only while a wait is pending | present; `smoke.mjs` exits on its own under all three runtimes |
 | Every waiting method takes `{ signal }`; aborting rejects with `signal.reason` and cancels the operation (its op is dropped). `AbortSignal.timeout(ms)` is the timeout | present; `inproc.test.js` "an aborted request rejects with the reason and the runtime still shuts down" |
-| The waiter thread blocks every signal, so a process-directed signal reaches the JS thread, whose runtime handles it | present by construction (`src/waiter.c`); on Windows there are none to block |
-| Worker threads: each `napi_env` has its own instance data and waiter | present by construction; not run |
+| The waiter thread blocks every signal, so a process-directed signal reaches the JS thread, whose runtime handles it | present by construction (`crates/js/shared/src/waiter.c`); on Windows there are none to block |
+| Worker threads: each `napi_env` has its own instance data and waiter; its `load` of the same library succeeds, since the loader stub opens one library per addon and process | present by construction; not run |
+| What a waiter costs: every package with an addon runs its own (the shared `waiter.c`), so a process that loads `weida` and a protocol package runs one waiter thread per package and runtime environment, also when both open the one `libweida_full`. Each is one OS thread with the platform's default stack (reserved address space, only the touched pages committed), a pipe of two descriptors (on Windows one loopback UDP socket) and one `napi_threadsafe_function`; it starts at the package's first wait, not at import, and sleeps in its poll while no wait of that package is pending; a readiness report reaches the JS thread through the waiting package's own threadsafe function. Measured on darwin-arm64 (Node 24, weida and weida-twin over `libweida_full`, five runs): a second package's first wait adds one thread and 160 to 192 KiB resident, a wait in a package whose waiter already runs adds no thread and 128 KiB, so the waiter itself is one thread and about 32 to 64 KiB | present by construction; `crates/js/shared/combine.mjs` runs the waiters of two addons in one process |
 
 ## 5. Packaging
 
 | Row | Verdict |
 | --- | --- |
-| One package `weida` for every platform: `lib/`, and per platform `prebuilds/<platform>-<arch>/weida.node` with `libweida` beside it, found through the addon's rpath (`$ORIGIN`, `@loader_path`; libweida.dylib's install name is `@rpath/libweida.dylib`); `lib/native.js` loads the one of `process.platform`-`process.arch` and names the missing path otherwise; on Windows `weida.dll` sits beside the addon, which links it and `node.lib` delay-loaded: `src/win32.c` binds `node.exe` to the running executable and loads `weida.dll` from the addon's directory | present; `package.sh` |
+| One package `weida` for every platform: `lib/`, and per platform `prebuilds/<platform>-<arch>/weida.node` with `libweida` beside it. The addon does not link libweida: it is compiled against the loader stub `weida_dyn.h` of `crates/weida-c` (every `weida_` function a call through a table), and `lib/native.js` (the shared loader, `crates/js/shared/lib/load.js`) requires the addon of `process.platform`-`process.arch`, naming the missing path otherwise, and calls its `load(path)` before anything else. That opens `libweida_full` of `weida-native-full` when that package resolves from weida at exactly the version the addon was built for (the addon's `VERSION`), else the `libweida` beside the addon; a `weida-native-full` of another version is ignored, and `load` refuses a library that reports another version, naming both. `libraryPath()` returns the path opened. On Windows the addon links `node.lib` delay-loaded, and `win32.c` binds `node.exe` to the running executable, without which Bun crashes (oven-sh/bun#13566) | present; `package.sh`; the loader rule in `crates/js/shared/test/load.test.js` |
+| `weida/mqtt`, `weida/amqp`, `weida/nats`, `weida/nng`, `weida/zmq` and `weida/http` re-export the package `weida-<p>` (`export *`). Every `weida-<p>` and `weida-native-full` is an optional peer dependency at weida's own version, so strict layouts (pnpm, Yarn PnP) resolve them from weida and npm 7 and later refuse a mismatched version (ERESOLVE); without the package its subpath fails at import naming it | present; `smoke.mjs` checks each subpath fails naming `weida-<p>` under all three runtimes; the protocol packages themselves are the next step |
+| `weida-native-full` (`crates/js/weida-native-full`): `libweida_full` for the four platforms and no JavaScript but `libraryPath()` and `version`; CommonJS, so the loader requires it synchronously and no package needs a top-level `await` | present; its `package.sh` (`package.ps1`) installs the tarball into a fresh project and runs its `smoke.mjs` under node, bun and deno: the version and the path, and under Bun and Deno, which open a library by path (Node has no FFI), that the library reports the version for weida and every protocol |
+| weida, weida-native-full and a second package with an addon, installed from their tarballs into one project, open the one `libweida_full` and share its instance | present; `crates/js/shared/combine.mjs` installs every package of `crates/js` and `weida-twin` (weida packed under another name, so a second addon file) standing in for a protocol package, and runs each package's `combination.mjs`: weida and weida-twin report weida-native-full's `libraryPath()`, weida-twin's requester reaches weida's replier over an in-process bus, which exists only inside the library (with two copies of the library the connect fails), and on Linux the process maps no other weida library; under node, bun and deno, on the nightly and a release tag of the four js jobs |
 | The packed version is the workspace version (`0.1.0-alpha.11-dev` stays as it is, already semver); the committed `package.json` says `0.0.0-dev` | present; `package.sh` checks the installed version |
 | The tarball installs offline into a fresh project and runs with no Rust toolchain on `PATH` | present; `package.sh` (`package.ps1` on Windows) runs `smoke.mjs` with `PATH` reduced to node, bun, deno and `/usr/bin:/bin` (`%SystemRoot%\System32` and `%SystemRoot%` on Windows) |
 | Node 20 and up (`engines`), Bun and Deno load the same addon through `createRequire` | present; Node 26, Bun 1.4.4, Deno 2.9.8 run (`js-linux-amd64`, `js-linux-arm64`, `js-darwin-arm64`, `js-windows-amd64`) |
@@ -134,11 +140,14 @@ Nothing: every type the C ABI maps is mapped here, and the C ABI's refusals
 
 ## 7. Sources
 
-`crates/js/weida-js/src/` (`addon.c`, `waiter.c`, `win32.c`, `addon.h`), `lib/` (`index.js`,
-`index.d.ts`, `native.js`, `errors.js`, `wait.js`), `build.sh`, `build.ps1`, `develop.sh`,
-`package.sh`, `package.ps1`, `smoke.mjs`, `test/`; `.zeughaus-ci/js-linux-amd64.sh`,
-`.zeughaus-ci/js-linux-arm64.sh`, `.zeughaus-ci/js-darwin-arm64.sh`,
-`.zeughaus-ci/js-windows-amd64.ps1`, `.zeughaus-ci/publish-npm.sh`, `js_env` and `js_check` in
-`.zeughaus-ci/build.sh`;
+`crates/js/weida-js/src/` (`addon.c`, `addon.h`), `lib/` (`index.js`, `index.d.ts`, `native.js`,
+`errors.js`, the re-exports `mqtt.js`, `amqp.js`, `nats.js`, `nng.js`, `zmq.js`, `http.js` and
+their types), `build.sh`, `build.ps1`, `develop.sh`, `package.sh`, `package.ps1`, `smoke.mjs`,
+`combination.mjs`, `test/`; `crates/js/shared/` (its `README.md`: the loader, the `Handle` base,
+`wait.js`, the error base, `waiter.c`, `load.c`, `win32.c`, the shared build and the packing,
+smoke and combination scripts); `crates/js/weida-native-full/`;
+`.zeughaus-ci/js-linux-amd64.sh`, `.zeughaus-ci/js-linux-arm64.sh`,
+`.zeughaus-ci/js-darwin-arm64.sh`, `.zeughaus-ci/js-windows-amd64.ps1`,
+`.zeughaus-ci/publish-npm.sh`, `js_env` and `js_check` in `.zeughaus-ci/build.sh`;
 [weida-c.md](weida-c.md); [docs/c/](../c/README.md);
 [decisions/0046](../decisions/0046-how-each-language-binds-libweida.md).
