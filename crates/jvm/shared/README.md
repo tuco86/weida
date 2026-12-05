@@ -149,6 +149,44 @@ protocol package joins by adding its own `combination/Combination.java`**: its J
 weida's open the one `libweida_full` (both `libraryPath()`s equal `NativeFull.libraryPath()`),
 work over it at once, and the process maps one weida library.
 
+## Publishing
+
+`publish-maven` (`.zeughaus-ci/publish-maven.sh`, channel `release`, after `publish`) publishes
+every package to Maven Central through `maven.sh` (`stage`, `sign`, `check`, `bundle`,
+`components`) and `consumer-rules.pro`, both in this directory. Per package two components,
+group `net.doodleshnookie`, at the workspace version:
+
+| Component | What |
+| --- | --- |
+| `<name>`, packaging `jar` | the jar of `jvm-linux-amd64`'s `jars/<name>.jar` with the `native/` tree of `jvm-linux-arm64`'s merged in (every other entry must be equal in both): classes for Java 17 and the natives of `linux-amd64` and `linux-arm64`. No job hands on a macOS or Windows jar (README §5 answer 7 of the plans), so on other platforms the loader takes `<prefix>.jni.path`, `<prefix>.native.path` or `java.library.path` |
+| `<name>-android`, packaging `aar` | an AAR of `android-libweida`'s `android/<name>/`: `classes.jar` (Java 8 classes compiled against API 24's `android.jar`), `jni/<abi>/` (the library and the JNI library for arm64-v8a, armeabi-v7a, x86_64, x86), `AndroidManifest.xml` (package `java.package`, `minSdkVersion` 24), an empty `R.txt` and `proguard.txt`: `consumer-rules.pro`, then the package's own `src/main/consumer-rules.pro` if it has one (classes its C side finds by name beyond its exception) |
+
+The AAR is a component of its own (`-android`), not a classifier of the jar: an Android build
+resolves it with its own POM and dependencies, and neither variant carries what the other's
+platform cannot use (the jar's Linux natives and Java 17 classes; the AAR's ABIs).
+
+Each component has its POM (`name`, `description` from `package.properties`, the `homepage` and
+`repository` of the root `Cargo.toml` as `url` and `scm`, the licenses MIT and Apache-2.0, the
+developer), a sources jar (`src/main/java` and the generated sources) and a javadoc jar, every
+file with its `.asc` (gpg), `.md5` and `.sha1`. Dependencies, all at the same version: every
+package but `weida-jvm-core` depends on `weida-jvm-core` (an AAR on `weida-jvm-core-android`,
+type `aar`); every package with a library but `weida-native-full` has `weida-native-full`
+(`weida-native-full-android`) as an **optional** dependency, which Maven and Gradle do not pull
+in: an application that wants the one `libweida_full` adds weida-native-full itself, at the same
+version, which the loader rule needs. The consumer rules keep what the native side and the loader
+find by name: `NativeFull`'s public statics, every native method with its class's name, and the
+constructors of every `NativeException` subclass.
+
+For publishing, `package.properties` also has **`description`** (the POM's) and
+**`java.package`** (the AAR manifest's package), which `maven.sh stage` refuses to go without.
+
+A `v*` tag uploads one bundle of every component Central does not have yet
+(`GET .../published`) to the Central Portal's publisher API (`publishingType=AUTOMATIC`) and
+waits until it is published, so a rerun after a failure skips what is there. A manual run is
+the dry run: everything but the upload, signed with a throwaway key when no signing key is
+given, checked (every file, the POM's fields, signatures, checksums, natives and AAR entries) and
+listed. The secrets and what the owner provides are in `.zeughaus-ci/publish-maven.sh`.
+
 ## Decisions
 
 - `package.properties`, not a Maven or Gradle file: the CI builds with `javac`, `jar` and `cc`
