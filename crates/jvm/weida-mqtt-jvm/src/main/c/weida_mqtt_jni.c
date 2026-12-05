@@ -156,64 +156,6 @@ void throw_error(JNIEnv *env, int code, bool record, const char *message) {
         (*env)->Throw(env, (jthrowable)e);
 }
 
-/* ---- byte arrays in ---- */
-
-/* Byte arrays held for one call into the library, which copies what it
- * keeps: a null array is none (NULL, R7), an empty one a non-NULL pointer of
- * length 0. Every length is read when the array is added, before any is
- * held; between held_take and held_release the glue calls no JNI function
- * (the library calls in between never block). */
-#define HELD_MAX 2
-
-struct held {
-    int n;
-    jbyteArray array[HELD_MAX];
-    jsize len[HELD_MAX];
-    void *critical[HELD_MAX];
-    const uint8_t *data[HELD_MAX];
-};
-
-static const uint8_t EMPTY[1];
-
-/* Adds `array` (null for none); its index in the held arrays. */
-static int held_add(JNIEnv *env, struct held *h, jbyteArray array) {
-    int i = h->n++;
-    h->array[i] = array;
-    h->len[i] = array ? (*env)->GetArrayLength(env, array) : 0;
-    h->critical[i] = NULL;
-    h->data[i] = NULL;
-    return i;
-}
-
-static void held_release(JNIEnv *env, struct held *h) {
-    for (int i = h->n - 1; i >= 0; i--) {
-        if (h->critical[i]) {
-            (*env)->ReleasePrimitiveArrayCritical(env, h->array[i], h->critical[i], JNI_ABORT);
-            h->critical[i] = NULL;
-        }
-    }
-}
-
-/* Holds every added array; false with an exception pending, none held. */
-static bool held_take(JNIEnv *env, struct held *h) {
-    for (int i = 0; i < h->n; i++) {
-        if (!h->array[i])
-            continue;
-        if (h->len[i] == 0) {
-            h->data[i] = EMPTY;
-            continue;
-        }
-        h->critical[i] = (*env)->GetPrimitiveArrayCritical(env, h->array[i], NULL);
-        if (!h->critical[i]) {
-            held_release(env, h);
-            throw_oom(env);
-            return false;
-        }
-        h->data[i] = (const uint8_t *)h->critical[i];
-    }
-    return true;
-}
-
 /* ---- values out ---- */
 
 /* string_of of a text that may be NULL as the empty string. */

@@ -7,7 +7,7 @@ Java infrastructure the packages share is the package `weida-jvm-core`
 | File | What |
 | --- | --- |
 | `src/shared.h` | the headers every JNI library includes first, the declarations of `src/*.c`, and what a package's `glue.h` and glue provide |
-| `src/shared.c` | `JNI_OnLoad`, the natives `drop` and `fd` over the generated kind tables, the error helpers (`check`, `settled`, `throw_code`, `throw_oom`, `throw_os`) over the package's `throw_error`, and the value conversions (`string_of`, `cstring`, `utf8_of`, `utf8_array`, `free_strings`, `bytes_of`) |
+| `src/shared.c` | `JNI_OnLoad`, the natives `drop` and `fd` over the generated kind tables, the error helpers (`check`, `settled`, `throw_code`, `throw_oom`, `throw_os`) over the package's `throw_error`, the value conversions (`string_of`, `cstring`, `utf8_of`, `utf8_array`, `free_strings`, `bytes_of`), and the byte arrays held for one call (`struct held`, `held_add`, `held_take`, `held_release`) |
 | `src/waiter.c` | the natives of the core's waiter thread: a wake pipe (`wakeCreate`, `wake`, `drain`) and `poll` over the library's poll |
 | `src/load.c` | the natives `load(path)` and `expectedVersion()`: the library opened through its loader stub |
 | `tools/Kinds.java` | the generator of a JNI library's kind tables (below) |
@@ -129,8 +129,13 @@ its "again" value for `-EAGAIN` (`settled`). **Call the library in a statement o
 its status, then read what it wrote**: `int rc = f(h, &out); return check(env, rc) ? HANDLE(out)
 : 0;`. In one argument list (`g(env, f(&out), out)`) C leaves the order unspecified, and gcc on
 x86-64 reads `out` before `f` wrote it (the JavaScript wave's mqtt and amqp addons failed so,
-only on `js-linux-amd64`). Every name of `shared.h` is hidden (`visibility("hidden")`), so two
-JNI libraries in one process never bind to each other's symbols.
+only on `js-linux-amd64`). **A `byte[]` goes into a call without a copy** through `struct held`:
+`held_add` each array (null for none, at most `HELD_MAX`), `held_take` pins them all with
+`GetPrimitiveArrayCritical`, the library call reads `h.data[i]` and `h.len[i]`, `held_release`
+unpins them; between `held_take` and `held_release` the glue calls no JNI function at all, which
+JNI forbids while a critical array is held, so it converts and throws only after the release.
+Every name of `shared.h` is hidden (`visibility("hidden")`), so two JNI libraries in one process
+never bind to each other's symbols.
 
 The Java side: a handle class extends `core.Handle` (`super(Native.LIBRARY, Kind.X, ptr)`), takes
 a lease with `acquire()`/`release()` (on another handle `acquire(other)`/`release(other)`), waits
