@@ -1,7 +1,9 @@
 // The values that cross, the signers' answers, and the subject helpers the
 // library answers. The Python package's tests/unit/test_values.py.
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import * as nats from "../../lib/index.js";
 import { buildHeaders, buildTls, headersOf } from "../../lib/arguments.js";
@@ -91,8 +93,11 @@ test("anchors are bytes, a path, a file URL or a list of those", () => {
   const pem = bytes("-----BEGIN CERTIFICATE-----\n");
   assert.deepEqual(new nats.TlsConfig({ ca: pem }).ca, [pem]);
   assert.deepEqual(new nats.TlsConfig({ ca: "ca.pem" }).ca, ["ca.pem"]);
-  const url = new URL("file:///etc/ca.pem");
+  // An absolute path of this platform (a POSIX file URL is no path on
+  // Windows); nothing is read until the terms are built.
+  const url = pathToFileURL(resolve("ca.pem"));
   assert.deepEqual(new nats.TlsConfig({ ca: url }).ca, [url]);
+  assert.throws(() => new nats.TlsConfig({ ca: new URL("https://example.com/ca.pem") }), TypeError);
   assert.deepEqual(new nats.TlsConfig({ ca: [pem, "ca.pem"] }).ca, [pem, "ca.pem"]);
   assert.deepEqual(new nats.TlsConfig().ca, []);
 });

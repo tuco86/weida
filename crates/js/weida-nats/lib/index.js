@@ -360,8 +360,9 @@ function connectArguments(host, port, tls, rest) {
  * a connection is made, so the constructors differ in the line that chose
  * the reactor and in nothing else. Drops `args.options`. */
 async function dial(reactor, args, tls, signal) {
-  const queue = args.signer === null ? null : nonceQueue(args.signer);
+  let queue = null;
   try {
+    queue = args.signer === null ? null : nonceQueue(args.signer);
     const handle = await served(queue, () =>
       op(
         reactor,
