@@ -1,0 +1,14 @@
+# The declarations the Python package hands to `cffi.FFI.cdef`
+# (crates/nng/weida-nng-py/src/weida_nng/_cdef.h): weida_nng.h without
+# includes, guards, comments or C++ wrappers, which cffi's parser does not
+# take.
+language = "C"
+sys_includes = []
+no_includes = true
+documentation = false
+style = "type"
+cpp_compat = false
+usize_is_size_t = true
+
+[export]
+include = ["weida_nng_poll_item"]
