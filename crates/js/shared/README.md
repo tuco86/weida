@@ -13,10 +13,9 @@ The sources and scripts every npm package of the workspace shares. Not a package
 | `src/load.c` | `load(path)` and `VERSION`: the addon's library opened through its loader stub |
 | `src/win32.c` | Windows: binds the delay-loaded `node.exe` to the running executable |
 | `build.sh`, `build.ps1` | the build of every package: `prebuilds/<platform>-<arch>/` with the library and the addon, and `lib/shared/` |
-| `package.mjs` | packs a package at the workspace version, installs the tarball offline into a fresh project and runs its `smoke.mjs` there under node, bun and deno, without an argument and with `full` |
+| `package.mjs` | packs a package at the workspace version, installs the tarball offline into a fresh project and runs its `smoke.mjs` under node, bun and deno |
 | `combine.mjs` | the combination: every package from its tarball in one project, each package's `combination.mjs` under all three runtimes |
-| `check.mjs` | the CI's check of every package, by the contract below (`js_check` of `.zeughaus-ci/build.sh`, `js-windows-amd64.ps1`) |
-| `tools.mjs` | what the scripts share; as a script `version`, `packages`, `copy <package-dir>` and `check <package-dir>` (a package's `lib/shared/`) |
+| `tools.mjs` | what the scripts share; as a script `version`, `copy <package-dir>` and `check <package-dir>` (a package's `lib/shared/`) |
 | `test/` | the loader's unit tests (`node --test 'test/*.test.js'`) |
 
 The scripts are plain Node, so one script serves every platform; a package's `package.sh` and
@@ -26,9 +25,11 @@ build with the package's library and sources.
 ## The package contract
 
 A package is a directory `crates/js/<dir>/` with a `package.json` (this directory has none). The
-CI finds every one (`tools.mjs packages`) and checks it with `check.mjs`; `publish-npm` publishes
-every one. Nothing in `.zeughaus-ci/` names a package, so a package that keeps this contract
-needs no job edit.
+CI finds every one (`node tools.mjs packages`: `<name> <dir>` per package) and checks it with
+`check.mjs` (`node check.mjs <default|ci> <lib-dir> [<out-dir>]`, which `js_check` of
+`.zeughaus-ci/build.sh` and `js-windows-amd64.ps1` call); `publish-npm` publishes every one.
+`package.mjs` and `check.mjs` run a smoke without an argument and with `full`. Nothing in
+`.zeughaus-ci/` names a package, so a package that keeps this contract needs no job edit.
 
 | File | Required | What the CI does with it |
 | --- | --- | --- |
