@@ -23,11 +23,12 @@ Where this binding's shape differs from nats-py's the row says so and §8 states
 
 Measured against: nats-py 2.15.0 (the `nats.aio.client`, `nats.aio.subscription`,
 `nats.aio.msg` and `nats.errors` modules of nats-io/nats.py), `libweida_nats` (`crates/nats/weida-nats-c`,
-with TLS), Linux x86-64 on CPython 3.13, free-threaded CPython 3.14t and PyPy 3.11. **Interop against a
-real `nats-server` is written and not run**, so every row below is checked against the scripted servers of
-`crates/nats/weida-nats-py/tests/integration/` (`scripted.py`, `tls_peer.py`) and against the protocol
-reference - not against a running server. The two interop tests that need one are skipped with their
-install command, which is the same honesty [`nats.md`](nats.md) §10 records for the Rust side.
+with TLS), Linux x86-64 on CPython 3.13, free-threaded CPython 3.14t and PyPy 3.11, and **a real
+`nats-server` 2.15.3**, against which the two interop tests ran on darwin-arm64 (§7). Every other row
+below is checked against the scripted servers of `crates/nats/weida-nats-py/tests/integration/`
+(`scripted.py`, `tls_peer.py`) and against the protocol reference. Where `nats-server` is absent, the CI
+among them ([`../BACKLOG.md`](../BACKLOG.md) B-400), the two interop tests skip with their install
+command; the Rust side's suite is still not run ([`nats.md`](nats.md) §10).
 
 ### 1.1 How the package is built
 
@@ -156,9 +157,14 @@ time limit; neither tier has one (`AGENTS.md`: the CI job budget is the hang gua
   asks for, and the `TlsRequired` of a client that gave none. Both surfaces.
 - **The waits of a loop that cannot watch a descriptor** (`test_proactor.py`, 4), forced on Linux by making
   `proactor` answer yes.
-- **2 against a real `nats-server`** (`test_interop.py`), **skipped**: the binary is absent where the suite
-  runs and the skip carries its four install routes. Until one runs, nothing here is evidence that a server
-  accepts what this client writes - only that the bytes are what the reference describes.
+- **2 against a real `nats-server`** (`test_interop.py`), one per surface: the fixture starts the server on
+  loopback at a port it chooses (`-a 127.0.0.1 -p -1`, read back from its log), and each test asserts that
+  a request is answered by a responder through the server and that a request nobody subscribed to raises
+  `NoResponders`, the server's 503; the asyncio test also that the server's `INFO` announces headers and
+  that a wildcard subscription receives a publication. `test_the_asyncio_surface_against_nats_server` and
+  `test_the_synchronous_surface_against_nats_server` **passed** against nats-server 2.15.3 (Homebrew) on
+  darwin-arm64, run through `develop.sh` on 2026-12-05, nothing skipped. Where the binary is absent they
+  skip with its four install routes; no CI job has one (B-400), so in the CI they skip.
 - **The wheel, with no Rust toolchain.** `package.sh` builds the `py3-none` release wheel, refuses one whose
   name is not, installs it into a fresh temporary virtualenv and runs `smoke.py` with `PATH` scrubbed to
   `/usr/bin:/bin`. `smoke.py` checks the metadata against the workspace version and the native library's own,
@@ -168,8 +174,8 @@ time limit; neither tier has one (`AGENTS.md`: the CI job budget is the hang gua
   `weida-native-full` and `weida-nats` from local wheels in one fresh virtualenv, where both packages open the
   same `libweida_full` (`combination.py` compares the loaded path and, on Linux, the process's mappings) and
   the unit tier passes.
-- **Run on** CPython 3.13, free-threaded CPython 3.14t and PyPy 3.11 (`UV_PYTHON`, `WEIDA_PY_VENV`): the same
-  255 tests pass and the same 2 skip on each.
+- **Run on** CPython 3.13, free-threaded CPython 3.14t and PyPy 3.11 (`UV_PYTHON`, `WEIDA_PY_VENV`) on Linux
+  x86-64 with no `nats-server` installed: the same 255 tests pass and the same 2 skip on each.
 
 **nats-py is not run.** No test in this repository imports nats-py, and no pairing between this package and
 nats-py is measured in either role. Everything in the nats-py column of this document is that library's
@@ -288,7 +294,7 @@ that check is redundant with the library's and harmless. The **inbox prefix** is
 | What the server refused, readable | yes | §3, `tests/integration/test_refusals.py` |
 | The wheel builds and runs with no Rust toolchain | yes: `package.sh` builds the `py3-none` wheel, installs it into a fresh virtualenv and runs `smoke.py` with `PATH` scrubbed to `/usr/bin:/bin` | §7, `package.sh`, `smoke.py` |
 | `weida`, `weida-native-full` and `weida-nats` share one `libweida_full` | yes: `combine.sh` | §7, `combination.py` |
-| The round trip against a supervised `nats-server` | **not met**: `nats-server` is not run, the two interop tests skip with their install command, and nothing here claims a server accepted it | §7 |
+| The round trip against a supervised `nats-server` | yes: both surfaces against nats-server 2.15.3 on darwin-arm64, run locally on 2026-12-05; in the CI the two tests skip, as no job has a `nats-server` (B-400) | §7, `tests/integration/test_interop.py` |
 | Interop against the Python reference implementation | **not met**: nats-py is not pinned, not installed and never run against this package | §7 |
 | No row says "partial" | yes: §6 and §8 name what a caller does not get | §6, §8 |
 
