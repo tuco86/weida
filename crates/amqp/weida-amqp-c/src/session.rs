@@ -390,7 +390,7 @@ pub unsafe extern "C" fn weida_amqp_session_incoming_channel(
 ///
 /// `h` is NULL or a live session; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_session_state(
+pub unsafe extern "C" fn weida_amqp_session_get_state(
     h: *const weida_amqp_session,
     out: *mut *mut weida_amqp_session_state,
 ) -> c_int {

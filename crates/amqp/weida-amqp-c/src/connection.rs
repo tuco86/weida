@@ -519,7 +519,7 @@ pub unsafe extern "C" fn weida_amqp_connection_remote(
 ///
 /// `c` is NULL or a live connection; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_connection_options(
+pub unsafe extern "C" fn weida_amqp_connection_get_options(
     c: *const weida_amqp_connection,
     out: *mut *mut weida_amqp_connection_options,
 ) -> c_int {

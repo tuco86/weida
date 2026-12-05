@@ -1272,8 +1272,8 @@ int weida_amqp_connection_remote(const weida_amqp_connection *c, weida_amqp_remo
  *
  * `c` is NULL or a live connection; `out` is NULL or writable.
  */
-int weida_amqp_connection_options(const weida_amqp_connection *c,
-                                  weida_amqp_connection_options **out);
+int weida_amqp_connection_get_options(const weida_amqp_connection *c,
+                                      weida_amqp_connection_options **out);
 
 /**
  * Releases the caller's reference to a connection. Sessions and links made
@@ -2196,7 +2196,7 @@ int weida_amqp_link_input_handle(const weida_amqp_link *h, uint32_t *out);
  *
  * `h` is NULL or a live link; `out` is NULL or writable.
  */
-int weida_amqp_link_state(const weida_amqp_link *h, weida_amqp_link_state **out);
+int weida_amqp_link_get_state(const weida_amqp_link *h, weida_amqp_link_state **out);
 
 /**
  * What the answering `attach` said (`Link::negotiated`): 1 and `*out` once it
@@ -4953,7 +4953,7 @@ int weida_amqp_session_incoming_channel(const weida_amqp_session *h, uint16_t *o
  *
  * `h` is NULL or a live session; `out` is NULL or writable.
  */
-int weida_amqp_session_state(const weida_amqp_session *h, weida_amqp_session_state **out);
+int weida_amqp_session_get_state(const weida_amqp_session *h, weida_amqp_session_state **out);
 
 /**
  * A snapshot of the six flow-control variables (`Session::windows`) as a

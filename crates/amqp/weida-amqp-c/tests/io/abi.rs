@@ -583,7 +583,7 @@ fn the_connection_and_the_session_report_what_the_peer_said() {
         weida_amqp_state_drop(state);
 
         let mut copy = null_mut();
-        ok(weida_amqp_connection_options(conn, &mut copy));
+        ok(weida_amqp_connection_get_options(conn, &mut copy));
         let id = weida_amqp_connection_options_container_id(copy, &mut len);
         assert_eq!(text(id, len).as_deref(), Some("c-test"));
         weida_amqp_connection_options_drop(copy);
@@ -596,7 +596,7 @@ fn the_connection_and_the_session_report_what_the_peer_said() {
         let mut channel = 0;
         assert_eq!(weida_amqp_session_incoming_channel(session, &mut channel), 1);
         let mut state = null_mut();
-        ok(weida_amqp_session_state(session, &mut state));
+        ok(weida_amqp_session_get_state(session, &mut state));
         assert_eq!(weida_amqp_session_state_kind(state), WEIDA_AMQP_SESSION_STATE_BEGUN);
         assert_eq!(weida_amqp_session_state_is_usable(state), 1);
         weida_amqp_session_state_drop(state);
@@ -657,7 +657,7 @@ fn a_link_reports_what_the_peer_created_and_detaches() {
     // SAFETY: live handles and writable out-parameters, dropped once.
     unsafe {
         let mut state = null_mut();
-        ok(weida_amqp_link_state(link, &mut state));
+        ok(weida_amqp_link_get_state(link, &mut state));
         assert_eq!(weida_amqp_link_state_kind(state), WEIDA_AMQP_LINK_STATE_ATTACHED);
         assert_eq!(weida_amqp_link_state_is_usable(state), 1);
         weida_amqp_link_state_drop(state);

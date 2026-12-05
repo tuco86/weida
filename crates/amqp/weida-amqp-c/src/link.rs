@@ -1332,7 +1332,7 @@ pub unsafe extern "C" fn weida_amqp_link_input_handle(h: *const weida_amqp_link,
 ///
 /// `h` is NULL or a live link; `out` is NULL or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weida_amqp_link_state(
+pub unsafe extern "C" fn weida_amqp_link_get_state(
     h: *const weida_amqp_link,
     out: *mut *mut weida_amqp_link_state,
 ) -> c_int {
