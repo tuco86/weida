@@ -514,6 +514,7 @@ crates/
     js/weida-native-full/      →  weida-native-full libweida_full as an npm package, no addon
     js/weida-js/               →  weida (npm)       weida for JavaScript, a Node-API addon
                                                     over libweida; not a Cargo member
+    js/weida-zmq/              →  weida-zmq (npm)   its npm package for ZeroMQ, over libweida_zmq
     js/weida-nng/              →  weida-nng (npm)   its npm package for SP, over libweida_nng
     js/weida-mqtt/             →  weida-mqtt (npm)  its npm package for MQTT, over libweida_mqtt
     js/weida-amqp/             →  weida-amqp (npm)  its npm package for AMQP, over libweida_amqp

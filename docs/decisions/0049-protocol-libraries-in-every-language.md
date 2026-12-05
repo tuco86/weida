@@ -249,12 +249,12 @@ Taken under the run policy (§4.5 rule 6) while WP-02 and WP-40 were built:
    JavaScript, one source of each shared file and no protocol package depending on `weida`
    (which would pull `libweida`); and a package added under the contract needs no job edit.
 4. **One error class per JavaScript package, with Python's class name as `kind`.** `MqttError`,
-   `NatsError`, `NngError`, `HttpError` and the others extend the shared `WeidaError` base
-   (`code`, the R9 name, and `errno`) and carry in `kind` the name of the Python package's
-   exception class for the failure (`"NoResponders"`, `"ESTATE"`). Reason: a JavaScript caller
-   branches on a field, as on Node's own `SystemError.code`, where Python branches on
-   `except`; one name per failure in both languages keeps their parity documents one
-   vocabulary.
+   `AmqpError`, `NatsError`, `NngError`, `ZmqError` and `HttpError` extend the shared base
+   (`crates/js/shared/lib/errors.js`: `code`, the R9 name, and `errno`), as `weida`'s own
+   `WeidaError` does, and carry in `kind` the name of the Python package's exception class for
+   the failure (`"NoResponders"`, `"ESTATE"`, `"EFSM"`). Reason: a JavaScript caller branches on
+   a field, as on Node's own `SystemError.code`, where Python branches on `except`; one name per
+   failure in both languages keeps their parity documents one vocabulary.
 5. **Each JavaScript addon runs its own waiter thread**, also when several addons open the one
    `libweida_full`: a process with `weida` and a protocol package runs one waiter per package
    and runtime environment. Reason: a waiter polls with its own library's `<prefix>_poll` and
