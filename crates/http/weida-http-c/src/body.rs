@@ -15,8 +15,20 @@ use weida_http_rs::{BodyReader, BodyWriter};
 use crate::error::{Http, fail};
 use crate::fields::{weida_http_field_list, weida_http_fields};
 use crate::op::{Op, op_drop, op_fd};
+
 use crate::output::weida_http_chunk;
 use weida_c_core::value::count;
+
+/// Starts the take of one chunk: the state moves into the future and comes
+/// back with the result (`Lent::poll_take`).
+fn start_take(
+    state: SharedReader,
+) -> std::pin::Pin<Box<dyn Future<Output = (SharedReader, Taken)> + Send>> {
+    Box::pin(async move {
+        let chunk = state.lock().await.chunk().await;
+        (state, chunk)
+    })
+}
 
 type SharedReader = Arc<Mutex<BodyReader>>;
 
@@ -97,14 +109,9 @@ pub unsafe extern "C" fn weida_http_body_reader_chunk(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let r = unsafe { borrow(r) }?;
-        let taken = r.tried.attempt(timeout_ms, |lent, cx| {
-            lent.poll_take(cx, |state| {
-                Box::pin(async move {
-                    let chunk = state.lock().await.chunk().await;
-                    (state, chunk)
-                })
-            })
-        })?;
+        let taken = r
+            .tried
+            .attempt(timeout_ms, |lent, cx| lent.poll_take(cx, start_take))?;
         let handle = match taken.map_err(fail)? {
             Some(chunk) => into_handle(weida_http_chunk::new(chunk)),
             None => std::ptr::null_mut(),
@@ -198,9 +205,10 @@ impl AsOp for weida_http_body_reader_collect_op {
 /// blocks; the read runs as the op written to `out`. Release the op with
 /// `weida_http_body_reader_collect_op_drop`.
 ///
-/// The op waits for a take in flight to finish first and does not see the
-/// chunk that take received: after a `weida_http_body_reader_chunk` that
-/// gave up, take its chunk before collecting.
+/// The op first takes what a `weida_http_body_reader_chunk` that gave up left
+/// in flight (its chunk, its end or its failure) and prepends it, then reads
+/// the rest under the same cap, so switching from tries to collect loses no
+/// byte.
 ///
 /// # Safety
 ///
@@ -215,10 +223,37 @@ pub unsafe extern "C" fn weida_http_body_reader_collect(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let r = unsafe { borrow(r) }?;
+        let reader = Arc::clone(&r);
         let state = Arc::clone(&r.state);
+        let declared = r.content_length;
         let max = count(max);
         let op = Op::start(r._reactor.exec(), async move {
-            state.lock().await.collect(max).await
+            if declared.is_some_and(|n| n > max as u64) {
+                return Err(weida_http_rs::Error::TooLarge { max });
+            }
+            // The take in flight, or the next chunk when there is none.
+            let first = std::future::poll_fn(|cx| {
+                match reader.tried.with(|lent| lent.poll_take(cx, start_take)) {
+                    Ok(polled) => polled,
+                    Err(_) => std::task::Poll::Ready(Err(weida_http_rs::Error::Closed)),
+                }
+            })
+            .await?;
+            let Some(first) = first else {
+                return Ok(Bytes::new());
+            };
+            let mut out = bytes::BytesMut::from(&first[..]);
+            if out.len() > max {
+                return Err(weida_http_rs::Error::TooLarge { max });
+            }
+            let mut body = state.lock().await;
+            while let Some(chunk) = body.chunk().await? {
+                if out.len() + chunk.len() > max {
+                    return Err(weida_http_rs::Error::TooLarge { max });
+                }
+                out.extend_from_slice(&chunk);
+            }
+            Ok(out.freeze())
         });
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, into_handle(weida_http_body_reader_collect_op { op })) };

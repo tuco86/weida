@@ -324,6 +324,108 @@ fn a_body_past_the_cap_is_refused_with_the_cap_recorded() {
 }
 
 #[test]
+fn collect_after_a_try_that_gave_up_loses_no_byte() {
+    let ctx = context();
+    let server = server(ctx);
+    let port = bind(server, Listener::Tcp);
+    let client = client(ctx, null());
+    let (method, url) = (c("POST"), c(&format!("http://127.0.0.1:{port}/")));
+    let (mut open, mut request, mut exchange, mut reader) =
+        (null_mut(), null_mut(), null_mut(), null_mut());
+    // SAFETY: live handles and writable out-parameters, dropped once.
+    unsafe {
+        ok(weida_http_client_open(
+            client,
+            method.as_ptr(),
+            url.as_ptr(),
+            null(),
+            &mut open,
+        ));
+        ok(settle("the open", |t| {
+            weida_http_client_open_op_wait(open, t, &mut request)
+        }));
+        weida_http_client_open_op_drop(open);
+        // The head goes out with the first write, so the server's exchange
+        // exists only after it.
+        let mut first = null_mut();
+        ok(weida_http_open_request_write(
+            request,
+            b"abc".as_ptr(),
+            3,
+            &mut first,
+        ));
+        ok(settle("the first write", |t| {
+            weida_http_open_request_write_op_wait(first, t)
+        }));
+        weida_http_open_request_write_op_drop(first);
+        ok(settle("the exchange", |t| {
+            weida_http_server_accept(server, t, &mut exchange)
+        }));
+        ok(weida_http_exchange_take_body(exchange, &mut reader));
+
+        // Read what is written so far; the next try has nothing to take, so
+        // it gives up and its take stays in flight.
+        let mut chunk = null_mut();
+        let mut seen = 0;
+        while seen < 3 {
+            ok(settle("the first part", |t| {
+                weida_http_body_reader_chunk(reader, t, &mut chunk)
+            }));
+            seen += weida_http_chunk_len(chunk);
+            weida_http_chunk_drop(chunk);
+        }
+        assert_eq!(
+            weida_http_body_reader_chunk(reader, 0, &mut chunk),
+            -WEIDA_HTTP_EAGAIN
+        );
+
+        for part in [&b"def"[..], b"ghi"] {
+            let mut write = null_mut();
+            ok(weida_http_open_request_write(
+                request,
+                part.as_ptr(),
+                part.len(),
+                &mut write,
+            ));
+            ok(settle("a write", |t| {
+                weida_http_open_request_write_op_wait(write, t)
+            }));
+            weida_http_open_request_write_op_drop(write);
+        }
+        let mut finish = null_mut();
+        ok(weida_http_open_request_finish(request, &mut finish));
+
+        let mut op = null_mut();
+        ok(weida_http_body_reader_collect(reader, 64, &mut op));
+        ok(settle("the body", |t| {
+            weida_http_body_reader_collect_op_wait(op, t, &mut chunk)
+        }));
+        let mut len = 0;
+        let data = weida_http_chunk_data(chunk, &mut len);
+        assert_eq!(std::slice::from_raw_parts(data, len), b"defghi");
+        weida_http_chunk_drop(chunk);
+        weida_http_body_reader_collect_op_drop(op);
+        weida_http_body_reader_drop(reader);
+
+        // Answer, so the request's finish completes, then clean up.
+        let mut responder = null_mut();
+        ok(weida_http_exchange_take_responder(exchange, &mut responder));
+        weida_http_exchange_drop(exchange);
+        crate::io::app::respond_bytes(responder, 200, &[], b"");
+        let mut response = null_mut();
+        ok(settle("the response", |t| {
+            weida_http_open_request_finish_op_wait(finish, t, &mut response)
+        }));
+        weida_http_open_request_finish_op_drop(finish);
+        weida_http_response_drop(response);
+        weida_http_open_request_drop(request);
+        weida_http_client_drop(client);
+        weida_http_server_drop(server);
+        weida_http_context_drop(ctx);
+    }
+}
+
+#[test]
 fn an_exchange_nobody_answers_is_answered_500() {
     let p = Plain::start();
     let r = get(p.client, &p.url("/forget"));

@@ -563,9 +563,10 @@ int weida_http_body_reader_trailers(const weida_http_body_reader *r, weida_http_
  * blocks; the read runs as the op written to `out`. Release the op with
  * `weida_http_body_reader_collect_op_drop`.
  *
- * The op waits for a take in flight to finish first and does not see the
- * chunk that take received: after a `weida_http_body_reader_chunk` that
- * gave up, take its chunk before collecting.
+ * The op first takes what a `weida_http_body_reader_chunk` that gave up left
+ * in flight (its chunk, its end or its failure) and prepends it, then reads
+ * the rest under the same cap, so switching from tries to collect loses no
+ * byte.
  *
  * # Safety
  *

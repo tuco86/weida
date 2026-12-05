@@ -55,7 +55,9 @@ equal to `Limits::DEFAULT`). `weida_http_status_is_{informational,success,redire
 - **Methods and URLs are strings**, judged by the op (`EENCODE`, `EINVALID_URL`), as is a status
   (`respond` consumes the responder either way).
 - **Bodies are streams**: chunk try returns a `weida_http_chunk` owning the bytes; collect is an op
-  that waits for a take in flight and does not see a chunk a gave-up try already received.
+  that first takes the result of a take a gave-up chunk try left in flight (its chunk, end or
+  failure), prepends it and reads the rest under the same cap, so switching from tries to collect
+  loses no byte.
 - **`BodyReader::chunk`/`Server::accept` are `Lent` tries**; writer and open request are an async
   mutex so ordered ops run in order; a finished writer answers `ECONNECTION_CLOSED`.
 - **Received fields are a read-only `weida_http_field_list`**, built from the `weida_http_fields`

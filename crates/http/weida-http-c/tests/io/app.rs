@@ -176,9 +176,18 @@ fn stream(responder: *mut weida_http_responder) {
                 part.len(),
                 &mut write,
             ));
-            ok(settle("a write", |t| {
+            let rc = settle("a write", |t| {
                 weida_http_body_writer_write_op_wait(write, t)
-            }));
+            });
+            let left = matches!(
+                -rc,
+                WEIDA_HTTP_EIO | WEIDA_HTTP_ECONNECTION_CLOSED | WEIDA_HTTP_ERESET
+            );
+            assert!(
+                rc == 0 || left,
+                "a write failed with {rc}: {}",
+                last_message()
+            );
             weida_http_body_writer_write_op_drop(write);
         }
         let trailers = fields(&[("x-end", b"done")]);
@@ -188,9 +197,19 @@ fn stream(responder: *mut weida_http_responder) {
             trailers,
             &mut finish,
         ));
-        ok(settle("the end", |t| {
+        // A client that took what it wanted and left (a capped collect) is
+        // not the application's failure.
+        let rc = settle("the end", |t| {
             weida_http_body_writer_finish_op_wait(finish, t)
-        }));
+        });
+        assert!(
+            matches!(
+                -rc,
+                0 | WEIDA_HTTP_EIO | WEIDA_HTTP_ECONNECTION_CLOSED | WEIDA_HTTP_ERESET
+            ),
+            "the end failed with {rc}: {}",
+            last_message()
+        );
         weida_http_body_writer_finish_op_drop(finish);
         weida_http_fields_drop(trailers);
         weida_http_body_writer_drop(writer);
