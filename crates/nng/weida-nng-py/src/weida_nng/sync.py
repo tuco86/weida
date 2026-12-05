@@ -37,6 +37,9 @@ from typing import Iterator, Optional, Tuple
 
 from weida_nng._connection import (
     Broadcasts,
+    DiscardsLate,
+    DropsOverTtl,
+    DropsRequests,
     ContextBase,
     ContextHandle,
     EndpointBase,
@@ -206,7 +209,7 @@ class ReqSocket(_Send, _Recv, _Endpoint, Sends, Receives, WithContexts, Endpoint
     _context_class = ReqContext
 
 
-class RepSocket(_Recv, _Send, _Endpoint, Sends, Receives, WithContexts, EndpointBase):
+class RepSocket(_Recv, _Send, _Endpoint, DropsRequests, Sends, Receives, WithContexts, EndpointBase):
     """A REP socket: receive a request, then answer it."""
 
     _TYPE = "rep"
@@ -244,13 +247,13 @@ class Pair0Socket(_Send, _Recv, _Endpoint, TrySends, TryReceives, EndpointBase):
     _TYPE = "pair0"
 
 
-class Pair1Socket(_Send, _Recv, _Endpoint, TrySends, Receives, EndpointBase):
+class Pair1Socket(_Send, _Recv, _Endpoint, DropsOverTtl, TrySends, Receives, EndpointBase):
     """A PAIR v1 socket: one peer at a time, with a hop count."""
 
     _TYPE = "pair1"
 
 
-class SurveyorSocket(_Send, _Recv, _Endpoint, Sends, Receives, WithContexts, EndpointBase):
+class SurveyorSocket(_Send, _Recv, _Endpoint, DiscardsLate, Sends, Receives, WithContexts, EndpointBase):
     """A SURVEYOR socket: broadcast, then collect until the deadline."""
 
     _TYPE = "surveyor"
@@ -258,7 +261,7 @@ class SurveyorSocket(_Send, _Recv, _Endpoint, Sends, Receives, WithContexts, End
     _context_class = SurveyContext
 
 
-class RespondentSocket(_Recv, _Send, _Endpoint, Sends, Receives, WithContexts, EndpointBase):
+class RespondentSocket(_Recv, _Send, _Endpoint, DropsRequests, Sends, Receives, WithContexts, EndpointBase):
     """A RESPONDENT socket: receive a survey, then answer it."""
 
     _TYPE = "respondent"

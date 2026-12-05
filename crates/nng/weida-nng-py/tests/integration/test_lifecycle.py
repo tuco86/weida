@@ -153,6 +153,22 @@ def test_a_context_object_is_named_and_counted(run):
     run(scenario())
 
 
+def test_the_counters_the_library_keeps_are_attributes_and_start_at_zero():
+    context = sync.Context()
+    for surface in (weida_nng, sync):
+        for socket_class, counter in (
+            ("RepSocket", "dropped"),
+            ("RespondentSocket", "dropped"),
+            ("SurveyorSocket", "discarded_late"),
+            ("Pair1Socket", "dropped_over_ttl"),
+            ("SubSocket", "discarded"),
+        ):
+            socket = getattr(surface, socket_class)(context)
+            assert getattr(socket, counter) == 0, (socket_class, counter)
+            socket.close()
+    context.shutdown()
+
+
 def test_a_cancelled_receive_on_a_context_leaves_it_usable(run):
     async def scenario():
         ctx = weida_nng.Context()

@@ -40,6 +40,9 @@ from typing import AsyncIterator, Optional, Tuple
 
 from weida_nng._connection import (
     Broadcasts,
+    DiscardsLate,
+    DropsOverTtl,
+    DropsRequests,
     ContextBase,
     ContextHandle,
     EndpointBase,
@@ -228,7 +231,7 @@ class ReqSocket(_Send, _Recv, _Endpoint, Sends, Receives, WithContexts, Endpoint
     _context_class = ReqContext
 
 
-class RepSocket(_Recv, _Send, _Endpoint, Sends, Receives, WithContexts, EndpointBase):
+class RepSocket(_Recv, _Send, _Endpoint, DropsRequests, Sends, Receives, WithContexts, EndpointBase):
     """A REP socket: receive a request, then answer it. The tag stack of the
     request is remembered and written back in front of the reply, which is how
     an answer finds its way home through any number of devices."""
@@ -273,7 +276,7 @@ class Pair0Socket(_Send, _Recv, _Endpoint, TrySends, TryReceives, EndpointBase):
     _TYPE = "pair0"
 
 
-class Pair1Socket(_Send, _Recv, _Endpoint, TrySends, Receives, EndpointBase):
+class Pair1Socket(_Send, _Recv, _Endpoint, DropsOverTtl, TrySends, Receives, EndpointBase):
     """A PAIR v1 socket: one peer at a time, with a hop count. The 32-bit
     hop-count word in front of the body is what makes a forwarding topology
     safe: a message past `max_ttl` hops is dropped and the pipe is kept."""
@@ -281,7 +284,7 @@ class Pair1Socket(_Send, _Recv, _Endpoint, TrySends, Receives, EndpointBase):
     _TYPE = "pair1"
 
 
-class SurveyorSocket(_Send, _Recv, _Endpoint, Sends, Receives, WithContexts, EndpointBase):
+class SurveyorSocket(_Send, _Recv, _Endpoint, DiscardsLate, Sends, Receives, WithContexts, EndpointBase):
     """A SURVEYOR socket: broadcast a survey, then collect answers until the
     deadline. The deadline starts at the send and runs for `survey_time`; when
     it expires the collect reports `ETIMEDOUT`, which is indistinguishable from
@@ -292,7 +295,7 @@ class SurveyorSocket(_Send, _Recv, _Endpoint, Sends, Receives, WithContexts, End
     _context_class = SurveyContext
 
 
-class RespondentSocket(_Recv, _Send, _Endpoint, Sends, Receives, WithContexts, EndpointBase):
+class RespondentSocket(_Recv, _Send, _Endpoint, DropsRequests, Sends, Receives, WithContexts, EndpointBase):
     """A RESPONDENT socket: receive a survey, then answer it, or do not, which
     SP treats as absence rather than failure."""
 

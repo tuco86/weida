@@ -512,6 +512,34 @@ class Subscribes:
         return self._c("discarded")(self._p())  # type: ignore[attr-defined]
 
 
+class DropsRequests:
+    """REP and RESPONDENT: requests or surveys the socket discarded."""
+
+    @property
+    def dropped(self) -> int:
+        """Requests (surveys) this socket received and had to discard."""
+        return self._c("dropped")(self._p())  # type: ignore[attr-defined]
+
+
+class DiscardsLate:
+    """SURVEYOR: responses that arrived after their survey ended."""
+
+    @property
+    def discarded_late(self) -> int:
+        """Responses discarded because their survey's deadline had passed."""
+        return self._c("discarded_late")(self._p())  # type: ignore[attr-defined]
+
+
+class DropsOverTtl:
+    """PAIR v1: messages past the hop limit."""
+
+    @property
+    def dropped_over_ttl(self) -> int:
+        """Messages dropped because they had travelled more than `max_ttl` hops."""
+        return self._c("dropped_over_ttl")(self._p())  # type: ignore[attr-defined]
+
+
+
 class WithContexts:
     """REQ, REP, SURVEYOR and RESPONDENT: `nng_ctx_open`, a transaction of this
     socket's own."""

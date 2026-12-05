@@ -199,7 +199,8 @@ Differences from pynng's option surface:
 | `nng_stats` | — | absent in **both**: NNG's statistics tree is a snapshot API over counters this library does not keep ([`nng.md`](nng.md) §6), and pynng exports nothing for it either |
 | — | `SubSocket.discarded` | present, and pynng has no counterpart: publications this subscriber threw away, filtered out or dropped for a full queue. Asserted across implementations — `tests/integration/test_interop.py` checks `subscriber.discarded == 1` after the C library published one non-matching topic |
 | — | `Broadcast(queued, dropped)` from `PubSocket.send`, `BusSocket.send`, `RawSocket.send_to_all` | present, and pynng has no counterpart: PUB, BUS and SURVEYOR are best effort and NNG's own send reports success either way. This is the only place the second number exists |
-| — | `RepSocket.dropped`, `RespondentSocket.dropped`, `SurveyorSocket.discarded_late`, `Pair1Socket.dropped_over_ttl`, `BusSocket.send_excluding` / `rebroadcast`, `socket.implicit_context`, the `weida_nng_*_resend_time_us` getters | **absent**: the C library exports them (`weida_nng_rep_socket_dropped`, ...) and the Python classes have no attribute for them; each is one line in `_connection.py` the day one is wanted |
+| — | `RepSocket.dropped`, `RespondentSocket.dropped`, `SurveyorSocket.discarded_late`, `Pair1Socket.dropped_over_ttl` | **present, and new** (the PyO3 binding exposed only `SubSocket.discarded`): the library's counters of requests or surveys discarded, responses that came after their survey ended and messages past the hop limit — `test_lifecycle.py::test_the_counters_the_library_keeps_are_attributes_and_start_at_zero` |
+| — | `BusSocket.send_excluding` / `rebroadcast`, `socket.implicit_context`, the `weida_nng_*_resend_time_us` and `survey_time_us` getters | **absent**: the C library exports them, **the PyO3 binding exposed none of them** (nothing it had disappears), and the Python classes have no attribute for them; each is one line in `_connection.py` the day one is wanted |
 | — | `Context.socket_count`, `max_sockets`, `worker_threads`, `close_budget`, `closed`, and `await ctx.shutdown()` returning the sockets still open when the budget ran out | present, no counterpart in pynng, which has no context object at all |
 | — | `ReqContext.id` / `ReplyContext.id` / `SurveyContext.id` | present — `nng_ctx_id()` as a property |
 
@@ -386,7 +387,7 @@ pipe-event stream (`PipeEvents`, `sync.PipeEvents`); every value class and the e
 
 - **No second reactor to share** (§9.9), and no ambient one.
 - **No polyamorous PAIR v1.**
-- **Not every counter the C library has** (§6): `dropped`, `discarded_late`, `dropped_over_ttl`, the BUS extras.
+- **The BUS extras and `implicit_context`** (§6); the counters are present.
 - **No dialler or listener objects** (§6).
 
 ### 9.7 Open questions
@@ -468,7 +469,7 @@ The acceptance clauses of the asyncio surface, the synchronous surface and this 
 | Raw sockets, `device`, per-endpoint options, IPC peer credentials | yes | §4, §5, §7 |
 | `develop.sh` passes both tiers on CPython, 3.14t and PyPy 3.11 | yes: 204, 204 and 198 passed with the one skip listed | §8 |
 | The wheel builds and runs with no Rust toolchain | yes: `package.sh`, `smoke.py` with `PATH` scrubbed | §8 |
-| `weida`, `weida-native-full` and `weida-nng` share one `libweida_full` | **not met yet, and not this package's**: `combine.sh` builds the three wheels and `combination.py` runs, and it fails at import with `undefined symbol: weida_nng_version` because `libweida_full` (`crates/weida-full-c`) carries `weida-mqtt-c` only, until WP-17 adds the other protocol libraries. The package, the loader and the script are ready; nothing in them changes when the symbols arrive | §8 |
+| `weida`, `weida-native-full` and `weida-nng` share one `libweida_full` | yes: `combine.sh` builds the three wheels, `combination.py` shows both packages loading the one `libweida_full` and using it, and the unit tier (115) passes there; the unit tier also passes in an editable install under `WEIDA_NATIVE_FULL=1` | §8 |
 | Which C release each claim was measured against | yes, and the pynng version is recorded as **unpinned** | §1 |
 | No row says "partial" | yes: §3, §6 and §9.6 name what a caller does not get | §3, §6, §9.6 |
 
