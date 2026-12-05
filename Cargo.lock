@@ -3649,6 +3649,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "weida-nats-c"
+version = "0.1.0-alpha.18-dev"
+dependencies = [
+ "bytes",
+ "rcgen",
+ "rustls",
+ "tokio",
+ "weida-c-core",
+ "weida-core",
+ "weida-nats",
+ "weida-nats-codec",
+ "weida-testkit",
+]
+
+[[package]]
 name = "weida-nats-codec"
 version = "0.1.0-alpha.18-dev"
 

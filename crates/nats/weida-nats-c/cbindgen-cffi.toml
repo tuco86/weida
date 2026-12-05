@@ -1,0 +1,14 @@
+# The declarations the Python package hands to `cffi.FFI.cdef`
+# (crates/nats/weida-nats-py/src/weida_nats/_cdef.h): weida_nats.h without
+# includes, guards, comments or C++ wrappers, which cffi's parser does not
+# take.
+language = "C"
+sys_includes = []
+no_includes = true
+documentation = false
+style = "type"
+cpp_compat = false
+usize_is_size_t = true
+
+[export]
+include = ["weida_nats_poll_item"]
