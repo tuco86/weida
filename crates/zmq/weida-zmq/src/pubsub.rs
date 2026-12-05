@@ -88,10 +88,11 @@ impl PubSocket {
     /// Publishes `message` to every subscriber whose subscriptions match its
     /// first frame.
     ///
-    /// Never blocks and never fails: a subscriber with a full queue loses its
-    /// copy and a message nobody subscribed to goes nowhere, both counted in
-    /// [`Published`]. That is the pattern, not a degradation.
-    pub fn publish(&mut self, message: impl Into<Multipart>) -> Published {
+    /// Never blocks and never fails on a subscriber: one with a full queue
+    /// loses its copy and a message nobody subscribed to goes nowhere, both
+    /// counted in [`Published`]. That is the pattern, not a degradation. The
+    /// one failure is `ENOTSOCK`, once the socket is closed.
+    pub fn publish(&mut self, message: impl Into<Multipart>) -> Result<Published> {
         split::fan_out(&self.core, message.into(), true)
     }
 
@@ -295,7 +296,7 @@ mod tests {
             subscriber.unsubscribe("A").expect("unsubscribe");
             wait_for(|| !publisher.anybody_wants(b"A")).await;
             assert_eq!(
-                publisher.publish("A one").delivered,
+                publisher.publish("A one").expect("publish").delivered,
                 0,
                 "one unsubscribe stopped the publisher"
             );
@@ -313,16 +314,25 @@ mod tests {
             wait_for(|| publisher.subscriber_count() == 1).await;
 
             // Subscribed to nothing: the publisher has nothing to send it.
-            let report = publisher.publish("weather.uk.london 12C");
+            let report = publisher.publish("weather.uk.london 12C").expect("publish");
             assert_eq!(report.delivered, 0);
             assert_eq!(report.unmatched, 1, "a fresh SUB filters everything out");
 
             subscriber.subscribe("weather.uk").expect("subscribe");
             wait_for(|| publisher.anybody_wants(b"weather.uk.london")).await;
 
-            assert_eq!(publisher.publish("weather.uk.london 12C").delivered, 1);
             assert_eq!(
-                publisher.publish("weather.us.boston 20C").unmatched,
+                publisher
+                    .publish("weather.uk.london 12C")
+                    .expect("publish")
+                    .delivered,
+                1
+            );
+            assert_eq!(
+                publisher
+                    .publish("weather.us.boston 20C")
+                    .expect("publish")
+                    .unmatched,
                 1,
                 "a prefix that does not match is not sent"
             );
@@ -335,7 +345,13 @@ mod tests {
             // prefix matched.
             subscriber.subscribe("").expect("subscribe to all");
             wait_for(|| publisher.anybody_wants(b"anything")).await;
-            assert_eq!(publisher.publish("weather.us.boston 20C").delivered, 1);
+            assert_eq!(
+                publisher
+                    .publish("weather.us.boston 20C")
+                    .expect("publish")
+                    .delivered,
+                1
+            );
             assert_eq!(
                 text(&subscriber.recv().await.expect("recv")),
                 "weather.us.boston 20C"
@@ -367,11 +383,23 @@ mod tests {
                 publisher.anybody_wants(b"topic"),
                 "one CANCEL must not undo two SUBSCRIBEs"
             );
-            assert_eq!(publisher.publish("topic still wanted").delivered, 1);
+            assert_eq!(
+                publisher
+                    .publish("topic still wanted")
+                    .expect("publish")
+                    .delivered,
+                1
+            );
 
             subscriber.unsubscribe("topic").expect("second cancel");
             wait_for(|| !publisher.anybody_wants(b"topic")).await;
-            assert_eq!(publisher.publish("topic no longer").unmatched, 1);
+            assert_eq!(
+                publisher
+                    .publish("topic no longer")
+                    .expect("publish")
+                    .unmatched,
+                1
+            );
 
             let err = subscriber.unsubscribe("topic").unwrap_err();
             assert_eq!(err.errno(), "EINVAL", "{err}");
@@ -410,7 +438,7 @@ mod tests {
             // publisher reports how many.
             let mut dropped = 0;
             for n in 0..5_000 {
-                let report = publisher.publish(format!("event {n}"));
+                let report = publisher.publish(format!("event {n}")).expect("publish");
                 dropped += report.dropped;
             }
             assert!(
@@ -457,7 +485,7 @@ mod tests {
             let body = "x".repeat(1024);
             let mut dropped = 0;
             for _ in 0..5_000 {
-                dropped += publisher.publish(body.clone()).dropped;
+                dropped += publisher.publish(body.clone()).expect("publish").dropped;
             }
             assert!(
                 dropped > 0,
@@ -497,7 +525,10 @@ mod tests {
                 subscriber.subscribe("news").expect("subscribe");
                 wait_for(|| publisher.anybody_wants(b"news.today")).await;
                 assert_eq!(
-                    publisher.publish("news.today headline").delivered,
+                    publisher
+                        .publish("news.today headline")
+                        .expect("publish")
+                        .delivered,
                     1,
                     "{form:?} must reach the publisher"
                 );
@@ -555,7 +586,13 @@ mod tests {
 
             // Nobody called subscribe again, and the new publisher knows.
             wait_for(|| second.anybody_wants(b"live.feed")).await;
-            assert_eq!(second.publish("live.feed again").delivered, 1);
+            assert_eq!(
+                second
+                    .publish("live.feed again")
+                    .expect("publish")
+                    .delivered,
+                1
+            );
             assert_eq!(
                 text(&subscriber.recv().await.expect("recv")),
                 "live.feed again"

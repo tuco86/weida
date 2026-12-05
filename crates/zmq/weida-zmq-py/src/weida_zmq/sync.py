@@ -32,11 +32,9 @@ peer does. Two things end it, and neither needs the peer:
 - **Ctrl-C.** On the main thread the wait is interrupted by the signal, so
   `KeyboardInterrupt` arrives, and the message that had not come stays where
   it was. Any other thread cannot receive a signal.
-- **`close()` from another thread.** The thread that is parked gets
-  `ENOTSOCK`, which is what a call on a closed socket gets anywhere, and
-  `close()` returns once the socket is closed rather than after the next
-  message. The parked call looks every `SLICE` seconds, so that is how long
-  it takes.
+- **`close()` from another thread.** The library ends the parked call with
+  `ENOTSOCK`, which is what every send and receive on a closed socket gets,
+  and `close()` returns at once rather than after the next message.
 """
 
 import time
@@ -44,11 +42,12 @@ from typing import Callable, Optional
 
 from weida_zmq._context import ContextBase
 from weida_zmq._convert import binary, byte_args, c_string, timeout as checked_timeout
-from weida_zmq._errors import ENOTSOCK, check, is_busy
+from weida_zmq._errors import check, is_busy
 from weida_zmq._native import ffi, lib
-from weida_zmq._ops import Op, Spec, sliced
+from weida_zmq._ops import Op, Spec
 from weida_zmq._sockets import SOCKETS, SocketBase, endpoint_text
 from weida_zmq._values import Discarded, Multipart, Published, Sent, from_c, to_c
+from weida_zmq._wait import call_sync
 
 __all__ = ["Context"] + [shape.name for shape in SOCKETS]
 
@@ -57,17 +56,9 @@ class _Blocking:
     """What a socket of this surface does with a C call that may find the
     socket held by an op in flight: call again once it is released."""
 
-    _closed = False
-
-    def _check_open(self) -> None:
-        """Ends a wait that `close()` made pointless."""
-        if self._closed:
-            raise ENOTSOCK("the socket was closed while this call was waiting")
-
     def _ready(self, call: Callable[[], int]) -> int:
         delay = 0.0
         while True:
-            self._check_open()
             rc = call()
             if not is_busy(rc):
                 return check(rc)
@@ -80,12 +71,11 @@ class _Blocking:
         return Op(spec, out[0])
 
     def _take(self, limit: Optional[float]) -> Multipart:
-        self._check_open()
         kept = self._kept_message()
         if kept is not None:
             return kept
         out, attempt = self._recv_attempt()
-        sliced(attempt, limit, self._check_open)
+        call_sync(attempt, limit)
         return from_c(out[0])
 
 
@@ -100,7 +90,6 @@ class _Recv:
 
     def recv_nowait(self) -> Multipart:
         """`ZMQ_DONTWAIT`: the message if one is queued, `EAGAIN` if not."""
-        self._check_open()
         return self._take_now()
 
 
@@ -114,11 +103,10 @@ class _Transmit:
         limit = checked_timeout(timeout)
         handle = to_c(message)
         op = self._start(self._spec("send"), self._p(), handle)
-        op.result(limit, self._check_open)
+        op.result(limit)
 
     def send_nowait(self, message) -> None:
         """`ZMQ_DONTWAIT`: queues the message or reports `EAGAIN`."""
-        self._check_open()
         check(self._fn("try_send")(self._p(), to_c(message)))
 
 
@@ -130,7 +118,7 @@ class _Report:
         does."""
         handle = to_c(message)
         op = self._start(self._spec("send", ("int *",)), self._p(), handle)
-        (sent,) = op.result(None, self._check_open)
+        (sent,) = op.result()
         return Sent(sent == lib.WEIDA_ZMQ_SENT_QUEUED)
 
 
@@ -139,7 +127,6 @@ class _ReportNow:
         """`ZMQ_DONTWAIT`, with the same report. A REP socket has no such
         form: its reply is delivered to the peer that asked or discarded
         because that peer is gone, so it never waits for room."""
-        self._check_open()
         sent = ffi.new("int *")
         check(self._fn("try_send")(self._p(), to_c(message), sent))
         return Sent(sent[0] == lib.WEIDA_ZMQ_SENT_QUEUED)
@@ -158,7 +145,6 @@ class _Publish:
     def send_nowait(self, message) -> Published:
         """`send` that reports `EAGAIN` instead of waiting for a send that
         holds the socket."""
-        self._check_open()
         out = ffi.new("weida_zmq_published *")
         check(self._fn(self._publishes_as)(self._p(), to_c(message), out))
         return Published._of(out[0])
@@ -197,7 +183,7 @@ class _Socket(SocketBase, _Blocking):
     def bind(self, endpoint: str) -> str:
         """Binds an endpoint and returns the one actually bound."""
         op = self._start(self._spec("bind", ("weida_zmq_endpoint **",)), self._p(), c_string("endpoint", endpoint))
-        (bound,) = op.result(None, self._check_open)
+        (bound,) = op.result()
         return endpoint_text(bound)
 
     def connect(self, endpoint: str) -> None:
@@ -226,14 +212,9 @@ class _Socket(SocketBase, _Blocking):
         """`zmq_close`.
 
         Ends a `recv()` or `send()` that another thread is parked in, which
-        raises `ENOTSOCK` there, and returns once the socket is closed."""
-        self._closed = True
-        while True:
-            rc = self._fn("close")(self._p())
-            if not is_busy(rc):
-                check(rc)
-                return
-            time.sleep(0.001)
+        raises `ENOTSOCK` there, and returns at once: the library closes
+        the socket without waiting for what holds it."""
+        check(self._fn("close")(self._p()))
 
 
 def _build(shape):

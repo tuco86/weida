@@ -342,7 +342,9 @@ async fn our_pub_reaches_a_zmq_rs_sub() {
 
     let received = within(async {
         loop {
-            publisher.publish(Multipart::single("px.eur 1.09"));
+            publisher
+                .publish(Multipart::single("px.eur 1.09"))
+                .expect("publish");
             if let Ok(Ok(message)) =
                 tokio::time::timeout(Duration::from_millis(50), subscriber.recv()).await
             {
@@ -356,7 +358,9 @@ async fn our_pub_reaches_a_zmq_rs_sub() {
 
     // A topic nobody subscribed to is not delivered: their filter and ours
     // agree about what "px" matches.
-    publisher.publish(Multipart::single("fx.usd 1.00"));
+    publisher
+        .publish(Multipart::single("fx.usd 1.00"))
+        .expect("publish");
     assert!(
         tokio::time::timeout(Duration::from_millis(200), subscriber.recv())
             .await
@@ -414,7 +418,9 @@ async fn our_xpub_serves_a_zmq_rs_xsub() {
 
     let received = within(async {
         loop {
-            publisher.publish(Multipart::single("px.eur 1.09"));
+            publisher
+                .publish(Multipart::single("px.eur 1.09"))
+                .expect("publish");
             if let Ok(Ok(message)) =
                 tokio::time::timeout(Duration::from_millis(50), subscriber.recv()).await
             {

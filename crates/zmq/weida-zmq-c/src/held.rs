@@ -18,7 +18,12 @@
 //!   time the send waits for room;
 //! - **everything else** is a short synchronous access: [`Held::with`]
 //!   cancels a waiting take and tries the lock, and answers
-//!   `-WEIDA_ZMQ_EAGAIN` when an op in flight holds the socket.
+//!   `-WEIDA_ZMQ_EAGAIN` when an op in flight holds the socket;
+//! - **except a close**, which takes no lock: the socket handle keeps the
+//!   Rust socket's `Closer` beside this, so a close reaches the socket
+//!   while a take or an op holds it, and that take or op ends with the
+//!   library's `ENOTSOCK`, its descriptor raised (R11), instead of the
+//!   close waiting for it.
 //!
 //! A call that needs the socket **goes first**: it takes a [`Ticket`] before
 //! it cancels the take, and a receive try that finds a ticket outstanding

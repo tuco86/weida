@@ -69,9 +69,9 @@ def test_a_send_is_not_held_up_by_a_receive_parked_on_the_same_object():
 
 
 def test_a_send_from_another_thread_goes_through_a_blocking_receive():
-    """A thread parked in `recv` re-arms its receive every 50 ms slice; the
-    library gives the socket to the call that waits for it first, so the send
-    of a second thread gets through and the reply reaches the parked receive."""
+    """A thread parked in `recv` waits in the library, which gives the socket
+    to the call that waits for it first, so the send of a second thread gets
+    through and the reply reaches the parked receive."""
     for round_ in range(5):
         context = sync.Context()
         router = sync.RouterSocket(context)

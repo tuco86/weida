@@ -681,7 +681,7 @@ pub unsafe extern "C" fn weida_zmq_xpub_publish_drop(s: *mut weida_zmq_xpub_publ
     });
 }
 
-/// Publishes a copy of `message` (`XPubPublish::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report.
+/// Publishes a copy of `message` (`XPubPublish::publish`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`.
 /// # Safety
 ///
 /// `s` is NULL or a live half; `message` is NULL or a live message; `out` is NULL or writable.
@@ -695,7 +695,10 @@ pub unsafe extern "C" fn weida_zmq_xpub_publish_publish(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let (s, message) = unsafe { (borrow(s)?, borrow(message)?.multipart()?) };
-        let published = s.held.with(|socket| socket.publish(message))?;
+        let published = s
+            .held
+            .with(|socket| socket.publish(message))?
+            .map_err(fail)?;
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, published.into()) };
         Ok(0)
@@ -915,7 +918,7 @@ pub unsafe extern "C" fn weida_zmq_xsub_send_drop(s: *mut weida_zmq_xsub_send) {
     });
 }
 
-/// Publishes a copy of `message` (`XSubSend::send`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. What an XSUB sends upstream is a subscription as often as a message.
+/// Publishes a copy of `message` (`XSubSend::send`) to every subscriber whose subscription matches its first frame, and writes what it reached to `out`. A publisher never blocks and never fails on a full queue: that is `dropped` in the report. A closed socket is `-WEIDA_ZMQ_ENOTSOCK`. What an XSUB sends upstream is a subscription as often as a message.
 /// # Safety
 ///
 /// `s` is NULL or a live half; `message` is NULL or a live message; `out` is NULL or writable.
@@ -929,7 +932,7 @@ pub unsafe extern "C" fn weida_zmq_xsub_send_send(
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let (s, message) = unsafe { (borrow(s)?, borrow(message)?.multipart()?) };
-        let published = s.held.with(|socket| socket.send(message))?;
+        let published = s.held.with(|socket| socket.send(message))?.map_err(fail)?;
         // SAFETY: `out` passed `out_ptr`.
         unsafe { write_out(out, published.into()) };
         Ok(0)

@@ -327,7 +327,12 @@ pub fn start_star(
                     }
                     () = tokio::time::sleep(heartbeat) => {
                         let state = machine.lock().expect("the state machine").state();
-                        publisher.publish(Multipart::single(state.as_wire().to_vec()));
+                        if publisher
+                            .publish(Multipart::single(state.as_wire().to_vec()))
+                            .is_err()
+                        {
+                            return;
+                        }
                     }
                 }
             }
