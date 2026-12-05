@@ -438,5 +438,10 @@ export class Server {
   }
 }
 
+/** A request's mandatory reply window for a request that is expected to be
+ * answered: an hour is more than any CI job lasts, so the job's own budget
+ * is what ends a hang (the Python package's waits.PATIENT). */
+export const PATIENT_MS = 3_600_000;
+
 export const bytes = (text) => encoder.encode(text);
 export const textOf = (b) => decoder.decode(b);

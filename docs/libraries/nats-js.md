@@ -25,9 +25,10 @@ subjects, the surface, the loader; no socket) and `test/integration/` (79 tests:
 `nats-server`, the rest against scripted servers on loopback, TLS with certificates from the
 `openssl` command line), run with `node --test`; neither tier has a per-test time limit
 (`AGENTS.md`), and the integration waits report "still waiting for ..." on stderr at every ten
-seconds instead (`waits.js`). `smoke.mjs` runs under node, bun and deno, and `package.sh` runs it
-from a fresh project that installed the packed tarball. Measured on Node 24.22, Bun 1.4.5 and Deno
-2.9.8 on darwin-arm64 with nats-server 2.15.3, locally, and in the four js jobs (§9).
+seconds instead (`crates/js/shared/testing/waits.js`). `smoke.mjs` runs under node, bun and deno,
+and `package.sh` runs it from a fresh project that installed the packed tarball. Measured on Node
+24.22, Bun 1.4.5 and Deno 2.9.8 on darwin-arm64 with nats-server 2.15.3, locally, and in the four
+js jobs (§9).
 
 ### 1.1 How the package is built
 

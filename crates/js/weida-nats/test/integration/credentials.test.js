@@ -17,7 +17,7 @@ import native from "../../lib/native.js";
 import { HANDLE } from "../../lib/shared/handle.js";
 import { nonceQueue } from "../../lib/signers.js";
 import { FULL_INFO, Server, bytes, textOf } from "./scripted.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const NONCE = "bm9uY2UtMTIz";
 

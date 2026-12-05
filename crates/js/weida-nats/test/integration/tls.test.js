@@ -18,7 +18,7 @@ import { buildTls } from "../../lib/arguments.js";
 import { CLIENT_SUBJECT, certificates } from "../../../shared/testing/tls-material.js";
 import { bytes, textOf } from "./scripted.js";
 import { Server } from "./tls-peer.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const files = certificates();
 const needsOpenssl =

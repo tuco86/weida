@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 
 import * as nats from "../../lib/index.js";
 import { Server, bytes, textOf } from "./scripted.js";
-import { scenario } from "./waits.js";
+import { scenario } from "../../../shared/testing/waits.js";
 
 const PUBLISH_DENIED = `-ERR 'Permissions Violation for Publish to "secret.x"'\r\n`;
 const SUBSCRIBE_DENIED = `-ERR 'Permissions Violation for Subscription to "secret.>" (sid "1")'\r\n`;

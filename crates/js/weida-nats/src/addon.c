@@ -138,16 +138,6 @@ static const char *kind_name(int code) {
     }
 }
 
-/* A u64 as a number when it is a safe integer, else a BigInt. */
-static napi_value u64_value(napi_env env, uint64_t n) {
-    napi_value v;
-    if (n <= 9007199254740991ULL)
-        return js_int64(env, (int64_t)n);
-    if (napi_create_bigint_uint64(env, n, &v) != napi_ok)
-        return throw_napi(env);
-    return v;
-}
-
 /* The error of `code` with what its record said: `message`, `condition` (a
  * string or null), `max` (negative for none) and the OS error (0 for
  * none). */
@@ -257,42 +247,7 @@ static bool get_optional_subject(napi_env env, napi_value v, char **out) {
     return *out != NULL;
 }
 
-/* A string or null (R7 none) the caller frees; false with an error thrown. */
-static bool get_optional_string(napi_env env, napi_value v, char **out) {
-    napi_valuetype type;
-    *out = NULL;
-    if (napi_typeof(env, v, &type) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    if (type == napi_null || type == napi_undefined)
-        return true;
-    *out = get_string(env, v);
-    return *out != NULL;
-}
-
 /* ---- values out ---- */
-
-/* A new array of length `n`, filled with push. */
-static napi_value new_array(napi_env env, size_t n) {
-    napi_value arr;
-    if (napi_create_array_with_length(env, n, &arr) != napi_ok)
-        return throw_napi(env);
-    return arr;
-}
-
-static bool push(napi_env env, napi_value arr, size_t i, napi_value v) {
-    if (!v || napi_set_element(env, arr, (uint32_t)i, v) != napi_ok) {
-        throw_napi(env);
-        return false;
-    }
-    return true;
-}
-
-/* Exact octets of a getter's result as a Uint8Array, null for NULL. */
-static napi_value octets(napi_env env, const char *s, size_t len) {
-    return s ? bytes_value(env, (const uint8_t *)s, len) : js_null(env);
-}
 
 /* A string getter's result (R7) as text, "" for NULL. */
 static napi_value text_or_empty(napi_env env, const char *s, size_t len) {
@@ -305,11 +260,11 @@ static napi_value text_or_empty(napi_env env, const char *s, size_t len) {
  * `status` (a number or null) and `isNoResponders`. */
 static napi_value message_value(napi_env env, void *ptr) {
     weida_nats_message *m = ptr;
-    napi_value obj = NULL, headers = NULL;
+    napi_value obj = new_object(env), headers = NULL;
     weida_nats_header_block *block = NULL;
     size_t len = 0;
     uint64_t sid = 0;
-    bool ok = napi_create_object(env, &obj) == napi_ok;
+    bool ok = obj != NULL;
     const char *s = weida_nats_message_subject(m, &len);
     ok = ok && set(env, obj, "subject", bytes_value(env, (const uint8_t *)(s ? s : ""), s ? len : 0));
     int rc = weida_nats_message_sid(m, &sid);
@@ -319,7 +274,7 @@ static napi_value message_value(napi_env env, void *ptr) {
     }
     ok = ok && set(env, obj, "sid", u64_value(env, sid));
     s = weida_nats_message_reply_to(m, &len);
-    ok = ok && set(env, obj, "replyTo", octets(env, s, len));
+    ok = ok && set(env, obj, "replyTo", optional_bytes(env, (const uint8_t *)s, len));
     const uint8_t *p = weida_nats_message_payload(m, &len);
     ok = ok && set(env, obj, "payload", bytes_value(env, p, p ? len : 0));
     int status = weida_nats_message_status(m);
@@ -373,11 +328,11 @@ static napi_value replies_value(napi_env env, void *ptr) {
 
 /* Copies the server's INFO out into a plain object and drops it. */
 static napi_value info_value(napi_env env, weida_nats_info *i) {
-    napi_value obj = NULL, urls = NULL;
+    napi_value obj = new_object(env), urls = NULL;
     uint64_t port = 0;
     size_t len = 0;
     const char *s;
-    bool ok = napi_create_object(env, &obj) == napi_ok;
+    bool ok = obj != NULL;
     s = weida_nats_info_server_id(i, &len);
     ok = ok && set(env, obj, "serverId", js_string(env, s, len));
     s = weida_nats_info_server_name(i, &len);
@@ -413,10 +368,10 @@ static napi_value info_value(napi_env env, weida_nats_info *i) {
 /* Copies a state out into `{ kind, message }` and drops it. */
 static napi_value state_value(napi_env env, void *ptr) {
     weida_nats_state *s = ptr;
-    napi_value obj = NULL;
+    napi_value obj = new_object(env);
     size_t len = 0;
     const char *message = weida_nats_state_message(s, &len);
-    bool ok = napi_create_object(env, &obj) == napi_ok &&
+    bool ok = obj != NULL &&
               set(env, obj, "kind", js_int64(env, weida_nats_state_kind(s))) &&
               set(env, obj, "message", js_string(env, message, len));
     weida_nats_state_drop(s);
@@ -426,11 +381,11 @@ static napi_value state_value(napi_env env, void *ptr) {
 /* Copies a refusal out into `{ kind, subject, reason }` and drops it. */
 static napi_value refusal_value(napi_env env, void *ptr) {
     weida_nats_refusal *r = ptr;
-    napi_value obj = NULL;
+    napi_value obj = new_object(env);
     size_t slen = 0, rlen = 0;
     const char *subject = weida_nats_refusal_subject(r, &slen);
     const char *reason = weida_nats_refusal_reason(r, &rlen);
-    bool ok = napi_create_object(env, &obj) == napi_ok &&
+    bool ok = obj != NULL &&
               set(env, obj, "kind", js_int64(env, weida_nats_refusal_kind(r))) &&
               set(env, obj, "subject", js_string(env, subject, slen)) &&
               set(env, obj, "reason", text_or_empty(env, reason, rlen));
@@ -1077,7 +1032,7 @@ static napi_value subscription_queue_group(napi_env env, napi_callback_info info
     if (!s)
         return NULL;
     const char *group = weida_nats_subscription_queue_group(s, &len);
-    return octets(env, group, len);
+    return optional_bytes(env, (const uint8_t *)group, len);
 }
 
 /* `subscriptionRefusal(s) -> refusal | null` */

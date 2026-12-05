@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 
 import * as nats from "../../lib/index.js";
-import { bytes, textOf } from "./scripted.js";
-import { PATIENT_MS, scenario, within } from "./waits.js";
+import { scenario, within } from "../../../shared/testing/waits.js";
+import { PATIENT_MS, bytes, textOf } from "./scripted.js";
 
 const NEEDS_SERVER =
   "needs nats-server on PATH: `brew install nats-server`, `pacman -S nats-server`, a release archive " +

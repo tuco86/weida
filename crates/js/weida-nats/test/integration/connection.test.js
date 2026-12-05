@@ -15,8 +15,8 @@
 import assert from "node:assert/strict";
 
 import * as nats from "../../lib/index.js";
-import { FULL_INFO, Server, bytes, textOf } from "./scripted.js";
-import { PATIENT_MS, scenario, sleep } from "./waits.js";
+import { scenario, turns } from "../../../shared/testing/waits.js";
+import { FULL_INFO, PATIENT_MS, Server, bytes, textOf } from "./scripted.js";
 
 /** Runs `body(server)` against a scripted server started with `info`,
  * stopped on every path. */
@@ -301,7 +301,7 @@ scenario("an aborted next leaves the subscription usable", () =>
     const orders = await conn.subscribe("orders.>");
     const abort = new AbortController();
     const waiting = orders.next({ signal: abort.signal });
-    await sleep(100);
+    await turns();
     // While one reader holds the subscription, a call that was told not to
     // wait says so rather than reporting "no message".
     assert.throws(() => orders.tryNext(), { code: "EAGAIN" });
@@ -322,13 +322,12 @@ scenario("a message taken by an aborted next is not lost", () =>
     const orders = await conn.subscribe("orders.created");
     const abort = new AbortController();
     const waiting = orders.next({ signal: abort.signal });
-    await sleep(50);
+    await turns();
     // The take stays in flight in the library: the message that arrives
     // after the abort is taken by it and kept for the next receive.
     abort.abort();
     server.sendMsg("orders.created", orders.sid(), bytes("kept"));
     await assert.rejects(waiting, { name: "AbortError" });
-    await sleep(100);
     assert.equal(payloadOf(await orders.next()), "kept");
     await conn.close();
   }),
@@ -362,7 +361,10 @@ scenario("an aborted request leaves the connection usable", () =>
     const listening = await conn.subscribe("service.slow");
     const abort = new AbortController();
     const asking = conn.request("service.slow", bytes("x"), PATIENT_MS, { signal: abort.signal });
-    await sleep(50);
+    // Withdrawn after its PUB reached the server, so the listener has it.
+    const published = (await server.opsUntil("PUB")).at(-1);
+    assert.equal(textOf(published.subject), "service.slow");
+    assert.ok(textOf(published.replyTo).startsWith(nats.INBOX_PREFIX));
     abort.abort();
     await assert.rejects(asking, { name: "AbortError" });
     await conn.flush();
@@ -377,7 +379,7 @@ scenario("dropping a connection ends its pending waits with Closed", () =>
   withServer(async (server) => {
     const conn = await connected(server);
     const notice = conn.lameDuckNotice();
-    await sleep(50);
+    await turns();
     conn.drop();
     await assert.rejects(notice, { kind: "Closed" });
     assert.throws(() => conn.state(), { kind: "Closed" });
@@ -446,7 +448,7 @@ scenario("a later info carries the lame duck notice", () =>
     const conn = await connected(server);
     assert.equal(conn.isLameDuck(), false);
     const notified = conn.lameDuckNotice();
-    await sleep(50);
+    await turns();
     // An asynchronous INFO, which is how a draining server says so. It
     // mentions nothing else, and nothing else changes: a topology notice that
     // omitted `headers` must not revoke header support.
