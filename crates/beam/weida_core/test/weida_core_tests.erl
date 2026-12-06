@@ -28,6 +28,10 @@ weida_core_test_() ->
         {"a result taken in the instant of a stop goes back to the next take", fun stopped/0},
         {"a delivery waiting is stopped and sends nothing more", fun stopped_waiting/0},
         {"a delivery ends when its receiver exits", fun receiver_exits/0},
+        {"a delivery whose handle is dropped before its select ends as its attempt classifies it",
+            fun dropped_before_select/0},
+        {"a delivery that cannot select while its attempt has nothing ends with the select failure",
+            fun select_failure_delivered/0},
         {"a served queue's requests reach the answering process, then its end", fun served/0},
         {"an answering process that exits refuses what it held and what comes, its exit the cause",
             fun answerer_exits/0},
@@ -201,6 +205,40 @@ receiver_exits() ->
     Receiver ! stop,
     weida_testing:until_dead(Pump),
     ?assertEqual(0, ?F:waiters(H)).
+
+dropped_before_select() ->
+    H = ?F:new(),
+    % The application's attempt, which classifies what its NIF answers; the
+    % handle is dropped in the instant after the attempt found nothing and
+    % before the delivery selects, so the select fails with the NIF's own,
+    % unclassified failure.
+    Attempt = fun() ->
+        case ?F:dropped(H) of
+            true ->
+                {error, #{kind => 'Closed', code => closed, message => <<"closed">>}};
+            false ->
+                ok = ?F:drop(H),
+                again
+        end
+    end,
+    {ok, Pump} = weida_core:deliver(?F, H, Attempt, self(), item),
+    ?assertEqual(
+        {error, #{kind => 'Closed', code => closed, message => <<"closed">>}}, receive_item(H)
+    ),
+    weida_testing:until_dead(Pump),
+    receive
+        {item, H, More} -> erlang:error({sent_after_the_end, More})
+    after 0 -> ok
+    end.
+
+select_failure_delivered() ->
+    % A select that fails while the attempt still has nothing: the failure
+    % as select/3 returned it ends the delivery.
+    H = ?F:new(),
+    ok = ?F:drop(H),
+    {ok, Pump} = weida_core:deliver(?F, H, fun() -> again end, self(), item),
+    ?assertEqual({error, #{code => closed, message => <<"closed">>}}, receive_item(H)),
+    weida_testing:until_dead(Pump).
 
 served() ->
     H = ?F:new(),

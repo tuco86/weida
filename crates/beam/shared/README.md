@@ -226,9 +226,11 @@ so `keep/2` wakes every take waiting on the handle, and `select/3` of a take ans
 instead of queueing while one is kept, both under the handle's mutex: a take that looked before
 the result came back and watches after it was kept still sees it (the lost wakeup
 `weida-jvm-core`'s `Wait` had). `weida_core:deliver/5` takes in a process of its own and sends
-each result to a receiver; `stop/1` returns once it sends nothing more, and a result it took in
-the instant of the stop goes back for the next take. `weida_core`'s tests run these over a
-stand-in NIF, weida's `weida_waiting_tests` over its real one.
+each result to a receiver as its attempt returned it, so a failure is the application's
+classified one: a `select/3` that fails because the handle was dropped since the attempt asks the
+attempt once more, which answers the handle's end. `stop/1` returns once it sends nothing more,
+and a result it took in the instant of the stop goes back for the next take. `weida_core`'s
+tests run these over a stand-in NIF, weida's `weida_waiting_tests` over its real one.
 
 **Attachments.** `attach(H, Term)` makes `Term` the attachment of `H`, in place of an earlier
 one (which is released as it is): it lives as long as `H`, and every handle it names at its top
