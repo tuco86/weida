@@ -27,7 +27,7 @@ across phases. A phase is `done`, `partial` (its row says what is missing) or `n
 | 7 | Broker clustering | not started | Nothing is built. `weida-raft` is the consensus transport it will use. |
 | 8 | Web binding | not started | Nothing is built. |
 | 9 | Standalone foreign-protocol libraries | partial | All six libraries with codecs, fuzzing and interop; the NATS interop is written and not run. |
-| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android for `weida` and the six protocol libraries (JNI libraries that open their C library the same way, jars carrying their natives and an AAR each); Erlang/Elixir for `weida` and the six protocol libraries (NIFs that open their C library the same way, OTP applications carrying their natives prebuilt); Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
+| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android for `weida` and the six protocol libraries (JNI libraries that open their C library the same way, jars carrying their natives and an AAR each); Erlang/Elixir for `weida` and the six protocol libraries (NIFs that open their C library the same way, OTP applications carrying their natives prebuilt); Go for `weida` and the six protocol libraries (one cgo module whose packages all link `libweida_full.a` statically, its archives prebuilt as release assets); Swift has a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
 | 11 | CLI and administration | partial | The `weida` binary with `serve`, `request`, `send` and `sub`; no broker or cluster inspection. |
 | 12 | Documentation/site/stabilization | partial | [GUIDE.md](GUIDE.md) and the website, which lives in its own repository ([0033](decisions/0033-the-website-moves-out.md)). |
 
@@ -498,16 +498,28 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   directory with its smoke, and the combination of every application on one `libweida_full`;
   `publish-hex` publishes every application to Hex with the natives of both Linux architectures
   in `priv/<platform>/`.
-- weida for Go (`crates/go/weida`) is a cgo package against `weida.h` with `libweida` linked
-  statically: the `c-abi-linux-*` jobs build `libweida.a` with `cargo rustc --crate-type
-  staticlib` and hand it on in `lib-static/` ([libraries/weida-go.md](libraries/weida-go.md)).
-  Every C call tries with `timeout_ms = 0`, through a C wrapper that copies the thread-local
-  error record in the same cgo call; on `EAGAIN` the goroutine opens a duplicate of the handle's
-  descriptor with `os.NewFile`, which puts it into Go's netpoller, and retries in
-  `SyscallConn().Read`'s callback. Waiting methods take a `context.Context`, which ends a park
-  through a read deadline in the past; closing a handle ends the parks on it. The `go-linux-*`
-  jobs vet the package and run its unit tests, and on the nightly and tags the QUIC tests and a
-  smoke binary checked to carry `libweida` inside it.
+- weida for Go (`crates/go/weida`) is a cgo module whose packages, the root package `weida` and
+  one per protocol library (`mqtt`, `amqp`, `nats`, `nng`, `zmq`, `http`), all link
+  `libweida_full.a` statically: the `c-abi-linux-*` jobs build it with `cargo rustc
+  --crate-type staticlib` and hand it on in `lib-static/` without its LLVM bitcode and
+  linker-option sections, and the linker takes each member once however many of the packages a
+  binary imports ([libraries/weida-go.md](libraries/weida-go.md)). The headers and the generated
+  `go_<name>` wrappers are in the module's `include/` (`go run ./internal/gen -verify` checks
+  them), and `internal/` holds what every package shares: handles, waits in Go's netpoller,
+  request queues, `Access` for the plain calls an op holds, the TLS terms. Every C call tries
+  with `timeout_ms = 0` through a wrapper that copies the thread-local error record in the same
+  cgo call; on `EAGAIN` the goroutine parks on a duplicate of the handle's descriptor in Go's
+  netpoller. Waiting methods take a `context.Context`; when it ends a wait attempts once more
+  and returns that attempt's result or the context's error, and closing a handle ends the parks
+  on it with `ErrClosed`. Each protocol package is the Python package's API in Go idiom, with
+  the library's callbacks as iterators of requests the caller answers and one `*Error` whose
+  `Kind` is the Python class name. The `go-linux-*` jobs run `check.sh`: `include/` verified,
+  vet, the unit tests of every package found by `./...` (both tiers on the nightly and tags),
+  and the binaries of `cmd/` checked to carry the archive inside them, the combination of every
+  package on every tier and the QUIC smoke on the nightly and tags. `publish-go` puts the
+  archives of both Linux architectures on the forge release and pushes the module tag
+  `crates/go/weida/v<version>` on a commit that pins their checksums, which `cmd/weida-fetch`
+  checks when a consumer's `go generate` fetches one.
 - weida for Swift (`crates/swift/weida`) is a Swift package whose module `Weida` imports the C
   module `CWeida`, an XCFramework of static `libweida.a` for macOS, iOS devices and the iOS
   simulator that `build-xcframework.sh` builds with `cargo rustc --crate-type staticlib` per
@@ -538,9 +550,11 @@ an Android device or emulator nor by any macOS or Windows job, and are not on Ma
 until the owner's Central Portal account exists: `publish-maven` runs as a dry run. The
 Erlang/OTP applications run on macOS by hand only and on no Windows job, and are not on Hex
 until the owner's hex.pm account and its API key exist: `publish-hex` runs as a dry run.
-weida for Go is not run on macOS, and no tag of this repository names its module. weida for
-Swift is built and linked for iOS but not run on a device or simulator, and its XCFramework is
-not published.
+The Go module runs on macOS by hand only and on no Windows job, no job builds its archive for
+macOS or Windows, and it is not released until the forge token for release assets exists:
+`publish-go` runs as a dry run, and the forge repository is private, so fetching the module
+needs credentials for it. weida for Swift is built and linked for iOS but not run on a device or
+simulator, and its XCFramework is not published.
 
 ### Phase 11 — CLI and administration
 
