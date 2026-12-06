@@ -366,7 +366,7 @@ func queue(_ source: Source) -> (queue: RequestQueue<TestLib, FakeRequest>, refu
             out.pointee = item.map { OpaquePointer(bitPattern: $0)! }
             return status
         },
-        make: { FakeRequest(id: Int(bitPattern: $0)) },
+        make: { pointer, _ in FakeRequest(id: Int(bitPattern: pointer)) },
         refuse: { refused.add($0.id) }
     )
     return (queue, refused)

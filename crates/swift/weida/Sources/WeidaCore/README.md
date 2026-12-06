@@ -108,7 +108,8 @@ the connection it serves). The public `close()` of a class calls its handle's.
 `RequestQueue(handle:fd:receive:make:refuse:)` keeps one queue handle (mqtt's `auth_queue`,
 nats's `nonce_queue`, nng's `pipe_queue`): `receive` is the queue's `_recv` with `timeout_ms =
 0` (`{ weida_mqtt_auth_queue_recv($0, 0, $1) }`; 0 and NULL is the queue's end), `make` the
-target's request class from a received pointer, `refuse` its refusal (ignoring the ECLOSED of a
+target's request class from a received pointer and the queue (`{ AuthRequest($0, queue: $1) }`:
+a request keeps it for `fail`), `refuse` its refusal (ignoring the ECLOSED of a
 request answered already). `queue.requests()` is the `AsyncThrowingStream` the target exposes:
 the caller loops over it in a task of its own while the operation that needs the queue waits
 (a connect, a dial, a socket taking connections), answering each request in the loop's body or
@@ -117,8 +118,9 @@ leaves it), the queue is closed (the library refuses what waits and everything l
 request handed last is refused unless answered, and `queue.cause` says why
 (`CancellationError`, `ServingStopped`, or the failure that ended it), for the error the target
 throws from the operation the refusal failed. A request the caller refuses for a cause of its
-own (a signer that failed) goes through `queue.fail(cause)` before the target refuses it, and
-`cause` reports that; the first cause recorded wins. A queue is served once.
+own (a signer that failed) goes through `queue.fail(cause)` on the queue `make` handed it before
+the target refuses it, and `cause` reports that; the first cause recorded wins. A queue is served
+once.
 
 ## TLS
 
@@ -126,15 +128,18 @@ own (a signer that failed) goes through `queue.fail(cause)` before the target re
 nats, http): `anchors: [SecCertificate]`, `anchorsPEM: [Data]`, `anchorFiles: [URL]`,
 `identity: TLSIdentity?`, `serverName`, `verify`. `TLSIdentity` is `.certificates([SecCertificate],
 privateKey: SecKey)`, `.identity(SecIdentity, chain:)` or `.pem(certificates:privateKey:)`; a
-key must be exportable (decision 0047, case 2 otherwise). A target exposes the terms under its
-own name (`public typealias TLS = TLSClient`), keeps its seven functions in a global
+key must be exportable (decision 0047, case 2 otherwise). A target exposes the terms and the
+identity under its own names (`public typealias TLS = TLSClient`, `public typealias TLSIdentity =
+WeidaCore.TLSIdentity`: WeidaCore is no product, so a consumer is not meant to import it, and a
+type a target's API takes needs the target's name), keeps its seven functions in a global
 `TLSClientFunctions` (`setServerName: nil` for http), and builds them for the call that copies
 them: `try Lib.withTLSClient(terms, tlsFunctions) { try check(weida_mqtt_connect_options_set_tls(o, $0)) }`.
 `Lib.identityPEM(identity)` and `Lib.anchorsPEM(certificates)` give the PEM for the libraries
 that take PEM otherwise (nng's `tls_config`, http's server terms); the caller wipes the key's
 PEM once the library copied it. Two targets' aliases of one public type are not ambiguous: a
 program importing `WeidaMQTT` and `WeidaNATS` writes `TLS(...)` and hands the value to either
-(tried with two probe targets; `ServingStopped` behaves the same).
+(tried with two probe targets; `ServingStopped` behaves the same). Network.framework's recent
+SDKs have a `TLS` of their own, so a file importing Network names the target's: `WeidaMQTT.TLS`.
 
 ## The survey of the protocol headers
 
