@@ -303,8 +303,8 @@ has not yet taken its socket, so a test that needs the socket held waits until a
 it held, `untilHeld`; and the capture of `anXSubXPubProxyWithACaptureSocket` is a PUB that dropped
 the subscription crossing the proxy before the trace's own subscription arrived, so the trace now
 receives a probe before the proxy starts),
-`develop.sh ios`, and the `swift-darwin-arm64` job at the default tier (manual run #914) and with the
-tier forced to `ci` (#915: both tiers, the interop suite included, and the iOS build of the test
+`develop.sh ios`, and the `swift-darwin-arm64` job at the default tier (manual run #917) and with the
+tier forced to `ci` (#918: both tiers, the interop suite included, and the iOS build of the test
 target, which an earlier run, #905, failed to compile until `InteropTests.swift` became macOS only).
 Out-pointer reads (a
 publish's counts, a disconnect's, a device's, a shutdown's number, a peer's credentials, a routing
