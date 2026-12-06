@@ -16,8 +16,9 @@
 # reduced to Erlang's and Elixir's directories and /usr/bin:/bin: the natives
 # of this host's platform must be in it.
 #
-# `dry-run` stops there. `publish` then publishes every tarball whose
-# version hex.pm does not have yet (so a rerun is safe), with HEX_API_KEY.
+# Then, in the same order, each package hex.pm does not have at this version
+# yet (asked without a key, so a rerun is safe) is published with
+# HEX_API_KEY under `publish`, and under `dry-run` only named with its size.
 #
 # Usage: publish.sh <dry-run|publish> <out-dir> <input-dir>...
 set -eu
@@ -96,25 +97,24 @@ for app in $list; do
 done
 IFS=$saved_ifs
 
-if [ "$mode" = dry-run ]; then
-    echo "dry run, nothing published; built, checked and installed in $out:"
-    IFS='
-'
-    for app in $list; do
-        echo "  $(app_name "$app")-$version.tar"
-    done
-    exit 0
+if [ "$mode" = publish ]; then
+    : "${HEX_API_KEY:?HEX_API_KEY is not set: the hex.pm API key publish-hex declares}"
+    printf '\n== publishing %s to hex.pm, in this order\n' "$version"
+else
+    printf '\n== dry run, nothing published: what a release of %s would publish, in this order\n' "$version"
 fi
-: "${HEX_API_KEY:?HEX_API_KEY is not set: the hex.pm API key publish-hex declares}"
 IFS='
 '
 for app in $list; do
     IFS=$saved_ifs
     name=$(app_name "$app")
+    tarball="$out/$name-$version.tar"
     if [ "$(hex exists "$name" "$version")" = yes ]; then
-        echo "$name $version is on hex.pm already"
-        continue
+        echo "$name $version: on hex.pm already, left alone"
+    elif [ "$mode" = dry-run ]; then
+        echo "$name $version: $(basename "$tarball") ($(wc -c <"$tarball" | tr -d ' ') bytes)"
+    else
+        run hex publish "$tarball"
     fi
-    run hex publish "$out/$name-$version.tar"
 done
 IFS=$saved_ifs

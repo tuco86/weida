@@ -142,9 +142,10 @@ Every application is one Hex package of its own name, published by the `publish-
   `publish.sh` then installs every tarball as Hex does: unpacked into a fresh directory, its weida
   dependencies those unpacked tarballs, compiled without `WEIDA_LIB_DIR`, and its `smoke.exs`
   run, both parts, with a reduced `PATH`.
-- **Dry run.** A manual run of `publish-hex` (`run_jobs`) does all of that and publishes nothing;
-  the tarballs are its output (`hex/`). `publish.sh dry-run <out-dir> <input-dir>` runs it here
-  from any `<input-dir>/beam/<app>/priv/<platform>/`.
+- **Dry run.** A manual run of `publish-hex` (`run_jobs`) does all of that, publishes nothing,
+  and lists in order what a release would publish: each package hex.pm does not have at that
+  version yet, with its size. The tarballs are its output (`hex/`). `publish.sh dry-run
+  <out-dir> <input-dir>` runs it here from any `<input-dir>/beam/<app>/priv/<platform>/`.
 - **Release.** For a `v*` tag matching the workspace version (never a `-dev` one) it publishes
   each tarball hex.pm does not have at that version yet, so a rerun is safe, with the API key
   `HEX_API_KEY`; without the secret the job fails, naming it. The key belongs to a hex.pm user
