@@ -40,7 +40,7 @@ let cweida: Target =
 let protocols: [String] = [
     "MQTT",
     // "NATS",
-    // "AMQP",
+    "AMQP",
     // "NNG",
     // "ZMQ",
     // "HTTP",
