@@ -484,9 +484,17 @@ beam_check() {
 # release tag add the integration tier), builds the combination of every
 # package and the QUIC smoke, checks that neither needs a weida shared
 # library and that the libraries' machinery is linked once, and runs them
-# (the smoke, which needs sockets, on the nightly and a release tag).
+# (the smoke, which needs sockets, on the nightly and a release tag). Then
+# crates/forge-release, the forge client of publish-go and publish-swift:
+# gofmt and vet, and on the nightly and a release tag its tests against a
+# stand-in of the forge's release API on a local HTTP server.
 go_check() {
     step cc --version
     export GOCACHE="$CI_WORKSPACE/.ci-cache/go-build"
     step crates/go/weida/check.sh "$(tier)" "$1"
+    step sh -c 'unformatted=$(gofmt -l crates/forge-release); [ -z "$unformatted" ] || { echo "not gofmt-formatted: $unformatted" >&2; exit 1; }'
+    step go -C crates/forge-release vet -tags integration ./...
+    if [ "$(tier)" = ci ]; then
+        step go -C crates/forge-release test -count=1 -tags integration ./...
+    fi
 }

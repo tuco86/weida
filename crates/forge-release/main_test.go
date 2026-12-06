@@ -144,7 +144,6 @@ func TestAReleaseIsCreatedFilledAndARerunLeavesIt(t *testing.T) {
 		"SHA256SUMS.txt":                 "sums",
 		"libweida_full-linux-arm64.a.gz": "arm",
 		"libweida_full-linux-amd64.a.gz": "amd",
-		"SHA256SUMS":                     "the module's copy, no asset",
 	})
 	if err := f.publish("v0.1.0-alpha.19", dir, false); err != nil {
 		t.Fatal(err)
@@ -158,6 +157,14 @@ func TestAReleaseIsCreatedFilledAndARerunLeavesIt(t *testing.T) {
 	}
 	if got := fake.take(); len(got) != 0 {
 		t.Errorf("a rerun changed the release: %q", got)
+	}
+	// Another publish job's asset joins the release and leaves the others.
+	swift := assetsDir(t, map[string]string{"CWeida.xcframework.zip": "zip"})
+	if err := f.publish("v0.1.0-alpha.19", swift, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.take(); !slices.Equal(got, []string{"upload CWeida.xcframework.zip"}) {
+		t.Errorf("another job's asset: calls %q", got)
 	}
 }
 
@@ -173,8 +180,8 @@ func TestAnAssetWithOtherBytesIsReplacedOnlyWhileNothingPinsIt(t *testing.T) {
 	}
 	fake.take()
 	second := assetsDir(t, map[string]string{"libweida_full-linux-amd64.a.gz": "second build"})
-	if err := f.publish("v1.0.0", second, true); err == nil || !strings.Contains(err.Error(), "pins them") {
-		t.Errorf("other bytes under a module tag: %v", err)
+	if err := f.publish("v1.0.0", second, true); err == nil || !strings.Contains(err.Error(), "is pinned") {
+		t.Errorf("other bytes under a pin: %v", err)
 	}
 	if got := fake.take(); len(got) != 0 {
 		t.Errorf("a refused rerun changed the release: %q", got)

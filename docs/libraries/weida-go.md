@@ -151,7 +151,8 @@ package would require, switching it) would save a program of weida alone about 0
    created when missing (a prerelease for a prerelease version), gets
    `libweida_full-linux-amd64.a.gz`, `libweida_full-linux-arm64.a.gz` (gzip at the best level,
    with no name or time in the header, so one archive gives one asset) and `SHA256SUMS.txt`, last
-   (`go run ./internal/release forge`).
+   (`crates/forge-release`, the forge client publish-swift shares; the release holds the Swift
+   package's asset as well).
 3. **The module tag** `crates/go/weida/v<version>` is pushed last, on the pin commit: a commit on
    top of the release commit whose only change is `internal/archive/SHA256SUMS` (empty on every
    branch commit) holding the assets' checksums, made with `git commit-tree`, dated as the release
@@ -304,8 +305,8 @@ The C ABI's *swarm* area is absent here: `weida_runtime_swarm`, `weida_swarm`,
 `develop.sh`, `publish.sh`, `weida_test.go`, `identity_test.go`, `quic_test.go`, `mtls_test.go`,
 `include/`, `internal/` with its `README.md`, `internal/gen/`, `internal/testkit/`,
 `internal/archive/`, `internal/release/`, `cmd/weida-smoke/`, `cmd/weida-combination/`,
-`cmd/weida-fetch/`); `crates/weida-full-c/Cargo.toml`; `.zeughaus-ci/build.sh` (`c_abi`,
-`go_static`, `go_check`), `.zeughaus-ci/go-linux-amd64.sh`, `.zeughaus-ci/go-linux-arm64.sh`,
-`.zeughaus-ci/publish-go.sh`;
+`cmd/weida-fetch/`); `crates/forge-release/`; `crates/weida-full-c/Cargo.toml`;
+`.zeughaus-ci/build.sh` (`c_abi`, `go_static`, `go_check`), `.zeughaus-ci/go-linux-amd64.sh`,
+`.zeughaus-ci/go-linux-arm64.sh`, `.zeughaus-ci/publish-go.sh`;
 [weida-c.md](weida-c.md); [docs/c/](../c/README.md);
 [decisions/0046](../decisions/0046-how-each-language-binds-libweida.md).

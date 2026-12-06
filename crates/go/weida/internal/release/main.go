@@ -1,6 +1,7 @@
 // Command release is the Go module's side of the publish-go job
 // (.zeughaus-ci/publish-go.sh, through publish.sh beside go.mod); never part
-// of a program built with the module.
+// of a program built with the module. The forge release itself is
+// crates/forge-release, which every publish job with release assets shares.
 //
 //	release pack -out <dir> <goos>-<goarch>=<libweida_full.a>...
 //	    compresses each archive into the release asset of its platform and
@@ -8,12 +9,6 @@
 //	release proxy -out <dir> -version <v> [-time <rfc3339>] <module dir>
 //	    writes a GOPROXY directory that serves the module tree at <v>, for
 //	    the fetch-and-build test of a consumer with a fresh module cache
-//	release forge -api <url> -repo <owner/name> -tag <tag> [-pinned] <assets dir>
-//	    makes the forge release of the tag hold exactly the assets: creates
-//	    the release when it is missing, uploads a missing asset, and leaves
-//	    one with the same bytes; one with other bytes is replaced while no
-//	    module tag pins the checksums, and refused once one does (-pinned).
-//	    The token is FORGEJO_RELEASE_TOKEN.
 package main
 
 import (
@@ -28,9 +23,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"mime/multipart"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,8 +42,6 @@ func main() {
 		err = runPack(os.Args[2:])
 	case "proxy":
 		err = runProxy(os.Args[2:])
-	case "forge":
-		err = runForge(os.Args[2:])
 	default:
 		usage()
 	}
@@ -62,7 +52,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: release pack|proxy|forge ... (see the package doc)")
+	fmt.Fprintln(os.Stderr, "usage: release pack|proxy ... (see the package doc)")
 	os.Exit(2)
 }
 
@@ -225,214 +215,4 @@ func moduleZip(w io.Writer, fsys fs.FS, prefix string) error {
 		return err
 	}
 	return z.Close()
-}
-
-// ---- forge ----
-
-func runForge(args []string) error {
-	fl := flag.NewFlagSet("forge", flag.ExitOnError)
-	api := fl.String("api", "https://git.doodleshnookie.net/api/v1", "the forge's API")
-	repo := fl.String("repo", "tuco86/weida", "the repository, owner/name")
-	tag := fl.String("tag", "", "the release's tag, v<version>")
-	pinned := fl.Bool("pinned", false, "a module tag pins these checksums already: an asset with other bytes is refused")
-	fl.Parse(args)
-	if *tag == "" || fl.NArg() != 1 {
-		return errors.New("forge needs -tag and the assets directory")
-	}
-	token := os.Getenv("FORGEJO_RELEASE_TOKEN")
-	if token == "" {
-		return errors.New("FORGEJO_RELEASE_TOKEN is empty")
-	}
-	f := &forge{api: strings.TrimSuffix(*api, "/"), repo: *repo, token: token, client: http.DefaultClient, log: os.Stdout}
-	return f.publish(*tag, fl.Arg(0), *pinned)
-}
-
-// forge is a Forgejo repository's release API.
-type forge struct {
-	api, repo, token string
-	client           *http.Client
-	log              io.Writer
-}
-
-type release struct {
-	ID     int64   `json:"id"`
-	Tag    string  `json:"tag_name"`
-	Assets []asset `json:"assets"`
-}
-
-type asset struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-}
-
-// publish makes the release of tag hold the files of dir: the archives
-// first, SHA256SUMS.txt last.
-func (f *forge) publish(tag, dir string, pinned bool) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	var names []string
-	for _, e := range entries {
-		if e.Type().IsRegular() && e.Name() != "SHA256SUMS" {
-			names = append(names, e.Name())
-		}
-	}
-	slices.SortFunc(names, func(a, b string) int {
-		if c := cmpBool(a == archive.SumsAsset, b == archive.SumsAsset); c != 0 {
-			return c
-		}
-		return strings.Compare(a, b)
-	})
-	rel, err := f.release(tag)
-	if err != nil {
-		return err
-	}
-	have := map[string]asset{}
-	for _, a := range rel.Assets {
-		have[a.Name] = a
-	}
-	for _, name := range names {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			return err
-		}
-		if old, ok := have[name]; ok {
-			same, err := f.same(tag, name, data)
-			if err != nil {
-				return err
-			}
-			if same {
-				fmt.Fprintf(f.log, "%s of %s is on the forge already\n", name, tag)
-				continue
-			}
-			if pinned {
-				return fmt.Errorf("%s of %s on the forge has other bytes than this build, and the module tag pins them: the release cannot change", name, tag)
-			}
-			if err := f.do(http.MethodDelete, fmt.Sprintf("/repos/%s/releases/%d/assets/%d", f.repo, rel.ID, old.ID), "", nil, nil); err != nil {
-				return err
-			}
-			fmt.Fprintf(f.log, "%s of %s had other bytes and no module tag pinned it: replaced\n", name, tag)
-		}
-		if err := f.upload(rel.ID, name, data); err != nil {
-			return err
-		}
-		fmt.Fprintf(f.log, "uploaded %s (%d bytes) to %s\n", name, len(data), tag)
-	}
-	return nil
-}
-
-func cmpBool(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return 1
-	default:
-		return -1
-	}
-}
-
-// release is the release of tag, created when the forge has none.
-func (f *forge) release(tag string) (*release, error) {
-	var rel release
-	err := f.do(http.MethodGet, "/repos/"+f.repo+"/releases/tags/"+url.PathEscape(tag), "", nil, &rel)
-	var status *statusError
-	switch {
-	case err == nil:
-		fmt.Fprintf(f.log, "release %s exists (id %d, %d assets)\n", tag, rel.ID, len(rel.Assets))
-		return &rel, nil
-	case errors.As(err, &status) && status.code == http.StatusNotFound:
-	default:
-		return nil, err
-	}
-	version := strings.TrimPrefix(tag, "v")
-	body, _ := json.Marshal(map[string]any{
-		"tag_name":   tag,
-		"name":       "weida " + version,
-		"body":       "weida " + version + ". The Go module's archives: libweida_full.a per platform, gzip-compressed; the module tag crates/go/weida/" + tag + " pins their checksums (SHA256SUMS.txt repeats them). docs/libraries/weida-go.md says how a Go build fetches them.",
-		"draft":      false,
-		"prerelease": strings.Contains(version, "-"),
-	})
-	if err := f.do(http.MethodPost, "/repos/"+f.repo+"/releases", "application/json", bytes.NewReader(body), &rel); err != nil {
-		return nil, err
-	}
-	fmt.Fprintf(f.log, "created release %s (id %d)\n", tag, rel.ID)
-	return &rel, nil
-}
-
-// same reports whether the asset name of the release of tag has the bytes
-// data, downloading it as a reader of the release would.
-func (f *forge) same(tag, name string, data []byte) (bool, error) {
-	u := strings.TrimSuffix(f.api, "/api/v1") + "/" + f.repo + "/releases/download/" + url.PathEscape(tag) + "/" + url.PathEscape(name)
-	req, err := http.NewRequest(http.MethodGet, u, nil)
-	if err != nil {
-		return false, err
-	}
-	req.SetBasicAuth("token", f.token)
-	resp, err := f.client.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("GET %s: %s", u, resp.Status)
-	}
-	h := sha256.New()
-	if _, err := io.Copy(h, resp.Body); err != nil {
-		return false, err
-	}
-	want := sha256.Sum256(data)
-	return bytes.Equal(h.Sum(nil), want[:]), nil
-}
-
-func (f *forge) upload(id int64, name string, data []byte) error {
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	part, err := mw.CreateFormFile("attachment", name)
-	if err != nil {
-		return err
-	}
-	if _, err := part.Write(data); err != nil {
-		return err
-	}
-	if err := mw.Close(); err != nil {
-		return err
-	}
-	return f.do(http.MethodPost, fmt.Sprintf("/repos/%s/releases/%d/assets?name=%s", f.repo, id, url.QueryEscape(name)), mw.FormDataContentType(), &body, nil)
-}
-
-type statusError struct {
-	code int
-	msg  string
-}
-
-func (e *statusError) Error() string { return e.msg }
-
-// do makes one API request with the token and decodes a JSON answer into
-// out, when out is not nil.
-func (f *forge) do(method, path, contentType string, body io.Reader, out any) error {
-	req, err := http.NewRequest(method, f.api+path, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "token "+f.token)
-	req.Header.Set("Accept", "application/json")
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	resp, err := f.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode/100 != 2 {
-		return &statusError{resp.StatusCode, fmt.Sprintf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(answer))}
-	}
-	if out != nil {
-		return json.Unmarshal(answer, out)
-	}
-	return nil
 }

@@ -26,9 +26,10 @@
 #      CGO_LDFLAGS, linked and run with the part of every package.
 # dry-run then prints what a release would upload and tag, and stops.
 # publish (a v* tag of the workspace version, FORGEJO_RELEASE_TOKEN set)
-# then makes the forge release of v<version> hold the assets (go run
-# ./internal/release forge: created when missing, an asset with the same
-# bytes left, one with other bytes replaced while no module tag pins them)
+# then makes the forge release of v<version> hold the assets
+# (crates/forge-release, which publish-swift shares: created when missing,
+# an asset with the same bytes left, one with other bytes replaced while no
+# module tag pins them)
 # and pushes the module tag last. A module tag on the forge already must pin
 # the same checksums: its pin is the release's, and a rerun only completes
 # the assets it pins.
@@ -170,7 +171,7 @@ if [ -n "$(forge_git ls-remote "$remote" "refs/tags/$module_tag")" ]; then
     pinned=true
     echo "$module_tag is on the forge already and pins these checksums"
 fi
-step go run ./internal/release forge -tag "$tag" -pinned="$pinned" "$assets"
+step go -C "$root/crates/forge-release" run . -tag "$tag" -pinned="$pinned" "$assets"
 if [ "$pinned" = false ]; then
     git tag -a -m "The Go module crates/go/weida $tag" "$module_tag" "$commit"
     status=0
