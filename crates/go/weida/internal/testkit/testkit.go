@@ -22,6 +22,18 @@ func Must[T any](v T, err error) func(*testing.T) T {
 	}
 }
 
+// Must2 is Must for a function of two values and an error (a connect's
+// client and events): a, b := Must2(f())(t).
+func Must2[A, B any](a A, b B, err error) func(*testing.T) (A, B) {
+	return func(t *testing.T) (A, B) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, b
+	}
+}
+
 // Result is what a function run by Async returned.
 type Result[T any] struct {
 	Value T

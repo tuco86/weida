@@ -13,9 +13,9 @@ is the user's side; this file is the contract a package follows.
 | `wait.go` | `Library.Wait` (ops), `Library.Try` (tries), `Take` (tries with give-back), `Library.Access` (plain calls an op holds), `Seq` (streams as iterators) |
 | `queue.go` | `Queue`, `NewQueue`, `Serve`, `Fail`, `Cause`: request queues |
 | `tls.go` | `TLSClient`, `TLSClientFuncs`, `Library.BuildTLSClient`, `AnchorsPEM`, `IdentityPEM` |
-| `values.go` | `CString`, `OptCString`, `CStrings`, `Free`, `FreeAll`, `BytesIn`, `String`, `OptString`, `Bytes`, `List` |
+| `values.go` | `CString`, `CStringArg`, `OptCString`, `CStrings`, `Free`, `FreeAll`, `BytesIn`, `String`, `OptString`, `Bytes`, `List`, `Millis`, `OptMillis`, `Micros` |
 | `gen/` | the generator of `../include/` (below) |
-| `testkit/` | test helpers: `Must`, `Async`, `Await`, `Result`, `UntilParked` |
+| `testkit/` | test helpers: `Must`, `Must2`, `Async`, `Await`, `Result`, `UntilParked`, `Authority` |
 | `../include/` | what the C compiler sees: copies of `weida.h` and every `weida_<p>.h`, each library's generated `weida[_<p>]_go.h`, and the hand-written `weida_go_core.h` |
 
 ## A package
@@ -167,6 +167,8 @@ Go package beyond one method per function, and the helper for each:
 | a handle array in | mqtt `client_subscribe` (`const weida_mqtt_subscription *const *`) | `CallAll` |
 | a string array in | mqtt `client_unsubscribe`; weida `identity_generate_for` | `CStrings`, `FreeAll` |
 | an optional string in | NULL arguments across all libraries | `OptCString` |
+| a string argument the caller named | every library's strings in: the EINVAL of a NUL in it names the argument (`Topic holds a NUL byte`) | `CStringArg` |
+| a duration in (`_ms`, -1 none) and out (`_us`) | every library's timeouts, intervals and expiries | `Millis` (rounded to the nearest millisecond; a negative duration is EINVAL naming the argument), `OptMillis`, `Micros` |
 | a string or bytes a handle lends | `const char *x(h, size_t *len_out)`, `const uint8_t *`: every library; nng's message pointers are valid until the message changes | `String`, `OptString`, `Bytes` (copied at once) |
 | string and bytes out-parameters | zmq `option_honoured_binding` (`const char **`), `subscription_read_message_form`, `zap_request_plain_credentials` (`const uint8_t **`) | `String`, `Bytes`, read after the call's statement |
 | an owned text or bytes handle | mqtt `text`, http `text`, amqp `bytes` (`_data`, `_drop`) | `String`, `Bytes`, then the drop |
@@ -187,9 +189,11 @@ header, so its build compiles them all in one translation unit on every platform
 
 ## Tests and the combination
 
-`testkit` holds what a package's tests share: `Must(f())(t)`, `Async`/`Await`, and
-`UntilParked(t, "(*Replier).Accept", n)`, which waits until n goroutines are parked in the
-netpoller inside `Library.Wait` called from that function, so a test acts only once they wait.
+`testkit` holds what a package's tests share: `Must(f())(t)`, `Must2` for two values,
+`Async`/`Await`, `UntilParked(t, "(*Replier).Accept", n)`, which waits until n goroutines are
+parked in the netpoller inside `Library.Wait` called from that function, so a test acts only once
+they wait, and `NewAuthority`, a throwaway certificate authority made in memory whose `Issue`
+makes a server's or a client's certificate for a test's TLS peer (`IdentityPEM` as PEM).
 No helper has a time limit (`AGENTS.md`); go test's `-timeout` is the hang guard.
 
 `cmd/weida-combination` is one binary importing every package: each package adds

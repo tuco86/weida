@@ -6,7 +6,9 @@ package internal
 import "C"
 
 import (
+	"math"
 	"strings"
+	"time"
 	"unsafe"
 )
 
@@ -36,6 +38,45 @@ func OptCString[T any](l *Library, s *string) (*T, error) {
 		return nil, nil
 	}
 	return CString[T](l, *s)
+}
+
+// CStringArg is CString for the argument name: a NUL in s is the
+// library's EINVAL naming it ("Topic holds a NUL byte").
+func CStringArg[T any](l *Library, name, s string) (*T, error) {
+	if strings.IndexByte(s, 0) >= 0 {
+		return nil, l.Fail(EINVAL, name+" holds a NUL byte")
+	}
+	return (*T)(unsafe.Pointer(C.CString(s))), nil
+}
+
+// Millis is d in whole milliseconds, rounded to the nearest, for a
+// library's `_ms` argument; a negative d is the library's EINVAL naming the
+// argument name.
+func Millis(l *Library, name string, d time.Duration) (int64, error) {
+	if d < 0 {
+		return 0, l.Fail(EINVAL, name+" is negative")
+	}
+	if d > math.MaxInt64-time.Millisecond/2 {
+		return int64(d / time.Millisecond), nil
+	}
+	return int64((d + time.Millisecond/2) / time.Millisecond), nil
+}
+
+// OptMillis is Millis, -1 (R7: none) for nil: an optional duration in.
+func OptMillis(l *Library, name string, d *time.Duration) (int64, error) {
+	if d == nil {
+		return -1, nil
+	}
+	return Millis(l, name, *d)
+}
+
+// Micros is a library's `_us` value out as a duration, the longest
+// duration for one beyond it.
+func Micros(us uint64) time.Duration {
+	if us > math.MaxInt64/uint64(time.Microsecond) {
+		return math.MaxInt64
+	}
+	return time.Duration(us) * time.Microsecond
 }
 
 // Free releases what CString, OptCString or CStrings allocated; nil is
