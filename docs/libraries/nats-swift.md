@@ -47,8 +47,8 @@ answered has a window of an hour (`patient`): the window is the library's argume
 test's limit. Measured with Swift 6.4.2 and Xcode 27.2 on macOS 27.2, darwin-arm64:
 `develop.sh default` and `develop.sh ci` (nats-server 2.15.3 on `PATH`: 126 passed, none
 skipped), the integration tier under the thread sanitizer (§8), `develop.sh ios`, and the
-`swift-darwin-arm64` job at the default tier (manual run #898) and with the tier forced to `ci`
-(#903, where the 8 nats-server tests ran too, §8).
+`swift-darwin-arm64` job at the default tier (manual run #912) and with the tier forced to `ci`
+(#913, where the 8 nats-server tests ran too, §8).
 
 **Which server.** The interop tests start their own **nats-server** (2.15.3 when measured) per
 test on `127.0.0.1` at a port it chooses (`-a 127.0.0.1 -p -1`, read back from its log, readiness
@@ -275,7 +275,7 @@ a request nobody subscribed to: Python's asyncio interop test),
 `aPayloadAboveNatsServersMaxPayloadIsRefusedBeforeTheWire`,
 `theConnectionEndsWhenNatsServerGoesAway`. The suite is compiled for macOS only (a server is a
 process). It ran in the `swift-darwin-arm64` job with the tier forced to `ci` too (manual run
-#903), whose host has Homebrew's nats-server on `PATH`; where a host has none it skips, naming the
+#913), whose host has Homebrew's nats-server on `PATH`; where a host has none it skips, naming the
 ways to install one.
 
 **Against the scripted server** (`Server.swift`, over WeidaTestSupport's `Peer`, a
