@@ -1,0 +1,88 @@
+// swift-tools-version: 6.0
+// weida for Swift (docs/libraries/weida-swift.md): one package at the
+// repository root, its sources under crates/swift/weida. Every target links
+// the C module CWeida, an XCFramework of the static libweida_full.a that
+// crates/swift/weida/build-xcframework.sh builds into build/; WeidaCore is
+// what the Swift targets share (its README.md is the contract a target
+// follows).
+
+import PackageDescription
+
+let root = "crates/swift/weida"
+
+/// The protocol targets, one name per protocol library of libweida_full.a.
+/// A name `<P>` here is the product and target `Weida<P>` over WeidaCore,
+/// its sources in `Sources/Weida<P>/`, its tests (target `Weida<P>Tests`)
+/// in `Tests/Weida<P>Tests/`, and a part of WeidaCombination; the CI's job
+/// finds all of it with no edit.
+let protocols: [String] = [
+    // "MQTT",
+    // "NATS",
+    // "AMQP",
+    // "NNG",
+    // "ZMQ",
+    // "HTTP",
+]
+
+/// Each protocol's target and test target.
+let protocolTargets: [Target] = protocols.flatMap { p -> [Target] in
+    [
+        .target(
+            name: "Weida\(p)",
+            dependencies: ["WeidaCore", "CWeida"],
+            path: "\(root)/Sources/Weida\(p)"
+        ),
+        .testTarget(
+            name: "Weida\(p)Tests",
+            dependencies: [.target(name: "Weida\(p)"), "WeidaCore", "CWeida"],
+            path: "\(root)/Tests/Weida\(p)Tests"
+        ),
+    ]
+}
+
+let protocolProducts: [Product] = protocols.map { p in
+    .library(name: "Weida\(p)", targets: ["Weida\(p)"])
+}
+
+let combinationDependencies: [Target.Dependency] = ["Weida"] + protocols.map { p in
+    .target(name: "Weida\(p)")
+}
+
+let package = Package(
+    name: "Weida",
+    platforms: [.macOS(.v13), .iOS(.v16)],
+    products: [.library(name: "Weida", targets: ["Weida"])] + protocolProducts,
+    targets: [
+        .binaryTarget(name: "CWeida", path: "\(root)/build/CWeida.xcframework"),
+        // The system libraries libweida_full.a needs, as `cargo rustc -p
+        // weida-full-c --lib --crate-type staticlib -- --print
+        // native-static-libs` names them for every Apple target (`-liconv
+        // -lSystem -lc -lm`; build-xcframework.sh checks the list):
+        // libSystem, libc and libm are linked anyway.
+        .target(
+            name: "WeidaCore",
+            dependencies: ["CWeida"],
+            path: "\(root)/Sources/WeidaCore",
+            exclude: ["README.md"],
+            linkerSettings: [.linkedLibrary("iconv")]
+        ),
+        .target(name: "Weida", dependencies: ["WeidaCore", "CWeida"], path: "\(root)/Sources/Weida"),
+        // One program over every target, proving that the one archive
+        // serves them all (check.sh runs and inspects it).
+        .executableTarget(
+            name: "WeidaCombination",
+            dependencies: combinationDependencies,
+            path: "\(root)/Sources/WeidaCombination"
+        ),
+        .testTarget(
+            name: "WeidaCoreTests",
+            dependencies: ["WeidaCore", "CWeida"],
+            path: "\(root)/Tests/WeidaCoreTests"
+        ),
+        .testTarget(
+            name: "WeidaTests",
+            dependencies: ["Weida", "WeidaCore", "CWeida"],
+            path: "\(root)/Tests/WeidaTests"
+        ),
+    ] + protocolTargets
+)

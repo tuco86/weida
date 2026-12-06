@@ -96,20 +96,3 @@ public struct WeidaError: Error, Equatable, Sendable, CustomStringConvertible {
 
     public var description: String { "weida: \(message)" }
 }
-
-/// Throws `status` with the record of this thread when it is negative.
-func check(_ status: Int32) throws {
-    if status < 0 {
-        throw WeidaError(status: status)
-    }
-}
-
-/// One try's status: nil on `-WEIDA_EAGAIN` (the next try may wait), the
-/// status when it is not negative, otherwise thrown with the record.
-func pending(_ status: Int32) throws -> Int32? {
-    if status == -WEIDA_EAGAIN {
-        return nil
-    }
-    try check(status)
-    return status
-}

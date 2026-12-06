@@ -1,6 +1,7 @@
 import CWeida
 import Foundation
 import Security
+import WeidaCore
 
 /// The requesting half of Req/Rep: it dials repliers and sends them
 /// requests.
@@ -16,13 +17,11 @@ public final class Requester: Sendable {
     /// `.untrusted`. The runtime redials it when the connection is lost.
     public func connect(_ url: String) async throws {
         var op: OpaquePointer?
-        try withCString(url) { curl in
+        try Lib.withCString(url) { curl in
             try handle.call { try check(weida_requester_connect($0, curl, &op)) }
         }
         defer { weida_requester_connect_op_drop(op) }
-        _ = try await wait(owner: handle) { _ in
-            try descriptor { weida_requester_connect_op_fd(op, $0) }
-        } attempt: {
+        _ = try await Lib.wait(owner: handle, fd: { _, fd in weida_requester_connect_op_fd(op, fd) }) {
             try pending(weida_requester_connect_op_wait(op, 0))
         }
     }
@@ -38,9 +37,7 @@ public final class Requester: Sendable {
             }
         }
         defer { weida_requester_request_op_drop(op) }
-        let out: OpaquePointer = try await wait(owner: handle) { _ in
-            try descriptor { weida_requester_request_op_fd(op, $0) }
-        } attempt: {
+        let out: OpaquePointer = try await Lib.wait(owner: handle, fd: { _, fd in weida_requester_request_op_fd(op, fd) }) {
             var out: OpaquePointer?
             return try pending(weida_requester_request_op_wait(op, 0, &out)).map { _ in out! }
         }
@@ -72,13 +69,9 @@ public final class Replier: Sendable {
     /// Takes the next request as soon as its header arrives. Several tasks
     /// may accept on one replier; a cancelled accept loses nothing.
     public func accept() async throws -> IncomingRequest {
-        let out: OpaquePointer = try await wait(owner: handle) { r in
-            try descriptor { weida_replier_fd(r, $0) }
-        } attempt: {
-            try handle.call { r in
-                var out: OpaquePointer?
-                return try pending(weida_replier_accept(r, 0, &out)).map { _ in out! }
-            }
+        let out: OpaquePointer = try await handle.wait(fd: weida_replier_fd) { r in
+            var out: OpaquePointer?
+            return try pending(weida_replier_accept(r, 0, &out)).map { _ in out! }
         }
         return IncomingRequest(out)
     }
@@ -128,9 +121,7 @@ public final class IncomingRequest: Sendable {
         var op: OpaquePointer?
         try handle.consume { try check(weida_incoming_request_reply($0, cmeta, &op)) }
         defer { weida_incoming_request_reply_op_drop(op) }
-        let out: OpaquePointer = try await wait(owner: nil) { _ in
-            try descriptor { weida_incoming_request_reply_op_fd(op, $0) }
-        } attempt: {
+        let out: OpaquePointer = try await Lib.wait(owner: nil, fd: { _, fd in weida_incoming_request_reply_op_fd(op, fd) }) {
             var out: OpaquePointer?
             return try pending(weida_incoming_request_reply_op_wait(op, 0, &out)).map { _ in out! }
         }
@@ -167,16 +158,12 @@ public final class IncomingTransfer: Sendable {
     /// 0 is `.inval`.
     public func read(upTo count: Int) async throws -> Data {
         var buffer = Data(count: count)
-        let n: Int = try await wait(owner: handle) { t in
-            try descriptor { weida_incoming_transfer_fd(t, $0) }
-        } attempt: {
-            try handle.call { t in
-                var n = 0
-                let rc = buffer.withUnsafeMutableBytes {
-                    weida_incoming_transfer_read(t, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, 0, &n)
-                }
-                return try pending(rc).map { _ in n }
+        let n: Int = try await handle.wait(fd: weida_incoming_transfer_fd) { t in
+            var n = 0
+            let rc = buffer.withUnsafeMutableBytes {
+                weida_incoming_transfer_read(t, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, 0, &n)
             }
+            return try pending(rc).map { _ in n }
         }
         buffer.count = n
         return buffer
@@ -188,9 +175,7 @@ public final class IncomingTransfer: Sendable {
         var op: OpaquePointer?
         try handle.consume { try check(weida_incoming_transfer_collect($0, maxBytes, &op)) }
         defer { weida_incoming_transfer_collect_op_drop(op) }
-        let msg: OpaquePointer = try await wait(owner: nil) { _ in
-            try descriptor { weida_incoming_transfer_collect_op_fd(op, $0) }
-        } attempt: {
+        let msg: OpaquePointer = try await Lib.wait(owner: nil, fd: { _, fd in weida_incoming_transfer_collect_op_fd(op, fd) }) {
             var out: OpaquePointer?
             return try pending(weida_incoming_transfer_collect_op_wait(op, 0, &out)).map { _ in out! }
         }
@@ -222,16 +207,12 @@ public final class OutgoingTransfer: Sendable {
     /// how much it wrote; empty data writes 0. A peer that refused the
     /// payload fails it, e.g. with `.rejected`.
     public func write(_ data: Data) async throws -> Int {
-        try await wait(owner: handle) { t in
-            try descriptor { weida_outgoing_transfer_fd(t, $0) }
-        } attempt: {
-            try handle.call { t in
-                var n = 0
-                let rc = data.withUnsafeBytes {
-                    weida_outgoing_transfer_write(t, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, 0, &n)
-                }
-                return try pending(rc).map { _ in n }
+        try await handle.wait(fd: weida_outgoing_transfer_fd) { t in
+            var n = 0
+            let rc = data.withUnsafeBytes {
+                weida_outgoing_transfer_write(t, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, 0, &n)
             }
+            return try pending(rc).map { _ in n }
         }
     }
 
@@ -275,9 +256,7 @@ public final class Delivery: Sendable {
         var op: OpaquePointer?
         try handle.consume { try check(weida_delivery_delivered($0, &op)) }
         defer { weida_delivery_delivered_op_drop(op) }
-        _ = try await wait(owner: nil) { _ in
-            try descriptor { weida_delivery_delivered_op_fd(op, $0) }
-        } attempt: {
+        _ = try await Lib.wait(owner: nil, fd: { _, fd in weida_delivery_delivered_op_fd(op, fd) }) {
             try pending(weida_delivery_delivered_op_wait(op, 0))
         }
     }
@@ -303,7 +282,7 @@ public struct TransferMeta: Sendable, Equatable {
         try check(weida_transfer_meta_new(&m))
         do {
             if let contentType {
-                try withCString(contentType) { try check(weida_transfer_meta_set_content_type(m, $0)) }
+                try Lib.withCString(contentType) { try check(weida_transfer_meta_set_content_type(m, $0)) }
             }
         } catch {
             weida_transfer_meta_drop(m)
@@ -354,7 +333,7 @@ public struct IncomingMeta: Sendable, Equatable {
     /// `peerChainDER` on each call; nil when there is none. A certificate
     /// that does not parse is `.tls`.
     public func peerChain() throws -> [SecCertificate]? {
-        try peerChainDER?.map(certificate)
+        try peerChainDER?.map { try Lib.certificate($0) }
     }
 }
 
