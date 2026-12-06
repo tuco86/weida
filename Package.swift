@@ -43,7 +43,7 @@ let protocols: [String] = [
     // "AMQP",
     // "NNG",
     // "ZMQ",
-    // "HTTP",
+    "HTTP",
 ]
 
 /// Each protocol's target and test target.
