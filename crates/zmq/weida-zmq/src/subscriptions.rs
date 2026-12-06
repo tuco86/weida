@@ -361,7 +361,10 @@ impl Subscriptions {
     /// is at its count ceiling or because the prefix is longer than
     /// [`Subscriptions::max_bytes`].
     pub fn subscribe(&self, prefix: &[u8]) -> Option<bool> {
-        let mut state = self.lock();
+        self.subscribe_in(&mut self.lock(), prefix)
+    }
+
+    fn subscribe_in(&self, state: &mut State, prefix: &[u8]) -> Option<bool> {
         if prefix.len() > self.max_bytes {
             // A prefix's length is as much a peer's choice as its count, and
             // 37/ZMTP bounds neither.
@@ -393,7 +396,10 @@ impl Subscriptions {
     /// two `SUBSCRIBE`s need two `CANCEL`s, and only the second changes what
     /// a publisher sends. `None` means there was no such subscription.
     pub fn cancel(&self, prefix: &[u8]) -> Option<bool> {
-        let mut state = self.lock();
+        Self::cancel_in(&mut self.lock(), prefix)
+    }
+
+    fn cancel_in(state: &mut State, prefix: &[u8]) -> Option<bool> {
         let mut path = Vec::new();
         let node = state.find(prefix, &mut path)?;
         let count = &mut state.nodes[node].count;
@@ -478,7 +484,46 @@ impl Subscriptions {
     /// them — XSUB "SHOULD send unsubscribe requests for all subscriptions"
     /// when it closes a connection to a publisher.
     pub fn counted(&self) -> Vec<(Vec<u8>, usize)> {
+        self.counted_after(|| ())
+    }
+
+    /// Subscribes (`subscribe`) or cancels one subscription to `prefix`, as
+    /// [`Subscriptions::subscribe`] and [`Subscriptions::cancel`] do, and,
+    /// when the table took the change, runs `tell` before anyone can read the
+    /// table again.
+    ///
+    /// How a subscribing socket changes its own table: `tell` queues the
+    /// change for every publisher, and a handshake that replays the table
+    /// ([`Subscriptions::counted_after`]) then sees the change in the table
+    /// and its copy in the queue, or neither. Two steps let a handshake read
+    /// the table between them: it replayed the change, the copy queued after
+    /// its drain went out too, and the publisher counted the subscription
+    /// twice, so the socket's last cancel left it held.
+    pub(crate) fn change_telling(
+        &self,
+        subscribe: bool,
+        prefix: &[u8],
+        tell: impl FnOnce(),
+    ) -> Option<bool> {
+        let mut state = self.lock();
+        let changed = if subscribe {
+            self.subscribe_in(&mut state, prefix)
+        } else {
+            Self::cancel_in(&mut state, prefix)
+        };
+        if changed.is_some() {
+            tell();
+        }
+        changed
+    }
+
+    /// Every subscription with its count, as [`Subscriptions::counted`], read
+    /// in one step with `drain`, which takes the queued copies of changes the
+    /// table already holds: no [`Subscriptions::change_telling`] lands between
+    /// the two.
+    pub(crate) fn counted_after(&self, drain: impl FnOnce()) -> Vec<(Vec<u8>, usize)> {
         let state = self.lock();
+        drain();
         let mut out = Vec::with_capacity(state.distinct);
         state.walk(|prefix, count| out.push((prefix.to_vec(), count)));
         out

@@ -762,6 +762,83 @@ mod tests {
                 1
             );
         }
+        /// Subscribes `held`, then subscribes and cancels `churned` without
+        /// pause until the publisher has `held` — the handshake's replay has
+        /// run — or `CHURNS` pairs went by, then subscribes `last` and waits
+        /// for it: every change queued before it has then been applied.
+        async fn churn_through_the_handshake(
+            publisher: &PubSocket,
+            name: &str,
+            mut change: impl FnMut(bool, &[u8]),
+        ) {
+            const CHURNS: usize = 20_000;
+            let held = format!("{name}.held.");
+            let churned = format!("{name}.churned.");
+            let last = format!("{name}.last.");
+            change(true, held.as_bytes());
+            let mut pairs = 0;
+            while !publisher.anybody_wants(held.as_bytes()) && pairs < CHURNS {
+                change(true, churned.as_bytes());
+                change(false, churned.as_bytes());
+                pairs += 1;
+            }
+            change(true, last.as_bytes());
+            wait_for(|| publisher.anybody_wants(last.as_bytes())).await;
+            assert!(
+                !publisher.anybody_wants(churned.as_bytes()),
+                "{name}: the publisher holds a prefix the socket cancelled, \
+                 {pairs} subscribe and cancel pairs into the connection"
+            );
+        }
+        /// Claim: a subscription a subscribing socket changes while its
+        /// connection's handshake replays its table reaches the publisher as
+        /// often as the socket holds it, so the socket's last cancel leaves
+        /// the publisher holding nothing.
+        ///
+        /// The table and the queued copy of a change were two steps, and a
+        /// replay that read the table between them sent the change twice: the
+        /// publisher held a prefix the socket had cancelled, and an XPUB never
+        /// reported the cancellation. Each round connects a fresh XSUB and a
+        /// fresh SUB that subscribe and cancel without pause across their
+        /// handshakes, so the replays land among those changes.
+        #[tokio::test]
+        async fn a_subscription_changed_while_the_handshake_replays_is_counted_once() {
+            const ROUNDS: usize = 20;
+            // Its own reactor: the handshakes run while this thread churns.
+            let ctx = Context::owned(ContextConfig::default()).expect("context");
+            let publisher = PubSocket::new(&ctx).expect("pub");
+            let endpoint = "inproc://changed-while-the-handshake-replays";
+            publisher.bind(endpoint).await.expect("bind");
+            // Unbounded: a change a full queue dropped would be a loss of
+            // another kind.
+            let mut options = SocketOptions::default();
+            options.pipe.outgoing.hwm = 0;
+            options.pipe.outgoing.max_bytes = 0;
+            for round in 0..ROUNDS {
+                let mut xsub = XSubSocket::with_options(&ctx, options.clone()).expect("xsub");
+                xsub.connect(endpoint).expect("connect");
+                churn_through_the_handshake(&publisher, &format!("xsub{round}"), |on, prefix| {
+                    if on {
+                        xsub.subscribe(prefix)
+                    } else {
+                        xsub.unsubscribe(prefix)
+                    }
+                    .expect("a change");
+                })
+                .await;
+                let mut sub = SubSocket::with_options(&ctx, options.clone()).expect("sub");
+                sub.connect(endpoint).expect("connect");
+                churn_through_the_handshake(&publisher, &format!("sub{round}"), |on, prefix| {
+                    if on {
+                        sub.subscribe(prefix)
+                    } else {
+                        sub.unsubscribe(prefix)
+                    }
+                    .expect("a change");
+                })
+                .await;
+            }
+        }
         /// Claim: an XSUB's messages go upstream to every publisher and reach an
         /// XPUB's application — "SHALL send all messages to all connected
         /// publishers" meeting "inbound messages fair-queued to the

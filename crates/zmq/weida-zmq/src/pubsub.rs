@@ -158,7 +158,11 @@ impl SubSocket {
     /// and so is one it reconnects to — the set travels with the session.
     pub fn subscribe(&mut self, prefix: impl AsRef<[u8]>) -> Result<()> {
         let prefix = prefix.as_ref();
-        if self.mine.subscribe(prefix).is_none() {
+        if self
+            .mine
+            .change_telling(true, prefix, || self.announce(true, prefix))
+            .is_none()
+        {
             return Err(Error::EINVAL(
                 format!(
                     "this socket already holds its ceiling of {} distinct subscriptions",
@@ -167,7 +171,6 @@ impl SubSocket {
                 .into(),
             ));
         }
-        self.announce(true, prefix);
         Ok(())
     }
 
@@ -179,17 +182,17 @@ impl SubSocket {
     /// publisher never counted.
     pub fn unsubscribe(&mut self, prefix: impl AsRef<[u8]>) -> Result<()> {
         let prefix = prefix.as_ref();
-        match self.mine.cancel(prefix) {
+        // Told every time, not only on the last one: the publisher keeps the
+        // count, so a cancellation it does not hear about would leave its
+        // table one ahead of ours forever.
+        match self
+            .mine
+            .change_telling(false, prefix, || self.announce(false, prefix))
+        {
             None => Err(Error::EINVAL(
                 "this socket is not subscribed to that prefix".into(),
             )),
-            Some(_) => {
-                // Told every time, not only on the last one: the publisher
-                // keeps the count, so a cancellation it does not hear about
-                // would leave its table one ahead of ours forever.
-                self.announce(false, prefix);
-                Ok(())
-            }
+            Some(_) => Ok(()),
         }
     }
 
@@ -230,7 +233,8 @@ impl SubSocket {
         }
     }
 
-    /// Queues the subscription change for every current publisher.
+    /// Queues the subscription change for every current publisher, while
+    /// the table is held ([`Subscriptions::change_telling`]).
     ///
     /// The queue carries it in the `%x01`/`%x00` API form and the session
     /// puts it on the wire in this socket's [`crate::SubscriptionForm`] — so the
