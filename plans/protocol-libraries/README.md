@@ -301,9 +301,9 @@ on a pin commit (LLVM bitcode stripped, because Go 1.27 refuses it; a weida-only
 to 0.28 MiB; dry runs #879, #880); the BEAM (gate `5a312e2`, push #800) loads its C NIFs over the
 loader stubs at run time, and `publish-hex` is a dry run of nine packages (#797); the JVM wave
 (gate `42ca487`, push #766) fixed a lost wakeup in `weida-jvm-core`'s `Wait` and made closing any
-socket of a running zmq proxy end it with ENOTSOCK (`Device::closer()`, `Closer::closed()`). Next:
-the release `0.1.0-alpha.19` (**Release** below). The todo list a director keeps: per wave, its
-WPs, then "docs pass, gate, push, green".
+socket of a running zmq proxy end it with ENOTSOCK (`Device::closer()`, `Closer::closed()`). The
+work is complete and released as `0.1.0-alpha.19` (**Release** below). The todo list a director
+keeps: per wave, its WPs, then "docs pass, gate, push, green".
 
 **Release (2026-12-06).** `v0.1.0-alpha.18` (release commit `0188f1f`, `-dev` bump `3ca06b8`)
 stays partial. Its tag pipeline #926 passed every job `publish` waits on, and `publish` put 12
@@ -324,7 +324,14 @@ asserts what the width costs a publish, with no wall-clock comparison (5701168);
 shared Python machinery, every C pointer taken through `held`, sync waits sliced at 100 ms on every
 platform (844c546); the combination step installs its wheels without uv's cache, which served a
 stale `-dev` wheel (43d4fc3). Decision (run policy 2 and 6): alpha.18 stays as it is, and
-`0.1.0-alpha.19` is cut as the completion of the final release.
+`0.1.0-alpha.19` is cut as the completion of the final release. `v0.1.0-alpha.19` (release commit
+`169de59`, `-dev` bump `28c9885`; the `publish-swift` dry run #967 built the bytes `release.sh
+prepare` pinned) completes it: tag pipeline #969 passed every job `publish` waits on; `publish` put
+all 20 crates on crates.io at 0.1.0-alpha.19 (four of them new, within crates.io's burst of five);
+`publish-npm` put all 8 packages on npm (`weida-native-full`, `weida-amqp`, `weida-http`,
+`weida-mqtt`, `weida-nats`, `weida-nng`, `weida-zmq`, `weida`, `latest` on each; the existing token
+created the seven new ones); `publish-pypi` put only `weida` 0.1.0a19 (its four wheels) on PyPI.
+`go-linux-amd64` failed on a Go amqp test (B-413), which skipped `publish-go`. No rerun was needed.
 
 **Where decisions are recorded.** Decision 0049 (§4.11 for the Go wave, §4.12 for the Swift wave);
 `docs/c/implementing.md` (the core, the reference crate, "What the other libraries found",
@@ -358,39 +365,52 @@ its listening socket closed on return; the Go, JVM and Swift refused-dial tests 
 context down first, as Python, JavaScript and BEAM did. B-410 `weida-zmq-c`'s XPUB forwarding test
 waits on a hard 5 s limit. B-411 (read from the code only) a raw subscription sent through
 `XSubSocket::send` before a handshake may be dropped by the handshake's replay. B-412 crates.io's
-new-crate rate limit stops `publish` for a release with more than five new crates. Done: B-404 a
-Python `drop()` racing a call's way into C (release fixes, 844c546); B-405
+new-crate rate limit stops `publish` for a release with more than five new crates. B-413 the Go
+amqp test `TestAReceiverWaitingForAMessageDoesNotLockItsGrantAway` lost its connection in #969; it
+blocks `publish-go` on a rerun. Done: B-404 a Python `drop()` racing a call's way into C (release
+fixes, 844c546); B-405
 `weida_nats_headers_set_status` took 1000 to 65535 (Go wave, 4306800); B-409 a zmq split could
 take a delivered send's result away (Swift wave, aae9c5d). Not filed: `weida-zmq`'s optional `zmq`
 dependency is reported unused by cargo's `unused_dependencies` lint under `libzmq-interop`.
 
-**Release blockers to settle with the owner** (vault index in `skill://infra`). Each CI secret
-below goes into `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and is granted
-`["tag v*"]` in the CI's `ci.toml`. PyPI: `PYPI_TOKEN` is scoped to the project `weida` only, so
-`weida-native-full` and the six `weida-<p>` distributions need an account-wide token or
-per-project tokens (a new project needs a first upload by an account-scoped token). npm: the token
-is granular read/write on all packages of `tuco86` and expires 2027-02-02; whether it may create
-the seven new packages (`weida-native-full`, `weida-<p>`; all free on 2026-12-05) is untested.
-Maven Central (`publish-maven`): a Sonatype Central Portal account; the namespace
-`net.doodleshnookie` verified by a DNS TXT record on `doodleshnookie.net`; an OpenPGP signing key
-whose public key is on keys.openpgp.org or keyserver.ubuntu.com; a Portal user token; the secrets
-`MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` (the token's two halves), `MAVEN_SIGNING_KEY`
-(the ASCII-armored secret key) and `MAVEN_SIGNING_PASSPHRASE`. Hex (`publish-hex`): a hex.pm user
-account (the first publish of a name makes that user its owner) and an API key with `api:write`
-as `HEX_API_KEY`; risk: `weida_native_full`'s tarball, both Linux `libweida_full`, is 14.13 MiB of
-hex.pm's 16 MiB per package (#792, #794; `crates/beam/shared/README.md`, "Publishing"), so
-`libweida_full` can grow by less than 2 MiB before it stops fitting (ways out: per-platform
-packages or a smaller release profile). Go and Swift (`publish-go`, `publish-swift`, both through
-`crates/forge-release`): a Forgejo token of the bot `zeughaus` with `write:repository` as
-`FORGEJO_RELEASE_TOKEN`, which serves both jobs (`FORGEJO_NPM_TOKEN` is `write:package` only). An
-owner decision for both: the forge repository `tuco86/weida` is private (an anonymous request gets
-a 404), and the Go module with its release assets, like the Swift package (SwiftPM clones the
-repository and fetches the asset URL), needs anonymous access; the routes are to make the forge
-repository public, or to publish from the GitHub copy (a module path and package URL change and a
-GitHub token; today the owner pushes the GitHub tags by hand). No darwin Go archives: no job
-builds them. The Swift release needs `crates/swift/weida/release.sh prepare` on atik before the
-release commit (`AGENTS.md`, "Version cycle"). A publish job whose secrets are missing fails at the
-release and is reported to the owner, who reruns it with `ci_rerun` once they exist (run policy 3).
+**What the remaining publish jobs need from the owner** (vault index in `skill://infra`). Each CI
+secret goes into `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and is granted
+`["tag v*"]` in the CI's `ci.toml`.
+
+- `publish-pypi` uploaded `weida` and was refused at the first new distribution: "403 Invalid API
+  Token: project-scoped token is not valid for project: 'weida-amqp'". `PYPI_TOKEN` is scoped to
+  the project `weida`; `weida-native-full`, `weida-mqtt`, `weida-nats`, `weida-amqp`, `weida-nng`,
+  `weida-zmq` and `weida-http` need an account-wide token (a new project's first upload needs one;
+  per-project tokens can replace it afterwards).
+- `publish-maven`: "secret MAVEN_CENTRAL_USERNAME is not granted for tag v0.1.0-alpha.19". It
+  needs a Sonatype Central Portal account; the namespace `net.doodleshnookie` verified by a DNS TXT
+  record on `doodleshnookie.net`; an OpenPGP signing key whose public key is on keys.openpgp.org
+  or keyserver.ubuntu.com; a Portal user token; the secrets `MAVEN_CENTRAL_USERNAME` and
+  `MAVEN_CENTRAL_PASSWORD` (the token's two halves), `MAVEN_SIGNING_KEY` (the ASCII-armored secret
+  key) and `MAVEN_SIGNING_PASSPHRASE`.
+- `publish-hex`: "secret HEX_API_KEY is not granted for tag v0.1.0-alpha.19". It needs a hex.pm
+  user account (the first publish of a name makes that user its owner) and an API key with
+  `api:write` as `HEX_API_KEY`. Risk: `weida_native_full`'s tarball, both Linux `libweida_full`,
+  is 14.13 MiB of hex.pm's 16 MiB per package (#792, #794; `crates/beam/shared/README.md`,
+  "Publishing"), so `libweida_full` can grow by less than 2 MiB before it stops fitting (ways out:
+  per-platform packages or a smaller release profile).
+- `publish-swift`: "secret FORGEJO_RELEASE_TOKEN is not granted for tag v0.1.0-alpha.19";
+  `publish-go` was skipped behind `go-linux-amd64` and needs the same token. Both run through
+  `crates/forge-release` with a Forgejo token of the bot `zeughaus` with `write:repository` as
+  `FORGEJO_RELEASE_TOKEN` (`FORGEJO_NPM_TOKEN` is `write:package` only). An owner decision for
+  both: the forge repository `tuco86/weida` is private (an anonymous request gets a 404), and the
+  Go module with its release assets, like the Swift package (SwiftPM clones the repository and
+  fetches the asset URL), needs anonymous access; the routes are to make the forge repository
+  public, or to publish from the GitHub copy (a module path and package URL change and a GitHub
+  token; today the owner pushes the GitHub tags by hand). No darwin Go archives: no job builds
+  them.
+- npm needs nothing; its token expires 2027-02-02.
+
+Then `ci_rerun` of #969 runs the tag's pipeline again, pinned to `169de59`, and each publish job
+leaves out what its registry already has (all of crates.io and npm, PyPI's `weida`); `publish-go`
+also needs `go-linux-amd64` to pass in that run (B-413). This directory stays until those publish
+jobs have run, then goes, as the note at the top of this README says (decision 0049 keeps what
+stays true).
 
 **How the director ran the work** (keep doing this):
 
