@@ -470,6 +470,9 @@ const (
 type peer struct {
 	port     uint16
 	listener net.Listener
+	// accepting is closed once the accepting goroutine returned, after
+	// which no connection is added to done.
+	accepting chan struct{}
 
 	mu         sync.Mutex
 	failures   []error
@@ -490,8 +493,9 @@ func startTLSPeer(t *testing.T, mode tlsMode, config *tls.Config, script func(*p
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &peer{port: uint16(l.Addr().(*net.TCPAddr).Port), listener: l}
+	p := &peer{port: uint16(l.Addr().(*net.TCPAddr).Port), listener: l, accepting: make(chan struct{})}
 	go func() {
+		defer close(p.accepting)
 		for {
 			conn, err := l.Accept()
 			if err != nil {
@@ -544,11 +548,18 @@ func (p *peer) serve(conn net.Conn, mode tlsMode, config *tls.Config, script fun
 	script(&pconn{c: conn, r: bufio.NewReader(conn)})
 }
 
-// ok waits until every script ran to its end and fails the test on what
-// one raised.
+// finish stops accepting and waits until every script ran to its end.
+func (p *peer) finish() {
+	p.listener.Close()
+	<-p.accepting
+	p.done.Wait()
+}
+
+// ok stops the peer, waits until every script ran to its end and fails the
+// test on what one raised.
 func (p *peer) ok(t *testing.T) {
 	t.Helper()
-	p.done.Wait()
+	p.finish()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, err := range p.failures {
@@ -556,9 +567,10 @@ func (p *peer) ok(t *testing.T) {
 	}
 }
 
-// seen is what the TLS layer saw of each client, once every script ran.
+// seen is what the TLS layer saw of each client, once the peer stopped and
+// every script ran.
 func (p *peer) seen() ([]tls.ConnectionState, []error) {
-	p.done.Wait()
+	p.finish()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]tls.ConnectionState{}, p.handshakes...), append([]error{}, p.tlsErrors...)
