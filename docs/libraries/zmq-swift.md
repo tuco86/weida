@@ -52,8 +52,10 @@ JavaScript package's `crates/js/weida-zmq/test/integration/pyzmq_peer.py` (one J
 frames as hex; the Go package copied it, this target runs it where it is), under `uv run --offline
 --no-project --with pyzmq python`, or the command `WEIDA_ZMQ_PYTHON` names. `--offline` keeps the
 suite off the network: pyzmq comes from uv's cache, which `uv run --no-project --with pyzmq python -c
-'import zmq'` fills. Where no Python imports zmq (the CI, plan README §7 B-400), the suite is skipped
-naming that command; the CURVE tests also skip for a libzmq without CURVE.
+'import zmq'` fills. Where no Python imports zmq (the CI's Linux images, plan README §7 B-400), the
+suite is skipped naming that command; the CURVE tests also skip for a libzmq without CURVE. The
+`swift-darwin-arm64` job runs on atik's host, whose uv cache holds pyzmq, so the CI runs the interop
+suite on its `ci` tier.
 
 ### 1.1 How the target is built
 
@@ -295,9 +297,16 @@ disagreed.
 Measured with Swift 6.4.2 and Xcode 27.2 on macOS 27.2, darwin-arm64 (Apple M4 Pro): `develop.sh
 default`, `develop.sh ci` (uv's cache holding pyzmq 27.3.0 over libzmq 4.3.5 with CURVE: all 104
 tests passed, none skipped), the whole target's tests under the thread sanitizer (`swift test
---sanitize=thread --filter WeidaZMQTests` with `WEIDA_INTEGRATION=1`: all passed, no report),
-`develop.sh ios`, and the `swift-darwin-arm64` job at the default tier (manual run #904) and with the
-tier forced to `ci` (#905; there the interop suite skips, no pyzmq, B-400). Out-pointer reads (a
+--sanitize=thread --filter WeidaZMQTests` with `WEIDA_INTEGRATION=1`: five runs passed, no report;
+its timing found two races in the tests, both fixed in the tests: a send whose wait is suspended
+has not yet taken its socket, so a test that needs the socket held waits until a plain call finds
+it held, `untilHeld`; and the capture of `anXSubXPubProxyWithACaptureSocket` is a PUB that dropped
+the subscription crossing the proxy before the trace's own subscription arrived, so the trace now
+receives a probe before the proxy starts),
+`develop.sh ios`, and the `swift-darwin-arm64` job at the default tier (manual run #914) and with the
+tier forced to `ci` (#915: both tiers, the interop suite included, and the iOS build of the test
+target, which an earlier run, #905, failed to compile until `InteropTests.swift` became macOS only).
+Out-pointer reads (a
 publish's counts, a disconnect's, a device's, a shutdown's number, a peer's credentials, a routing
 key's flag, a report's `Sent`) are each a statement after the call. Not ported: the Python suite's
 wall-clock bounds (`AGENTS.md`; each test keeps what it is about without one), the tests of a
