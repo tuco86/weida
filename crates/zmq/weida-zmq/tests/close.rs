@@ -1,5 +1,6 @@
 //! A closed socket: every send and receive on it is `ENOTSOCK`, and one
-//! parked on it when it closes ends with `ENOTSOCK` at the close.
+//! parked on it when it closes ends with `ENOTSOCK` at the close; so does a
+//! device that holds it, whichever way the device uses it.
 //!
 //! libzmq's answer for a call on a closed socket, and the one that lets a
 //! thread parked in a receive be stopped from another: its `close()` ends
@@ -13,9 +14,9 @@ use std::task::Poll;
 
 use futures::poll;
 use weida_zmq::{
-    Context, ContextConfig, DealerSocket, MonitorEvent, MonitorEvents, Multipart, PairSocket,
-    PubSocket, PullSocket, PushSocket, RepSocket, ReqSocket, Result, RouterSocket, SubSocket,
-    XPubSocket, XSubSocket,
+    CONTROL_PAUSE, CONTROL_STATISTICS, Context, ContextConfig, DealerSocket, MonitorEvent,
+    MonitorEvents, Multipart, PairSocket, PubSocket, PullSocket, PushSocket, RepSocket, ReqSocket,
+    Result, RouterSocket, SubSocket, XPubSocket, XSubSocket, proxy, proxy_steerable,
 };
 
 fn context() -> Context {
@@ -242,4 +243,131 @@ async fn a_closer_does_not_keep_its_socket_alive() {
     drop(pull);
     assert_eq!(ctx.socket_count(), 0);
     closer.close();
+}
+
+/// Claim: a wait for the close ends at the close, at once on a socket that
+/// is closed already, and at the drop of a socket that is let go instead of
+/// closed, without keeping it alive.
+#[tokio::test]
+async fn a_wait_for_the_close_ends_at_the_close_or_the_drop() {
+    let ctx = context();
+    let pull = PullSocket::new(&ctx).expect("pull");
+    let closer = pull.closer();
+    let mut closed = pin!(closer.closed());
+    assert!(poll!(closed.as_mut()).is_pending(), "the socket is open");
+    pull.close();
+    assert!(poll!(closed.as_mut()).is_ready(), "the close ends the wait");
+    assert!(
+        poll!(pin!(closer.closed())).is_ready(),
+        "a wait after the close ends at once"
+    );
+    drop(pull);
+
+    let push = PushSocket::new(&ctx).expect("push");
+    let closer = push.closer();
+    let mut closed = pin!(closer.closed());
+    assert!(poll!(closed.as_mut()).is_pending(), "the socket is open");
+    drop(push);
+    assert_eq!(ctx.socket_count(), 0, "the wait keeps nothing alive");
+    assert!(poll!(closed.as_mut()).is_ready(), "the drop ends the wait");
+}
+
+/// Claim: a running proxy ends with `ENOTSOCK` at the close of any of its
+/// sockets, whichever way it uses the socket: the frontend it only writes to
+/// (a PUSH), the backend it reads (a PULL) and the capture socket it writes
+/// a copy to only when a message passes. The proxy used to wait on the
+/// sockets it reads alone, so the close of one it only writes to went
+/// unseen and the proxy ran on.
+#[tokio::test]
+async fn a_proxy_ends_when_any_of_its_sockets_is_closed() {
+    let ctx = context();
+    for end in ["frontend", "backend", "capture"] {
+        let mut frontend = PushSocket::new(&ctx).expect("push");
+        frontend
+            .bind(&format!("inproc://close-proxy-{end}-front"))
+            .await
+            .expect("bind");
+        let mut backend = PullSocket::new(&ctx).expect("pull");
+        backend
+            .bind(&format!("inproc://close-proxy-{end}-back"))
+            .await
+            .expect("bind");
+        let mut capture = PushSocket::new(&ctx).expect("push");
+        let closer = match end {
+            "frontend" => frontend.closer(),
+            "backend" => backend.closer(),
+            _ => capture.closer(),
+        };
+        let mut device = pin!(proxy(&mut frontend, &mut backend, Some(&mut capture)));
+        assert!(poll!(device.as_mut()).is_pending(), "the device runs");
+        closer.close();
+        let Poll::Ready(ended) = poll!(device.as_mut()) else {
+            panic!("the close of the {end} must end the device");
+        };
+        refused(ended);
+    }
+}
+
+/// Claim: a steerable proxy ends with `ENOTSOCK` at the close of any of its
+/// four sockets, and a paused one at the close of the backend it reads
+/// while running and does not read while paused.
+#[tokio::test(start_paused = true)]
+async fn a_steerable_proxy_ends_when_any_of_its_sockets_is_closed() {
+    let ctx = context();
+    let cases = [
+        ("frontend", false),
+        ("backend", false),
+        ("capture", false),
+        ("control", false),
+        ("backend", true),
+    ];
+    for (n, (end, paused)) in cases.into_iter().enumerate() {
+        let mut frontend = PushSocket::new(&ctx).expect("push");
+        let mut backend = PullSocket::new(&ctx).expect("pull");
+        let mut capture = PushSocket::new(&ctx).expect("push");
+        let mut control = PairSocket::new(&ctx).expect("pair");
+        let endpoint = format!("inproc://close-steered-{n}");
+        control.bind(&endpoint).await.expect("bind");
+        let mut steer = PairSocket::new(&ctx).expect("pair");
+        steer.connect(&endpoint).expect("connect");
+        let closer = match end {
+            "frontend" => frontend.closer(),
+            "backend" => backend.closer(),
+            "capture" => capture.closer(),
+            _ => control.closer(),
+        };
+        let mut device = pin!(proxy_steerable(
+            &mut frontend,
+            &mut backend,
+            Some(&mut capture),
+            &mut control
+        ));
+        assert!(poll!(device.as_mut()).is_pending(), "the device runs");
+        if paused {
+            // The reply to a STATISTICS sent after the PAUSE says that the
+            // device read the PAUSE: it reads its control socket in order.
+            for command in [CONTROL_PAUSE, CONTROL_STATISTICS] {
+                steer
+                    .send(Multipart::single(command.to_vec()))
+                    .await
+                    .expect("steer");
+            }
+            weida_testkit::within(
+                "the paused device answers",
+                weida_testkit::EXPECTED,
+                async {
+                    tokio::select! {
+                        ended = device.as_mut() => panic!("the device ended: {ended:?}"),
+                        reply = steer.recv() => reply.expect("the statistics"),
+                    }
+                },
+            )
+            .await;
+        }
+        closer.close();
+        let Poll::Ready(ended) = poll!(device.as_mut()) else {
+            panic!("the close of the {end} must end the device (paused: {paused})");
+        };
+        refused(ended);
+    }
 }
