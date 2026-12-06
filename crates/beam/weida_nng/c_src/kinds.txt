@@ -1,0 +1,65 @@
+# The C handle types the NIF hands out, without the weida_nng_ prefix
+# (crates/beam/shared/README.md, "Kind tables"). A socket's and a context's
+# readiness descriptor is its _recv_fd (a PUB or PUSH socket has none: it
+# never receives); an op's is its _fd. The values the NIF builds or copies
+# out within one call (socket, endpoint and TLS options, a context
+# configuration, a raw message, pipe infos, a dialler, a listener, a
+# subscriptions snapshot) are dropped in that call and are no kind.
+context
+context_shutdown_op
+pipe_queue
+pipe_event
+device_op
+req_socket
+req_socket_dial_op
+req_socket_listen_op
+req_socket_send_op
+req_ctx
+req_ctx_send_op
+rep_socket
+rep_socket_dial_op
+rep_socket_listen_op
+rep_socket_send_op
+rep_ctx
+rep_ctx_send_op
+push_socket
+push_socket_dial_op
+push_socket_listen_op
+push_socket_send_op
+pull_socket
+pull_socket_dial_op
+pull_socket_listen_op
+pub_socket
+pub_socket_dial_op
+pub_socket_listen_op
+sub_socket
+sub_socket_dial_op
+sub_socket_listen_op
+pair0_socket
+pair0_socket_dial_op
+pair0_socket_listen_op
+pair0_socket_send_op
+pair1_socket
+pair1_socket_dial_op
+pair1_socket_listen_op
+pair1_socket_send_op
+surveyor_socket
+surveyor_socket_dial_op
+surveyor_socket_listen_op
+surveyor_socket_send_op
+surveyor_ctx
+surveyor_ctx_send_op
+respondent_socket
+respondent_socket_dial_op
+respondent_socket_listen_op
+respondent_socket_send_op
+respondent_ctx
+respondent_ctx_send_op
+bus_socket
+bus_socket_dial_op
+bus_socket_listen_op
+raw_socket
+raw_socket_dial_op
+raw_socket_listen_op
+raw_socket_send_op
+raw_socket_send_to_op
