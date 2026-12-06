@@ -12,6 +12,7 @@ let parts: [(name: String, run: () async throws -> String)] = [
     ("weida", weidaPart),
     ("mqtt", mqttPart),
     ("amqp", amqpPart),
+    ("nng", nngPart),
 ]
 
 var failed = false
