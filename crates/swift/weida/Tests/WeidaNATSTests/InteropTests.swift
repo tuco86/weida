@@ -74,13 +74,17 @@ final class NatsServer: @unchecked Sendable {
         return NatsServer(port: port, process: process)
     }
 
-    /// Kills the server and waits for it.
+    /// Kills the server. It does not wait for the exit: `waitUntilExit()`
+    /// on a thread of the cooperative pool, in a task that suspended since
+    /// the process started and with other tasks running, can miss the exit
+    /// and wait for ever (two concurrent runs of this suite hung so in
+    /// `stop()`), and Foundation reaps the process itself. A test that needs
+    /// the server gone awaits what its going ends (a connection's end).
     func stop() {
         guard process.isRunning else {
             return
         }
         kill(process.processIdentifier, SIGKILL)
-        process.waitUntilExit()
     }
 }
 

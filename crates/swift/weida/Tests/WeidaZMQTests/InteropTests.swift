@@ -79,6 +79,8 @@ final class PyzmqPeer: @unchecked Sendable {
     private let input: FileHandle
     private var lines: AsyncLineSequence<FileHandle.AsyncBytes>.AsyncIterator
     private var closed = false
+    /// The exit status once the peer exited (`terminationHandler`).
+    private let exited = Box<Int32?>(nil)
 
     init() throws {
         let stdin = Pipe()
@@ -88,6 +90,8 @@ final class PyzmqPeer: @unchecked Sendable {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.standardError
+        let exited = self.exited
+        process.terminationHandler = { exited.value = $0.terminationStatus }
         try process.run()
         input = stdin.fileHandleForWriting
         lines = stdout.fileHandleForReading.bytes.lines.makeAsyncIterator()
@@ -108,14 +112,17 @@ final class PyzmqPeer: @unchecked Sendable {
         return answer
     }
 
-    /// Ends the peer process.
+    /// Ends the peer process and waits for its exit, through its
+    /// termination handler: `waitUntilExit()` on a thread of the cooperative
+    /// pool, in a task that suspended since the process started, can miss
+    /// the exit and wait for ever (WeidaNATSTests hung so).
     func close() async throws {
         if !closed {
             closed = true
             try await request(["op": "close"])
         }
         try input.close()
-        process.waitUntilExit()
+        try await until { exited.value != nil }
     }
 
     func socket(_ kind: String) async throws -> Foreign {
