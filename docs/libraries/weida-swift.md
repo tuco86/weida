@@ -159,12 +159,18 @@ weida alone about 0.21 MiB.
    381 under the toolchain's source before, and no path of the workspace), writes the
    XCFramework's `Info.plist` with its libraries and keys sorted (`xcodebuild
    -create-xcframework` lists the slices in an order of its own), and `xcframework.py zip` writes
-   the entries in path order with a fixed date and fixed modes. Measured: two builds from scratch,
-   one in this worktree and one in a fresh clone at another path, both gave 97,316,495 B with the
-   checksum `4bfcbfb72b4c9c42c71696e8dac0bd7cbf37969989e8a1782198b33b3d227365`. The bytes depend
-   on the toolchain (`rust-toolchain.toml`) and Xcode: `prepare` runs on the machine the CI's
-   darwin-arm64 jobs run on, and before the tag, a dry run of `publish-swift` (`run_jobs`) on the
-   prepared tree must find the pinned checksum in its own build.
+   the entries in path order with a fixed date and fixed modes. Measured (2026-12-06, rustc
+   1.100.1, Xcode 27.2, `0.1.0-alpha.18-dev`): two builds from scratch, one in a worktree and one
+   in a fresh clone at another path, and the CI's build in its own workspace, cargo home and
+   target directory (dry run #890), all gave 97,316,495 B with the checksum
+   `4bfcbfb72b4c9c42c71696e8dac0bd7cbf37969989e8a1782198b33b3d227365`. A rehearsal of a release
+   commit (a scratch clone bumped to `0.1.0-alpha.18`, `release.sh prepare`, never committed)
+   pinned 97,318,869 B, `05a326339d19b3c4cb2d85a4cca2721a966113e8cd83bd27a8d12d11f62209e1`, and
+   the CI's dry run of that tree (#894) built the same bytes; with one digit of the pin changed,
+   the dry run fails before the consumer test. The bytes depend on the toolchain
+   (`rust-toolchain.toml`) and Xcode: `prepare` runs on the machine the CI's darwin-arm64 jobs
+   run on, and before the tag, a dry run of `publish-swift` (`run_jobs`) on the prepared tree
+   must find the pinned checksum in its own build.
 4. **At the tag** the job checks the tag against the workspace version, refuses a `-dev` version,
    builds the zip and fails unless its checksum is the one `Package.swift` names; runs the
    consumer test; and then makes the forge release of the tag hold the asset

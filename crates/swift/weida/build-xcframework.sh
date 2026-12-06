@@ -87,9 +87,10 @@ log=$(mktemp)
 trap 'rm -f "$log" "$log.status"' EXIT
 for t in $targets; do
     # cargo replays the note of a fresh build, so it is there every time.
-    { (cd "$root" && cargo rustc --color never --release --locked -p weida-full-c --lib \
-        --crate-type staticlib --target "$t" -- --print native-static-libs) 2>&1
-        echo $? >"$log.status"; } | tee "$log"
+    { status=0
+        (cd "$root" && cargo rustc --color never --release --locked -p weida-full-c --lib \
+            --crate-type staticlib --target "$t" -- --print native-static-libs) 2>&1 || status=$?
+        echo "$status" >"$log.status"; } | tee "$log"
     [ "$(cat "$log.status")" = 0 ] || exit 1
     printed=$(sed -n 's/^note: native-static-libs: //p' "$log")
     if [ "$printed" != "$native_libs" ]; then
