@@ -5,7 +5,6 @@ import "C"
 
 import (
 	"fmt"
-	"math"
 	"time"
 
 	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
@@ -696,11 +695,7 @@ func SplitShared(filter string) (Shared, bool, error) {
 // cString is s as a C string for one call, or the ErrInval naming the
 // argument when s holds a NUL, which C would see cut short.
 func cString(name, s string) (*C.char, error) {
-	p, err := internal.CString[C.char](lib, s)
-	if err != nil {
-		return nil, lib.Fail(internal.EINVAL, name+" holds a NUL byte")
-	}
-	return p, nil
+	return internal.CStringArg[C.char](lib, name, s)
 }
 
 // withOptString calls set with s as a C string, NULL for "" (none).
@@ -747,27 +742,15 @@ func flag(b bool) C.int {
 // millis is d in whole milliseconds, rounded, for the option name; a
 // negative duration is ErrInval.
 func millis(name string, d time.Duration) (int64, error) {
-	if d < 0 {
-		return 0, lib.Fail(internal.EINVAL, name+" is negative")
-	}
-	if d > math.MaxInt64-time.Millisecond/2 {
-		return int64(d / time.Millisecond), nil
-	}
-	return int64((d + time.Millisecond/2) / time.Millisecond), nil
+	return internal.Millis(lib, name, d)
 }
 
 // optionalMillis is millis, -1 (the ABI's none, R7) for nil.
 func optionalMillis(name string, d *time.Duration) (int64, error) {
-	if d == nil {
-		return -1, nil
-	}
-	return millis(name, *d)
+	return internal.OptMillis(lib, name, d)
 }
 
 // micros is a duration of the ABI's microseconds.
 func micros(us C.uint64_t) time.Duration {
-	if uint64(us) > math.MaxInt64/uint64(time.Microsecond) {
-		return math.MaxInt64
-	}
-	return time.Duration(us) * time.Microsecond
+	return internal.Micros(uint64(us))
 }

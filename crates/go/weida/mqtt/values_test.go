@@ -6,7 +6,6 @@ package mqtt
 
 import (
 	"errors"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -188,26 +187,6 @@ func TestEmptyBytesAreNotNone(t *testing.T) {
 	// length 0 for an empty value.
 	if bytesIn(nil) != nil || bytesIn([]byte{}) == nil {
 		t.Error("nil and empty bytes cross as the same pointer")
-	}
-}
-
-func TestMillisecondsRoundNotTruncate(t *testing.T) {
-	for d, want := range map[time.Duration]int64{
-		400 * time.Microsecond: 0, 600 * time.Microsecond: 1, 1500 * time.Millisecond: 1500,
-		math.MaxInt64: math.MaxInt64 / int64(time.Millisecond),
-	} {
-		if got := must(millis("x", d))(t); got != want {
-			t.Errorf("%v: %d ms, want %d", d, got, want)
-		}
-	}
-}
-
-func TestNoneIsTheABIsNone(t *testing.T) {
-	if got := must(optionalMillis("x", nil))(t); got != -1 {
-		t.Errorf("nil: %d", got)
-	}
-	if got := must(optionalMillis("x", duration(0)))(t); got != 0 {
-		t.Errorf("0: %d", got)
 	}
 }
 

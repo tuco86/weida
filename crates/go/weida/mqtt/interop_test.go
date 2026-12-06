@@ -642,13 +642,6 @@ func TestClosingAClientEndsItsPendingWaitsWithClosed(t *testing.T) {
 	}
 }
 
-// must2 is must for a connect's two values.
 func must2[A, B any](a A, b B, err error) func(*testing.T) (A, B) {
-	return func(t *testing.T) (A, B) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a, b
-	}
+	return testkit.Must2(a, b, err)
 }
