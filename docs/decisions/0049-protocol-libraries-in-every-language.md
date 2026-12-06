@@ -375,6 +375,116 @@ Taken under the run policy (§4.5 rule 6) while WP-50 was built:
    thread, `weida-zmq-retry`, started at its first use, for the retry of a plain call on a held
    socket (B-402 in [BACKLOG.md](../BACKLOG.md)).
 
+### 4.10 What the BEAM wave decided
+
+Taken under the run policy (§4.5 rule 6) while WP-60 was built:
+
+1. **NIFs in C over the loader stubs, the library chosen by the loader rule in Erlang.** Every
+   OTP application with natives is a NIF in C that links no weida library and includes its
+   library's stub `<library>_dyn.h`. Its module's `on_load` asks `weida_core_loader:paths/3` for
+   the NIF and the C library (`libweida_full` of `weida_native_full` when that application is in
+   the code path at exactly the application's version, else the application's own
+   `priv/<platform>/lib<library>`) and passes the library's path as the `load_info` of
+   `erlang:load_nif/2`; the NIF's load callback opens it through the stub, and a refusal (a
+   library of another version) is `on_load`'s failure `{error, {weida_library, Message}}`, logged
+   whole ([crates/beam/shared/README.md](../../crates/beam/shared/README.md), "The loader rule").
+   Each application is a rebar3 project of its own with a `_checkouts/` link to `weida_core`,
+   not an umbrella, and its version is computed when it compiles, never committed. Reason: §4.3's
+   loader rule for the BEAM, where a NIF can only be told where its library is through
+   `load_info`; an umbrella would put every application into every test run, so weida's tests
+   would open `weida_native_full`'s library instead of their own; and a committed version would
+   make every release commit touch the BEAM applications (§4.8 item 1).
+2. **`weida_core` is the one shared Erlang library, an application of its own.**
+   `crates/beam/weida_core` (pure Erlang, no natives) holds the wait loop (`wait/4`, `take/4`,
+   `op/4`), the give-back of a result a process took but cannot hand on (`give_back/3` over the
+   NIF's `keep/2`), the delivery of a handle's results as messages (`deliver/5`, `stop/1`), the
+   request queues a guard process serves to the answering process (`serve/6`, with `cause/2`
+   reading the exit reason it noted), the client TLS terms (`weida_core_tls`) and the loader
+   (`weida_core_loader`); every application requires it at its own version. Reason: as §4.9
+   item 1, a protocol application must not depend on `weida`, which would pull `libweida`
+   (§4.2 rule 3), and a node holds one module per name, so the JavaScript wave's copies in every
+   package (§4.8 item 3) would collide as Java classes do.
+3. **One C side every NIF compiles in, and an application contract the CI discovers.**
+   `crates/beam/shared/c_src/` holds the NIF's load callback and error term (`shared.c`), the
+   handle resource with waiting, results kept for the next take and attachments (`waiting.c`:
+   `select/3`, `keep/2`, `attach/2`), and the client TLS builder over the core's
+   `<lib>_tls_client_*` (`tls.c`); each NIF's build compiles them in, every name hidden, so two
+   NIFs in one process never bind to each other's symbols. The kind tables are generated from
+   each application's `c_src/kinds.txt` by `tools/kinds.escript` under the rule of
+   `Kinds.java` (§4.9 item 4). Every directory of `crates/beam/` with a `src/<app>.app.src` is an
+   application, which the beam jobs build, test, smoke, package and combine and `publish-hex`
+   publishes, so no CI job names one. Reason: §4.2 rule 3 and §4.8 item 3 for the BEAM.
+4. **Every waiting function takes a trailing timeout and waits in `receive`; no waiter thread.**
+   A waiting function takes the timeout last, in milliseconds or `infinity`, and 0 tries once;
+   every C call passes `timeout_ms = 0`, and on `again` the process waits in `receive` while
+   `enif_select` watches a duplicate of the handle's descriptor in the VM's own poller, a FIFO
+   of waiters per handle ([libraries/weida-beam.md](../libraries/weida-beam.md) §4). No NIF call
+   blocks a scheduler; the one dirty call is `weida_zmq`'s `split/2`, whose C function blocks
+   while an op holds the socket, made only when none of the package's own does. Where the
+   library has a deadline of its own (a NATS request's window, libzmq's `ZMQ_RCVTIMEO`), it and
+   the caller's timeout stay apart by code. Reason: a waiting process is the BEAM's future, so
+   one surface serves what Python splits into asyncio and `sync`; and the VM's poller already
+   watches descriptors, so the waiter thread each JavaScript and JVM package runs (§4.8 item 5,
+   §4.9 item 9) has no counterpart.
+5. **Streams by call and as messages, and a receive that gives up loses nothing.** A stream is
+   read by a call that returns `eof` at its end (as `file:read/2`) and, as Python's `async for`,
+   by a `*_deliver(Handle, Pid)` that sends each result to a process until its end or the
+   matching stop. A receive that times out, or whose process is killed, leaves its take in the
+   library for the next one, and a result taken in the instant a wait timed out or a delivery
+   stopped goes back to its handle (`keep/2`), which the next take returns first: `keep/2` wakes
+   every take waiting on the handle, and a take's `select/3` answers `ready` while a result is
+   kept, both under the handle's mutex, so the lost wakeup `weida-jvm-core`'s `Wait` had cannot
+   happen. Reason: as §4.9 item 8, a try that gives up leaves the library's take in flight
+   (R3a); and a mailbox is the BEAM's stream.
+6. **The library's callbacks are messages to a process.** MQTT's authenticator, NATS's signers
+   and NNG's pipe events are processes given by pid or registered name: a guard process
+   (`weida_core:serve/6`) takes each request from the library's queue and sends it as a message,
+   the answer comes from any process, and an answering process that exits refuses what it held
+   and every later request, its exit reason the failure's `cause` (Python's `__cause__`). The
+   queue is an attachment of the handle it serves (MQTT's connect op and then its client, NATS's
+   connect op, NNG's socket), so it ends with that handle. Reason: a callback inside the NIF's
+   wait would run on a scheduler; a message lets the answer come from a process that blocks or
+   delegates.
+7. **One error map per failure, `kind` the Python class name.** A failure of a protocol
+   application is `{error, #{kind, code, message, ...}}`: `kind` the name of the Python
+   package's exception class as an atom, `code` the R9 code as a snake_case atom, `message` the
+   library's text, and the thread-local record's fields where they apply, read in the NIF call
+   that failed; a term of the wrong shape raises `badarg` before C is called. `weida` keeps the
+   map of [0046](0046-how-each-language-binds-libweida.md)'s binding, with `code` and no `kind`,
+   and `{error, timeout}`. Reason: §4.8 item 4 and §4.9 item 7 for Erlang, where a caller
+   matches on `#{kind := 'NoResponders'}` as Python catches `NoResponders`.
+8. **`drop/1` is the release, the collector the fallback, and a protocol's goodbye a function of
+   its own.** `drop/1` releases a handle of any kind at once and ends its waits with `closed`; a
+   handle no live code refers to is collected and dropped, a socket closed and what it has not
+   sent gone, so a caller holds a handle while it needs it
+   ([crates/beam/shared/README.md](../../crates/beam/shared/README.md), "Handles and the garbage
+   collector"). The orderly end is a function of the protocol's name (`client_disconnect`,
+   `connection_close`, `server_close`, NNG's `socket_close/1`), and ZeroMQ's `close/1` is
+   `zmq_close`. A wait of an operation holds its connection until it ends (R3b), as Python's
+   does; the JavaScript and JVM packages end it with the connection's drop (B-403 in
+   [BACKLOG.md](../BACKLOG.md)). Reason: as §4.9 item 6, releasing must not wait on a peer; and
+   Erlang's liveness is exact, so the collector's contract is said once, as the JVM's
+   phantom-reference reaper and the npm packages' finalizers say theirs.
+9. **Hex through `weida_hex`, a tool of the repository's own over hex_core.** `publish-hex`
+   builds, checks and publishes every application as one Hex package of its name with
+   `crates/beam/shared/hex/` (`weida_hex`, over hex_core, Hex's own library), in the check order
+   (`weida_core`, `weida_native_full`, the protocol applications, `weida`); each requires its
+   weida dependencies at exactly its own version, `weida_native_full` optional; licenses
+   `["MIT", "Apache-2.0"]`, the SPDX identifiers of the workspace's `MIT OR Apache-2.0`; and a
+   manual run is the dry run. Reason: rebar3_hex takes a package's dependencies from its lock,
+   where a checkout dependency is refused and none can be optional, so it can express neither
+   `weida_native_full` as optional, which the loader rule needs, nor a package whose
+   dependencies are not on Hex yet, which every dry run before the first release is.
+10. **The natives are prebuilt in `priv/<platform>/`, for linux-amd64 and linux-arm64 only.**
+    A package carries each platform's NIF and C library as the beam jobs built them, and its
+    `c_src/build.sh` is the check that `priv/<platform>/` is there, so an installed package needs
+    no Rust and no C compiler. No job builds darwin-arm64 natives (macOS runs by hand), so no
+    package carries them, and Windows has no BEAM job (§4.4 answer 7). Reason: Hex has no
+    platform-specific packages, so one package carries every platform; and the platforms are the
+    ones the wave's jobs cover. The cost is size against hex.pm's 16 MiB per package:
+    `weida_native_full`, two `libweida_full`, is 14.13 MiB
+    ([crates/beam/shared/README.md](../../crates/beam/shared/README.md), "Publishing").
+
 ## 5. Follow-ups
 
 The work packages of `plans/protocol-libraries/` (deleted when the work is done):

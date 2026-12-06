@@ -27,7 +27,7 @@ across phases. A phase is `done`, `partial` (its row says what is missing) or `n
 | 7 | Broker clustering | not started | Nothing is built. `weida-raft` is the consensus transport it will use. |
 | 8 | Web binding | not started | Nothing is built. |
 | 9 | Standalone foreign-protocol libraries | partial | All six libraries with codecs, fuzzing and interop; the NATS interop is written and not run. |
-| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android for `weida` and the six protocol libraries (JNI libraries that open their C library the same way, jars carrying their natives and an AAR each); Erlang/Elixir, Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
+| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android for `weida` and the six protocol libraries (JNI libraries that open their C library the same way, jars carrying their natives and an AAR each); Erlang/Elixir for `weida` and the six protocol libraries (NIFs that open their C library the same way, OTP applications carrying their natives prebuilt); Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
 | 11 | CLI and administration | partial | The `weida` binary with `serve`, `request`, `send` and `sub`; no broker or cluster inspection. |
 | 12 | Documentation/site/stabilization | partial | [GUIDE.md](GUIDE.md) and the website, which lives in its own repository ([0033](decisions/0033-the-website-moves-out.md)). |
 
@@ -471,15 +471,33 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   and as an AAR.
 - weida for Erlang and Elixir (`crates/beam/weida`) is an OTP application built with rebar3:
   a NIF written in C against `weida.h` and the module `weida` on top, `:weida` from Elixir
-  ([libraries/weida-beam.md](libraries/weida-beam.md)). Every NIF call tries with
-  `timeout_ms = 0` and none is dirty; on `again` the calling process queues on the handle and
-  waits in `receive`, the head of each handle's FIFO of waiters selected with
-  `enif_select_read` on the VM's own duplicate of the descriptor. The selection is stopped
-  whenever no process waits, so an idle handle is destructed by the garbage collector like any
-  resource, and each waiter is monitored. Failures are `{error, Map}` with the R9 code as an
-  atom; a passed timeout is `{error, timeout}`. The `beam-linux-*` jobs build the NIF against
-  the handed-on `libweida`, run the EUnit unit tests and the Elixir smoke in-process, and on
-  the nightly and tags the QUIC tests and the QUIC smoke.
+  ([libraries/weida-beam.md](libraries/weida-beam.md)). It links no library: it includes the
+  loader stub `weida_dyn.h` and opens, in its load callback, the path its `on_load` passes as
+  the `load_info` of `erlang:load_nif/2`: `libweida_full` of the application
+  `weida_native_full` when that is in the code path at the same version, else the `libweida`
+  in its own `priv/<platform>/`. Every NIF call tries with `timeout_ms = 0` and none is dirty;
+  on `again` the calling process queues on the handle and waits in `receive`, the head of each
+  handle's FIFO of waiters selected with `enif_select_read` on the VM's own duplicate of the
+  descriptor. The selection is stopped whenever no process waits, so an idle handle is
+  destructed by the garbage collector like any resource, and each waiter is monitored.
+  Failures are `{error, Map}` with the R9 code as an atom; a passed timeout is
+  `{error, timeout}`. That infrastructure (the waits, results given back to their handle,
+  deliveries as messages, request queues served to a process, the client TLS terms, the loader
+  rule) is the application `weida_core`, beside the C helpers of `crates/beam/shared` that
+  every NIF compiles in, and the protocol libraries have OTP applications of the same shape over
+  it, `weida_mqtt`, `weida_amqp`, `weida_nats`, `weida_nng`, `weida_zmq` and `weida_http`
+  (`crates/beam/weida_<p>`): each a NIF over its `libweida_<p>`, the Python package's API in
+  Erlang idiom with a trailing timeout on every waiting function, streams by call and as
+  messages, the Python package's callbacks as messages to a process, and one error map whose
+  `kind` is the Python class name. Every application keeps the application contract of
+  `crates/beam/shared` (its build, the handle-kind tables generated from its `c_src/kinds.txt`,
+  the test helpers), by which the CI finds it, so no job names an application: the
+  `beam-linux-*` jobs build every application against the libraries `c-abi-linux-*` handed on
+  and run its EUnit unit tests and its Elixir smoke in-process, on the nightly and tags also its
+  integration tests, its full smoke, its package compiled without `WEIDA_LIB_DIR` in a fresh
+  directory with its smoke, and the combination of every application on one `libweida_full`;
+  `publish-hex` publishes every application to Hex with the natives of both Linux architectures
+  in `priv/<platform>/`.
 - weida for Go (`crates/go/weida`) is a cgo package against `weida.h` with `libweida` linked
   statically: the `c-abi-linux-*` jobs build `libweida.a` with `cargo rustc --crate-type
   staticlib` and hand it on in `lib-static/` ([libraries/weida-go.md](libraries/weida-go.md)).
@@ -517,7 +535,9 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
 Python, JavaScript, the JVM, Erlang/Elixir, Go and Swift
 ([0046](decisions/0046-how-each-language-binds-libweida.md)). The JVM packages are not run on
 an Android device or emulator nor by any macOS or Windows job, and are not on Maven Central
-until the owner's Central Portal account exists: `publish-maven` runs as a dry run.
+until the owner's Central Portal account exists: `publish-maven` runs as a dry run. The
+Erlang/OTP applications run on macOS by hand only and on no Windows job, and are not on Hex
+until the owner's hex.pm account and its API key exist: `publish-hex` runs as a dry run.
 weida for Go is not run on macOS, and no tag of this repository names its module. weida for
 Swift is built and linked for iOS but not run on a device or simulator, and its XCFramework is
 not published.
