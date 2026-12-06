@@ -773,6 +773,28 @@ Taken under the run policy (§4.5 rule 6) while WP-80 was built:
     keychain; macOS 15). The suites that start processes or need that material are compiled for
     macOS only. Reason: §4.2 rule 3 for the tests; the reference target's scripted peer and TLS
     material were what the other targets' tests needed, as `WeidaCore` is for their sources.
+19. **An op is counted with its start, and a consuming call waits for the counted ops.**
+    `WeidaCore` counts an op in the same hold of the handle's lock as the attempt that starts it
+    (`Handle.startOp`), so no call finds the op started and not yet counted; a call that consumes
+    the handle while ops may run on it waits for the counted ops to end before each attempt
+    (`Handle.accessIdle`). `WeidaZMQ` starts its sends and binds with `startOp` and splits with
+    `accessIdle`. Reason: the library lets go of a socket before the op's own wait has taken its
+    result, and consuming the handle ends every wait suspended on it, so a split that landed in
+    that gap ended the send's wait with `.closed`, and a send whose message was delivered threw
+    `ENOTSOCK` (1 in 35 full integration runs; [BACKLOG.md](../BACKLOG.md) B-409). The library
+    letting go is no signal that the op's result was taken; only the Swift side knows that.
+20. **A test kills a peer process without `waitUntilExit()` after a suspension.** A Foundation
+    `Process` killed by a task that suspended on the cooperative pool since `run()` can miss its
+    exit in `waitUntilExit()`, which then spins its run loop for good: two concurrent runs of
+    `WeidaNATSTests` hung so in 1 in 80, and 8 such tasks reproduced it in every one of 5 tries
+    within 2,400 stops, where a wait with no suspension since `run()`, a wait on a thread of its
+    own or the `terminationHandler` never did. So the test helpers kill a peer without waiting
+    (nats-server; Foundation reaps it, and a test that needs it gone awaits its connection's end)
+    or await the exit status the `terminationHandler` records (pyzmq's peer, fe2o3's), and keep
+    `waitUntilExit()` only right after `run()` (`TLSMaterial`, the pynng and pyzmq probes).
+    Reason: a hung test ends only at the CI job's budget, and the hang sits in Foundation's
+    `-[NSConcreteTask waitUntilExit]`, which the package cannot change, so its tests avoid that
+    wait after a suspension (250eed6).
 
 ## 5. Follow-ups
 
