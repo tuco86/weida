@@ -27,7 +27,7 @@ package final class RequestQueue<L: Library, Request: Sendable>: @unchecked Send
     package let handle: Handle<L>
     private let fd: Readiness
     private let receive: (OpaquePointer, UnsafeMutablePointer<OpaquePointer?>) -> Int32
-    private let make: (OpaquePointer) -> Request
+    private let make: (OpaquePointer, RequestQueue<L, Request>) -> Request
     private let refuse: (Request) -> Void
 
     private let lock = NSLock()
@@ -37,13 +37,15 @@ package final class RequestQueue<L: Library, Request: Sendable>: @unchecked Send
     /// The queue of `handle`, with its readiness function (`<p>_<q>_fd`),
     /// its receive (`<p>_<q>_recv` with `timeout_ms = 0`: a status, and with
     /// 0 the request, or NULL once every asking side is gone), the target's
-    /// request object made from a received pointer, and its refusal of a
-    /// request (ignoring the ECLOSED of one answered already).
+    /// request object made from a received pointer and this queue (which a
+    /// request refused for a cause of the caller's own records it on,
+    /// `fail`), and its refusal of a request (ignoring the ECLOSED of one
+    /// answered already).
     package init(
         handle: Handle<L>,
         fd: @escaping Readiness,
         receive: @escaping (OpaquePointer, UnsafeMutablePointer<OpaquePointer?>) -> Int32,
-        make: @escaping (OpaquePointer) -> Request,
+        make: @escaping (OpaquePointer, RequestQueue<L, Request>) -> Request,
         refuse: @escaping (Request) -> Void
     ) {
         self.handle = handle
@@ -121,7 +123,7 @@ package final class RequestQueue<L: Library, Request: Sendable>: @unchecked Send
             guard try L.pending(status) != nil else {
                 return nil
             }
-            return out.map { .request(make($0)) } ?? .end
+            return out.map { .request(make($0, self)) } ?? .end
         }
     }
 
