@@ -23,6 +23,7 @@ from weida_zmq._handle import Handle
 from weida_zmq._native import ffi, lib
 from weida_zmq._ops import Spec
 from weida_zmq._values import MonitorEvent
+from weida_zmq._wait import held
 
 SERVE_PAIR = Spec("weida_zmq_monitor_serve_pair_op", "weida_zmq_monitor_serve_pair")
 
@@ -52,8 +53,7 @@ class MonitorBase(Handle):
 
     def _attempt(self):
         out = ffi.new("weida_zmq_monitor_event **")
-        ptr = self._p()
-        return out, telling_the_library_apart(lambda ms: lib.weida_zmq_monitor_recv(ptr, ms, out))
+        return out, telling_the_library_apart(lambda ms: held(lib.weida_zmq_monitor_recv, self, ms, out))
 
     def _keep(self, ptr) -> None:
         if ptr != ffi.NULL:

@@ -41,6 +41,7 @@ from weida_http._values import (
     scheme_of,
     version_of,
 )
+from weida_http._wait import held
 
 _U64 = 2**64 - 1
 
@@ -82,9 +83,6 @@ class Context:
         context = object.__new__(cls)
         context._core = other._core
         return context
-
-    def _p(self):
-        return self._core._p()
 
     def __repr__(self) -> str:
         return "Context()"
@@ -133,7 +131,7 @@ class BodyBase(Tries):
     def content_length(self) -> Optional[int]:
         """The length the sender declared, or `None` where it declared none."""
         out = ffi.new("uint64_t *")
-        return out[0] if check(lib.weida_http_body_reader_content_length(self._p(), out)) else None
+        return out[0] if check(held(lib.weida_http_body_reader_content_length, self, out)) else None
 
     @property
     def trailers(self) -> Optional[Fields]:
@@ -141,7 +139,7 @@ class BodyBase(Tries):
         that ended with none (a chunked one with an empty trailer section)
         has an empty `Fields`."""
         out = ffi.new("weida_http_field_list **")
-        if check(lib.weida_http_body_reader_trailers(self._p(), out)):
+        if check(held(lib.weida_http_body_reader_trailers, self, out)):
             return read_fields(out[0])
         return None
 
@@ -153,7 +151,7 @@ class BodyBase(Tries):
         prefix = b"".join(self._kept)
         if len(prefix) > cap:
             raise build(lib.WEIDA_HTTP_ETOO_LARGE, f"the body is longer than {cap} bytes", maximum=cap)
-        return Op.start(_ops.COLLECT, self._p(), cap - len(prefix)), prefix, cap
+        return held(Op.start, _ops.COLLECT, self, cap - len(prefix)), prefix, cap
 
     def _finished_read(self, results: tuple, prefix: bytes) -> bytes:
         self._kept.clear()
@@ -176,7 +174,7 @@ class _HasBody:
     def _take_body(self, take) -> BodyBase:
         if self._body is None:
             out = ffi.new("weida_http_body_reader **")
-            check(take(self._p(), out))  # type: ignore[attr-defined]
+            check(held(take, self, out))  # type: ignore[attr-defined]
             self._body = self._body_class(out[0], self)
         return self._body
 
@@ -230,14 +228,14 @@ class OpenRequestBase(Handle):
 
     def _write_op(self, data: Any) -> Op:
         pointer, length = byte_args(binary("data", data))
-        return Op.start(_ops.OPEN_WRITE, self._p(), pointer, length)
+        return held(Op.start, _ops.OPEN_WRITE, self, pointer, length)
 
     def _finish_op(self, trailers: Any) -> Op:
         fields = coerce_fields("trailers", trailers)
         if fields is None:
-            return Op.start(_ops.OPEN_FINISH, self._p())
+            return held(Op.start, _ops.OPEN_FINISH, self)
         with native_fields(fields) as ptr:
-            return Op.start(_ops.OPEN_FINISH_TRAILERS, self._p(), ptr)
+            return held(Op.start, _ops.OPEN_FINISH_TRAILERS, self, ptr)
 
     def __repr__(self) -> str:
         return "OpenRequest()"
@@ -266,10 +264,10 @@ class ClientBase(Handle):
         context = _context(context)
         out = ffi.new("weida_http_client **")
         if options is None:
-            check(lib.weida_http_client_new(context._p(), ffi.NULL, out))
+            check(held(lib.weida_http_client_new, context._core, ffi.NULL, out))
         else:
             with options._native() as native:
-                check(lib.weida_http_client_new(context._p(), native, out))
+                check(held(lib.weida_http_client_new, context._core, native, out))
         super().__init__(out[0], lib.weida_http_client_drop, context)
 
     def _request_op(self, method: Any, url: Any, headers: Any, body: Any) -> Op:
@@ -277,14 +275,14 @@ class ClientBase(Handle):
         data = None if body is None else binary("body", body)
         pointer, length = byte_args(data)
         with native_fields(fields) as native:
-            return Op.start(
-                _ops.REQUEST, self._p(), c_string("method", method), _url_text(url), native, pointer, length
+            return held(
+                Op.start, _ops.REQUEST, self, c_string("method", method), _url_text(url), native, pointer, length
             )
 
     def _open_op(self, method: Any, url: Any, headers: Any) -> Op:
         fields = coerce_fields("headers", headers)
         with native_fields(fields) as native:
-            return Op.start(_ops.OPEN, self._p(), c_string("method", method), _url_text(url), native)
+            return held(Op.start, _ops.OPEN, self, c_string("method", method), _url_text(url), native)
 
     def __repr__(self) -> str:
         return "Client()"
@@ -306,14 +304,14 @@ class BodyWriterBase(Handle):
 
     def _write_op(self, data: Any) -> Op:
         pointer, length = byte_args(binary("data", data))
-        return Op.start(_ops.WRITE, self._p(), pointer, length)
+        return held(Op.start, _ops.WRITE, self, pointer, length)
 
     def _finish_op(self, trailers: Any) -> Op:
         fields = coerce_fields("trailers", trailers)
         if fields is None:
-            return Op.start(_ops.FINISH, self._p())
+            return held(Op.start, _ops.FINISH, self)
         with native_fields(fields) as ptr:
-            return Op.start(_ops.FINISH_TRAILERS, self._p(), ptr)
+            return held(Op.start, _ops.FINISH_TRAILERS, self, ptr)
 
     def __repr__(self) -> str:
         return "BodyWriter()"
@@ -352,7 +350,7 @@ class ExchangeBase(_HasBody, Handle):
         """The responder, taken once (`Closed` the second time), released
         when the caller lets go of it."""
         out = ffi.new("weida_http_responder **")
-        check(lib.weida_http_exchange_take_responder(self._p(), out))
+        check(held(lib.weida_http_exchange_take_responder, self, out))
         return ffi.gc(out[0], lib.weida_http_responder_drop)
 
     def _respond_bytes_op(self, status: Any, headers: Any, body: Any) -> Op:
@@ -398,10 +396,10 @@ class ServerBase(Tries):
         context = _context(context)
         out = ffi.new("weida_http_server **")
         if options is None:
-            check(lib.weida_http_server_new(context._p(), ffi.NULL, out))
+            check(held(lib.weida_http_server_new, context._core, ffi.NULL, out))
         else:
             with options._native() as native:
-                check(lib.weida_http_server_new(context._p(), native, out))
+                check(held(lib.weida_http_server_new, context._core, native, out))
         super().__init__(out[0], lib.weida_http_server_drop, context)
 
     def _decode(self, ptr) -> Any:
@@ -410,11 +408,11 @@ class ServerBase(Tries):
     def _bind_op(self, spec, address: Any, tls: Optional[ServerTls]) -> Op:
         addr = c_string("address", address if isinstance(address, str) else _join(address))
         if spec is _ops.BIND_TCP:
-            return Op.start(spec, self._p(), addr)
+            return held(Op.start, spec, self, addr)
         if not isinstance(tls, ServerTls):
             raise TypeError("tls is a weida_http.ServerTls")
         with tls._native() as native:
-            return Op.start(spec, self._p(), addr, native)
+            return held(Op.start, spec, self, addr, native)
 
     @staticmethod
     def _bound(results: tuple) -> Address:
@@ -426,7 +424,7 @@ class ServerBase(Tries):
                 lib.weida_http_text_drop(ptr)
 
     def _close_op(self) -> Op:
-        return Op.start(_ops.CLOSE, self._p())
+        return held(Op.start, _ops.CLOSE, self)
 
     def __repr__(self) -> str:
         return "Server()"

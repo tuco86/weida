@@ -6,6 +6,7 @@ import pytest
 import weida_nats
 from weida_nats import _options, sync
 from weida_nats._native import lib
+from weida_nats._wait import held
 
 PREFIX = "weida_nats_connection_options_set_"
 
@@ -110,12 +111,12 @@ def test_every_keyword_with_a_valid_value_builds():
         }
     )
     assert signer is None
-    assert lib.weida_nats_connection_options_credentials_kind(handle._p()) == lib.WEIDA_NATS_CREDENTIALS_NONE
+    assert held(lib.weida_nats_connection_options_credentials_kind, handle) == lib.WEIDA_NATS_CREDENTIALS_NONE
 
 
 def test_an_echo_of_none_sends_nothing():
     handle, _ = _options.native({"echo": None})
-    assert lib.weida_nats_connection_options_validate(handle._p()) == 0
+    assert held(lib.weida_nats_connection_options_validate, handle) == 0
 
 
 class TestCredentials:
@@ -124,7 +125,7 @@ class TestCredentials:
 
     def kind(self, **options):
         handle, signer = _options.native(options)
-        return lib.weida_nats_connection_options_credentials_kind(handle._p()), signer
+        return held(lib.weida_nats_connection_options_credentials_kind, handle), signer
 
     def test_none_is_the_default(self):
         assert self.kind() == (lib.WEIDA_NATS_CREDENTIALS_NONE, None)

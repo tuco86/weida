@@ -24,7 +24,7 @@ from weida_nng._errors import Closed, check
 from weida_nng._handle import Handle
 from weida_nng._native import ffi, lib
 from weida_nng._values import PROTOCOL_NAMES, _Value
-from weida_nng._wait import call_sync, in_thread, proactor
+from weida_nng._wait import call_sync, held, in_thread, proactor
 
 _ROLES = {lib.WEIDA_NNG_ROLE_DIAL: "dial", lib.WEIDA_NNG_ROLE_LISTEN: "listen"}
 _KINDS = {
@@ -212,12 +212,12 @@ class PipeEventsBase(Handle):
     def dropped(self) -> int:
         """The told events (`add_post`, `rem_post`) not queued because the queue
         held `WEIDA_NNG_PIPE_QUEUE_CAPACITY` of them unread."""
-        return lib.weida_nng_pipe_queue_dropped(self._p())
+        return held(lib.weida_nng_pipe_queue_dropped, self)
 
     def close(self) -> None:
         """Removes the gate from its socket, then drops the queue: a queue
         dropped while installed would reject every new pipe."""
-        if self._ptr is None:
+        if self._pointer_closed:
             return
         detach, self._detach = self._detach, None
         if detach is not None:
@@ -226,8 +226,7 @@ class PipeEventsBase(Handle):
 
     def _attempt(self):
         out = ffi.new("weida_nng_pipe_event **")
-        ptr = self._p()
-        return out, (lambda ms: lib.weida_nng_pipe_queue_recv(ptr, ms, out))
+        return out, (lambda ms: held(lib.weida_nng_pipe_queue_recv, self, ms, out))
 
     def _next(self, timeout: Optional[float]) -> PipeEvent:
         """The next event, blocking for at most `timeout` seconds (`None` waits
@@ -251,7 +250,7 @@ class PipeEventsBase(Handle):
             else:
                 await self._waiters().wait(attempt)
         except asyncio.CancelledError:
-            if self._ptr is None:
+            if self._pointer_closed:
                 # `close()` ends the waiters of the queue by cancelling them:
                 # a stream that was closed under a waiting iteration is over,
                 # which is not the cancellation of the task awaiting it.

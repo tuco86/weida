@@ -25,13 +25,9 @@ from weida._enums import (
     ProducerNaming,
     ReportMode,
 )
-from weida._errors import Closed, check
+from weida._errors import check
 from weida._native import ffi, lib
-from weida._wait import Waiters
-
-
-def _closed() -> Closed:
-    return Closed(103, "the object was dropped, spent or consumed")
+from weida._wait import Owner, Waiters, held
 
 
 def _text(getter: Callable, handle) -> Optional[str]:
@@ -133,35 +129,32 @@ def _c_names(caller: str, names) -> Tuple[list, object]:
 
 
 def _of(name: str, value, cls):
-    """The handle of `value`, which must be a `cls`."""
+    """`value`, which must be a `cls`, for `held` to pass as its handle."""
     if not isinstance(value, cls):
         raise TypeError(f"{name} is a weida.{cls.__name__}")
-    return value._p()
+    return value
 
 
-class _Handle:
+class _Handle(Owner):
     """One C handle (R5): released by the garbage collector or `drop()`,
     and refused with `Closed` once dropped or consumed, without calling C.
-    `_parent` keeps whatever the handle was made from alive."""
+    Every C call takes it through `held`, so a drop on another thread waits
+    for the calls in flight (`_wait.Owner`). `_parent` keeps whatever the
+    handle was made from alive."""
 
     _fd_of: Optional[Callable] = None
 
     def __init__(self, ptr, drop: Callable, parent: object = None) -> None:
-        self._ptr = ffi.gc(ptr, drop)
+        Owner.__init__(self, ffi.gc(ptr, drop), ffi.release)
         self._parent = parent
         self._waiting: Optional[Waiters] = None
-
-    def _p(self):
-        if self._ptr is None:
-            raise _closed()
-        return self._ptr
 
     def fileno(self) -> int:
         """The readiness descriptor (R11)."""
         if self._fd_of is None:
             raise TypeError(f"{type(self).__name__} has no readiness descriptor")
         out = ffi.new("int64_t *")
-        check(type(self)._fd_of(self._p(), out))
+        check(held(type(self)._fd_of, self, out))
         return out[0]
 
     def _waiters(self) -> Waiters:
@@ -170,23 +163,22 @@ class _Handle:
         return self._waiting
 
     def _consume(self):
-        """Detaches the pointer for a C function that consumes it (R6)."""
-        ptr = self._p()
+        """The pointer, for a C function that consumes it (R6): every later
+        call is refused, and the finalizer releases nothing."""
         if self._waiting is not None:
             self._waiting.close()
-        self._ptr = None
+        ptr = self._take_pointer()
         # Detaches the destructor in place; the pointer stays usable.
         ffi.gc(ptr, None)
         return ptr
 
     def drop(self) -> None:
-        """Releases the handle now, with Rust's `Drop` effects (R1)."""
-        if self._ptr is None:
-            return
+        """Releases the handle, with Rust's `Drop` effects (R1): every later
+        call raises `Closed`. The C handle goes now, or once the calls other
+        threads have in flight on it return."""
         if self._waiting is not None:
             self._waiting.close()
-        ptr, self._ptr = self._ptr, None
-        ffi.release(ptr)
+        self._drop_pointer()
 
     def __enter__(self):
         return self
@@ -470,7 +462,7 @@ class Trust(_Handle):
 
     def add_pin(self, fingerprint: str) -> "Trust":
         """Pins a `sha256:` fingerprint; returns this trust."""
-        check(lib.weida_trust_add_pin(self._p(), fingerprint.encode()))
+        check(held(lib.weida_trust_add_pin, self, fingerprint.encode()))
         return self
 
     def add_anchor(self, anchor) -> "Trust":
@@ -485,19 +477,19 @@ class Trust(_Handle):
             )
         pem = certificate_pem(anchor)
         data = ffi.from_buffer("uint8_t[]", pem)
-        check(lib.weida_trust_add_anchor(self._p(), data, len(data)))
+        check(held(lib.weida_trust_add_anchor, self, data, len(data)))
         return self
 
     def add_anchor_file(self, file) -> "Trust":
         """Trusts the PEM anchors in `file` (`str`, `bytes` or `os.PathLike`),
         read at each dial; returns this trust."""
-        check(lib.weida_trust_add_anchor_file(self._p(), path(file)))
+        check(held(lib.weida_trust_add_anchor_file, self, path(file)))
         return self
 
     def is_empty(self) -> bool:
         """Whether this trust holds no pin and no anchor, so it accepts only
         what each dialled address names."""
-        return check(lib.weida_trust_is_empty(self._p())) == 1
+        return check(held(lib.weida_trust_is_empty, self)) == 1
 
     @classmethod
     def _wrap(cls, ptr) -> "Trust":
@@ -573,14 +565,14 @@ class Identity(_Handle):
     def fingerprint(self) -> str:
         """The public-key fingerprint, `sha256:` text."""
         out = ffi.new("char **")
-        check(lib.weida_identity_fingerprint(self._p(), out))
+        check(held(lib.weida_identity_fingerprint, self, out))
         return ffi.string(out[0]).decode()
 
     def certificate_pem(self) -> bytes:
         """The certificate chain as PEM, leaf first, without the key; read
         anew on every call."""
         out = ffi.new("weida_pem **")
-        check(lib.weida_identity_certificate_pem(self._p(), out))
+        check(held(lib.weida_identity_certificate_pem, self, out))
         return _pem_take(out[0], False)
 
     def to_pem(self) -> bytearray:
@@ -589,7 +581,7 @@ class Identity(_Handle):
         (`pem[:] = bytes(len(pem))`); every other copy is the caller's to
         wipe."""
         out = ffi.new("weida_pem **")
-        check(lib.weida_identity_to_pem(self._p(), out))
+        check(held(lib.weida_identity_to_pem, self, out))
         return _pem_take(out[0], True)
 
     def certificates(self) -> List[bytes]:
@@ -664,7 +656,7 @@ class IdentitySource(_Made):
         """A source that holds `identity` (copied) for good; `Tls` when its
         material does not read."""
         out = ffi.new("weida_identity_source **")
-        check(lib.weida_identity_source_from_identity(_of("identity", identity, Identity), out))
+        check(held(lib.weida_identity_source_from_identity, _of("identity", identity, Identity), out))
         return cls._wrap(out[0])
 
     @classmethod
@@ -681,7 +673,7 @@ class IdentitySource(_Made):
         """A source starting at `identity` that the application renews with
         `update`, `report_failure` and `report_handoff_stolen`."""
         out = ffi.new("weida_identity_source **")
-        check(lib.weida_identity_source_external(_of("identity", identity, Identity), out))
+        check(held(lib.weida_identity_source_external, _of("identity", identity, Identity), out))
         return cls._wrap(out[0])
 
     @classmethod
@@ -717,38 +709,38 @@ class IdentitySource(_Made):
     def current(self) -> Identity:
         """The identity the source holds now, a copy."""
         out = ffi.new("weida_identity **")
-        check(lib.weida_identity_source_current(self._p(), out))
+        check(held(lib.weida_identity_source_current, self, out))
         return Identity._wrap(out[0])
 
     def fingerprint(self) -> str:
         """The fingerprint of the current identity, `sha256:` text."""
         buffer = ffi.new("char[]", lib.WEIDA_FINGERPRINT_LEN + 1)
-        check(lib.weida_identity_source_fingerprint(self._p(), buffer, len(buffer)))
+        check(held(lib.weida_identity_source_fingerprint, self, buffer, len(buffer)))
         return ffi.string(buffer).decode()
 
     def update(self, identity: Identity) -> None:
         """Replaces the identity (copied); the next handshake presents it."""
-        check(lib.weida_identity_source_update(self._p(), _of("identity", identity, Identity)))
+        check(held(lib.weida_identity_source_update, self, _of("identity", identity, Identity)))
 
     def report_failure(self, reason: str) -> None:
         """Reports a failed renewal: a `RENEWAL_FAILED` event with `reason`."""
-        check(lib.weida_identity_source_report_failure(self._p(), _c_string("reason", reason)))
+        check(held(lib.weida_identity_source_report_failure, self, _c_string("reason", reason)))
 
     def report_handoff_stolen(self) -> None:
         """Reports that another holder took the identity over: a
         `HANDOFF_STOLEN` event."""
-        check(lib.weida_identity_source_report_handoff_stolen(self._p()))
+        check(held(lib.weida_identity_source_report_handoff_stolen, self))
 
     def reload(self) -> bool:
         """Checks a `files` source's files now; whether the identity changed.
         Always `False` for the other sources."""
-        return check(lib.weida_identity_source_reload(self._p())) == 1
+        return check(held(lib.weida_identity_source_reload, self)) == 1
 
     def events(self) -> "IdentityEvents":
         """A new reader of this source's events, from now on; each call is an
         independent reader."""
         out = ffi.new("weida_identity_events **")
-        check(lib.weida_identity_source_events(self._p(), out))
+        check(held(lib.weida_identity_source_events, self, out))
         # No parent: the events end once the source is gone, which holding
         # it would prevent.
         return self._IdentityEvents(out[0], lib.weida_identity_events_drop)
@@ -756,7 +748,7 @@ class IdentitySource(_Made):
     def downgrade(self) -> "WeakIdentitySource":
         """A weak handle, which does not keep the source alive."""
         out = ffi.new("weida_weak_identity_source **")
-        check(lib.weida_identity_source_downgrade(self._p(), out))
+        check(held(lib.weida_identity_source_downgrade, self, out))
         return self._Weak._wrap(out[0])
 
 
@@ -769,7 +761,7 @@ class WeakIdentitySource(_Made):
     def upgrade(self) -> Optional[IdentitySource]:
         """A strong handle, or `None` once the last strong handle is gone."""
         out = ffi.new("weida_identity_source **")
-        if check(lib.weida_weak_identity_source_upgrade(self._p(), out)) == 0:
+        if check(held(lib.weida_weak_identity_source_upgrade, self, out)) == 0:
             return None
         return self._Strong._wrap(out[0])
 
@@ -785,7 +777,7 @@ class TrustSource(_Made):
     def from_trust(cls, trust: Trust) -> "TrustSource":
         """A source that holds `trust` (copied) for good."""
         out = ffi.new("weida_trust_source **")
-        check(lib.weida_trust_source_from_trust(_of("trust", trust, Trust), out))
+        check(held(lib.weida_trust_source_from_trust, _of("trust", trust, Trust), out))
         return cls._wrap(out[0])
 
     @classmethod
@@ -793,32 +785,32 @@ class TrustSource(_Made):
         """A source starting at `trust` that the application refreshes with
         `update` and `report_failure`."""
         out = ffi.new("weida_trust_source **")
-        check(lib.weida_trust_source_external(_of("trust", trust, Trust), out))
+        check(held(lib.weida_trust_source_external, _of("trust", trust, Trust), out))
         return cls._wrap(out[0])
 
     def current(self) -> Trust:
         """The trust the source holds now, a copy."""
         out = ffi.new("weida_trust **")
-        check(lib.weida_trust_source_current(self._p(), out))
+        check(held(lib.weida_trust_source_current, self, out))
         return Trust._wrap(out[0])
 
     def update(self, trust: Trust) -> None:
         """Replaces the trust (copied): a `TRUST_REFRESHED` event."""
-        check(lib.weida_trust_source_update(self._p(), _of("trust", trust, Trust)))
+        check(held(lib.weida_trust_source_update, self, _of("trust", trust, Trust)))
 
     def report_failure(self, reason: str) -> None:
         """Reports a failed refresh: a `RENEWAL_FAILED` event with `reason`."""
-        check(lib.weida_trust_source_report_failure(self._p(), _c_string("reason", reason)))
+        check(held(lib.weida_trust_source_report_failure, self, _c_string("reason", reason)))
 
     def is_empty(self) -> bool:
         """Whether the current trust holds no pin and no anchor."""
-        return check(lib.weida_trust_source_is_empty(self._p())) == 1
+        return check(held(lib.weida_trust_source_is_empty, self)) == 1
 
     def events(self) -> "IdentityEvents":
         """A new reader of this source's events, from now on; each call is an
         independent reader."""
         out = ffi.new("weida_identity_events **")
-        check(lib.weida_trust_source_events(self._p(), out))
+        check(held(lib.weida_trust_source_events, self, out))
         # No parent: the events end once the source is gone, which holding
         # it would prevent.
         return self._IdentityEvents(out[0], lib.weida_identity_events_drop)
@@ -826,7 +818,7 @@ class TrustSource(_Made):
     def downgrade(self) -> "WeakTrustSource":
         """A weak handle, which does not keep the source alive."""
         out = ffi.new("weida_weak_trust_source **")
-        check(lib.weida_trust_source_downgrade(self._p(), out))
+        check(held(lib.weida_trust_source_downgrade, self, out))
         return self._Weak._wrap(out[0])
 
 
@@ -839,7 +831,7 @@ class WeakTrustSource(_Made):
     def upgrade(self) -> Optional[TrustSource]:
         """A strong handle, or `None` once the last strong handle is gone."""
         out = ffi.new("weida_trust_source **")
-        if check(lib.weida_weak_trust_source_upgrade(self._p(), out)) == 0:
+        if check(held(lib.weida_weak_trust_source_upgrade, self, out)) == 0:
             return None
         return self._Strong._wrap(out[0])
 
@@ -879,17 +871,17 @@ class ClientTls(_Handle):
         token = None if alpn is None else _enum(Alpn)("alpn", alpn)
         out = ffi.new("weida_client_tls **")
         if isinstance(trust, TrustSource):
-            check(lib.weida_client_tls_new_source(trust._p(), out))
+            check(held(lib.weida_client_tls_new_source, trust, out))
         else:
-            check(lib.weida_client_tls_new(trust._p(), out))
+            check(held(lib.weida_client_tls_new, trust, out))
         super().__init__(out[0], lib.weida_client_tls_drop)
         try:
             if isinstance(identity, IdentitySource):
-                check(lib.weida_client_tls_set_identity_source(self._p(), identity._p()))
+                check(held(lib.weida_client_tls_set_identity_source, self, identity))
             elif identity is not None:
-                check(lib.weida_client_tls_set_identity(self._p(), identity._p()))
+                check(held(lib.weida_client_tls_set_identity, self, identity))
             if token is not None:
-                check(lib.weida_client_tls_set_alpn(self._p(), token))
+                check(held(lib.weida_client_tls_set_alpn, self, token))
         except BaseException:
             self.drop()
             raise
@@ -919,19 +911,19 @@ class ServerTls(_Handle):
         token = None if alpn is None else _enum(Alpn)("alpn", alpn)
         out = ffi.new("weida_server_tls **")
         if isinstance(identity, IdentitySource):
-            check(lib.weida_server_tls_new_source(identity._p(), out))
+            check(held(lib.weida_server_tls_new_source, identity, out))
         else:
-            check(lib.weida_server_tls_new(identity._p(), out))
+            check(held(lib.weida_server_tls_new, identity, out))
         super().__init__(out[0], lib.weida_server_tls_drop)
         try:
             if require_client is ANY_KEY:
-                check(lib.weida_server_tls_require_any_key(self._p()))
+                check(held(lib.weida_server_tls_require_any_key, self))
             elif isinstance(require_client, TrustSource):
-                check(lib.weida_server_tls_require_client_source(self._p(), require_client._p()))
+                check(held(lib.weida_server_tls_require_client_source, self, require_client))
             elif require_client is not None:
-                check(lib.weida_server_tls_require_client(self._p(), require_client._p()))
+                check(held(lib.weida_server_tls_require_client, self, require_client))
             if token is not None:
-                check(lib.weida_server_tls_set_alpn(self._p(), token))
+                check(held(lib.weida_server_tls_set_alpn, self, token))
         except BaseException:
             self.drop()
             raise

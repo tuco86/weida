@@ -105,5 +105,5 @@ def test_a_dropped_handle_refuses_what_is_asked_of_it():
     handle = weida_amqp._handle.Handle(weida_amqp._native.ffi.new("int *"), lambda ptr: None)
     handle.drop()
     with pytest.raises(weida_amqp.HandleClosed):
-        handle._p()
+        weida_amqp._wait.held(lambda ptr: None, handle)
     handle.drop()  # twice is not an error

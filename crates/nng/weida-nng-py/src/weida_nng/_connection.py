@@ -36,7 +36,7 @@ from weida_nng._native import ffi, lib
 from weida_nng._ops import Op
 from weida_nng._pipes import PipeEventsBase, pipe_infos
 from weida_nng._values import PROTOCOL_NAMES, PROTOCOLS, Broadcast, EndpointOptions, Message, SocketOptions, body_of
-from weida_nng._wait import call_sync
+from weida_nng._wait import call_sync, held
 
 _U64 = 0xFFFFFFFFFFFFFFFF
 # How long an unanswered `add_pre` question waits by default: the handshake
@@ -125,12 +125,12 @@ class ContextBase:
     @property
     def socket_count(self) -> int:
         """Sockets currently open on this context."""
-        return lib.weida_nng_context_socket_count(self._core._p())
+        return held(lib.weida_nng_context_socket_count, self._core)
 
     @property
     def closed(self) -> bool:
         """Whether `shutdown` has begun."""
-        return self._shut or bool(lib.weida_nng_context_is_closed(self._core._p()))
+        return self._shut or bool(held(lib.weida_nng_context_is_closed, self._core))
 
     def _shutdown_op(self) -> Optional[Op]:
         """Starts the shutdown, which **consumes** the context handle (R6):
@@ -141,21 +141,18 @@ class ContextBase:
                 raise Closed("the context is shutting down")
             return None
         self._shut = True
-        ptr = self._core._p()
-        try:
-            return Op.start(_ops.SHUTDOWN, ptr)
-        finally:
-            self._core._spent()
+        return Op.start(_ops.SHUTDOWN, self._core._consume())
 
     def _finished(self, results: tuple) -> int:
         self._outstanding = int(results[0])
         return self._outstanding
 
-    def _check_open(self) -> Any:
-        """The C context, for a socket to be made on; `ECLOSED` once shut."""
+    def _check_open(self) -> Handle:
+        """The context's handle, for a socket to be made on; `ECLOSED` once
+        shut."""
         if self._shut:
             raise ECLOSED("this context has been shut down")
-        return self._core._p()
+        return self._core
 
 
 class Receives:
@@ -169,15 +166,14 @@ class Receives:
     def fileno(self) -> int:
         """The receive readiness descriptor (R11)."""
         out = ffi.new("int64_t *")
-        check(self._c("recv_fd")(self._p(), out))  # type: ignore[attr-defined]
+        check(held(self._c("recv_fd"), self, out))  # type: ignore[attr-defined]
         return out[0]
 
     def _recv_attempt(self):
         before = tuple(ffi.new(ctype) for ctype in self._RECV_PRE)
         out = ffi.new("weida_nng_message **")
-        ptr = self._p()  # type: ignore[attr-defined]
         receive = self._c("recv")
-        return before, out, (lambda ms: receive(ptr, ms, *before, out))
+        return before, out, (lambda ms: held(receive, self, ms, *before, out))
 
     def _finish(self, before, ptr) -> Any:
         """What a receive answers for the message `ptr` (which is dropped)."""
@@ -274,11 +270,11 @@ class ContextHandle(Receives, Handle):
     @property
     def id(self) -> int:
         """`nng_ctx_id()`: this context's number within its socket."""
-        return self._c("id")(self._p())
+        return held(self._c("id"), self)
 
     def _send_op(self, body) -> Op:
         data, length = byte_args(binary("body", body))
-        return Op.start(_ops.context_send(self._kind), self._p(), data, length)
+        return held(Op.start, _ops.context_send(self._kind), self, data, length)
 
     def __repr__(self) -> str:
         return f"<weida_nng.{type(self).__name__} id={self.id}>"
@@ -304,10 +300,10 @@ class EndpointBase(Handle):
         opener = getattr(lib, f"weida_nng_{self._TYPE}_socket_{self._OPEN}")
         ctx = context._check_open()
         if options is None:
-            check(opener(ctx, *extra, ffi.NULL, out))
+            check(held(opener, ctx, *extra, ffi.NULL, out))
         else:
             with options._native() as native:
-                check(opener(ctx, *extra, native, out))
+                check(held(opener, ctx, *extra, native, out))
         super().__init__(out[0], self._c("drop"), context._core)
         self._kept: Deque[Any] = collections.deque()
         self._gate: Optional[PipeEventsBase] = None
@@ -330,23 +326,23 @@ class EndpointBase(Handle):
     def protocol(self) -> str:
         """The SP protocol this socket speaks, as NNG names it (`"req"`,
         `"pair0"`, ...)."""
-        return PROTOCOL_NAMES[self._c("protocol")(self._p())]
+        return PROTOCOL_NAMES[held(self._c("protocol"), self)]
 
     @property
     def pipe_count(self) -> int:
         """Pipes this socket can talk to right now."""
-        return self._c("pipe_count")(self._p())
+        return held(self._c("pipe_count"), self)
 
     def pipes(self) -> Tuple[Any, ...]:
         """A snapshot of this socket's pipes, in id order, as `PipeInfo`."""
         out = ffi.new("weida_nng_pipe_infos **")
-        check(self._c("pipe_infos")(self._p(), out))
+        check(held(self._c("pipe_infos"), self, out))
         return pipe_infos(out[0])
 
     def close(self) -> None:
         """`nng_close`: stops dialling and accepting, closes every pipe and
         discards what is queued. Idempotent."""
-        check(self._c("close")(self._p()))
+        check(held(self._c("close"), self))
 
     def drop(self) -> None:
         gate, self._gate = self._gate, None
@@ -365,9 +361,9 @@ class EndpointBase(Handle):
             raise TypeError("options is a weida_nng.EndpointOptions")
         address = c_string("url", url)
         if options is None:
-            return Op.start(spec(self._TYPE, False), self._p(), address)
+            return held(Op.start, spec(self._TYPE, False), self, address)
         with options._native() as native:
-            return Op.start(spec(self._TYPE, True), self._p(), address, native)
+            return held(Op.start, spec(self._TYPE, True), self, address, native)
 
     @staticmethod
     def _dialled(results: tuple) -> str:
@@ -393,7 +389,7 @@ class EndpointBase(Handle):
         """`NNG_FLAG_NONBLOCK`: creates the dialler, returns at once and
         retries in the background with the reconnect backoff. Returns the URL."""
         out = ffi.new("weida_nng_dialer **")
-        check(self._c("dial_nonblocking")(self._p(), c_string("url", url), out))
+        check(held(self._c("dial_nonblocking"), self, c_string("url", url), out))
         return self._dialled((out[0],))
 
     _events_class: type
@@ -421,14 +417,14 @@ class EndpointBase(Handle):
 
     def _install_gate(self, gate: PipeEventsBase) -> None:
         """Installs `gate`'s queue as this socket's pipe-event callback."""
-        check(self._c("notify")(self._p(), gate._p()))
+        check(held(self._c("notify"), self, gate))
         gate._detach = self._remove_gate
         self._gate = gate
 
     def _remove_gate(self) -> None:
         self._gate = None
-        if self._ptr is not None:
-            self._c("notify")(self._ptr, ffi.NULL)
+        if not self._pointer_closed:
+            held(self._c("notify"), self, ffi.NULL)
 
     def __repr__(self) -> str:
         return f"<weida_nng.{type(self).__name__} {self.protocol} pipes={self.pipe_count}>"
@@ -440,7 +436,7 @@ class Sends:
 
     def _send_op(self, body) -> Op:
         data, length = byte_args(binary("body", body))
-        return Op.start(_ops.send(self._TYPE), self._p(), data, length)  # type: ignore[attr-defined]
+        return held(Op.start, _ops.send(self._TYPE), self, data, length)  # type: ignore[attr-defined]
 
 
 class TrySends(Sends):
@@ -451,7 +447,7 @@ class TrySends(Sends):
         `ETIMEDOUT` if none can: NNG's own answer to a non-blocking send with
         no eligible peer."""
         data, length = byte_args(binary("body", body))
-        check(self._c("try_send")(self._p(), data, length))  # type: ignore[attr-defined]
+        check(held(self._c("try_send"), self, data, length))  # type: ignore[attr-defined]
 
 
 class Broadcasts:
@@ -460,7 +456,7 @@ class Broadcasts:
     def _broadcast(self, body) -> Broadcast:
         data, length = byte_args(binary("body", body))
         queued, dropped = ffi.new("size_t *"), ffi.new("size_t *")
-        check(self._c("send")(self._p(), data, length, queued, dropped))  # type: ignore[attr-defined]
+        check(held(self._c("send"), self, data, length, queued, dropped))  # type: ignore[attr-defined]
         return Broadcast(queued[0], dropped[0])
 
     def send_nowait(self, body) -> Broadcast:
@@ -483,18 +479,18 @@ class Subscribes:
         a publisher sends every publication to every subscriber and this
         socket drops what it did not ask for."""
         data, length = byte_args(binary("prefix", prefix))
-        check(self._c("subscribe")(self._p(), data, length))  # type: ignore[attr-defined]
+        check(held(self._c("subscribe"), self, data, length))  # type: ignore[attr-defined]
 
     def unsubscribe(self, prefix) -> None:
         """Cancels one subscription. `ENOENT` if it was never made."""
         data, length = byte_args(binary("prefix", prefix))
-        check(self._c("unsubscribe")(self._p(), data, length))  # type: ignore[attr-defined]
+        check(held(self._c("unsubscribe"), self, data, length))  # type: ignore[attr-defined]
 
     @property
     def subscriptions(self) -> List[bytes]:
         """Every prefix this socket currently holds."""
         out = ffi.new("weida_nng_subscriptions **")
-        check(self._c("subscriptions")(self._p(), out))  # type: ignore[attr-defined]
+        check(held(self._c("subscriptions"), self, out))  # type: ignore[attr-defined]
         try:
             length = ffi.new("size_t *")
             prefixes = []
@@ -509,7 +505,7 @@ class Subscribes:
     def discarded(self) -> int:
         """Publications this socket threw away: filtered out, or dropped
         because its queue was full."""
-        return self._c("discarded")(self._p())  # type: ignore[attr-defined]
+        return held(self._c("discarded"), self)  # type: ignore[attr-defined]
 
 
 class DropsRequests:
@@ -518,7 +514,7 @@ class DropsRequests:
     @property
     def dropped(self) -> int:
         """Requests (surveys) this socket received and had to discard."""
-        return self._c("dropped")(self._p())  # type: ignore[attr-defined]
+        return held(self._c("dropped"), self)  # type: ignore[attr-defined]
 
 
 class DiscardsLate:
@@ -527,7 +523,7 @@ class DiscardsLate:
     @property
     def discarded_late(self) -> int:
         """Responses discarded because their survey's deadline had passed."""
-        return self._c("discarded_late")(self._p())  # type: ignore[attr-defined]
+        return held(self._c("discarded_late"), self)  # type: ignore[attr-defined]
 
 
 class DropsOverTtl:
@@ -536,7 +532,7 @@ class DropsOverTtl:
     @property
     def dropped_over_ttl(self) -> int:
         """Messages dropped because they had travelled more than `max_ttl` hops."""
-        return self._c("dropped_over_ttl")(self._p())  # type: ignore[attr-defined]
+        return held(self._c("dropped_over_ttl"), self)  # type: ignore[attr-defined]
 
 
 
@@ -554,7 +550,7 @@ class WithContexts:
         are; this is how a caller gets a second, a tenth, and the parallelism
         they are for. Dropping it is `nng_ctx_close`."""
         out = ffi.new(f"weida_nng_{self._CONTEXT_KIND}_ctx **")
-        check(self._c("context")(self._p(), out))  # type: ignore[attr-defined]
+        check(held(self._c("context"), self, out))  # type: ignore[attr-defined]
         return self._context_class(out[0], self, self._CONTEXT_KIND)  # type: ignore[attr-defined]
 
 
@@ -578,7 +574,7 @@ class RawBase(EndpointBase):
         if not isinstance(message, Message):
             raise TypeError("message is a weida_nng.Message")
         with message._native() as native:
-            return Op.start(spec, self._p(), *leading, native)
+            return held(Op.start, spec, self, *leading, native)
 
     def _send_op(self, message: Message) -> Op:
         return self._send_message(_ops.RAW_SEND, message=message)
@@ -604,9 +600,9 @@ class RawBase(EndpointBase):
         queued, dropped = ffi.new("size_t *"), ffi.new("size_t *")
         with message._native() as native:
             if pipe is None:
-                check(self._c("send_to_all")(self._p(), native, queued, dropped))
+                check(held(self._c("send_to_all"), self, native, queued, dropped))
             else:
-                check(self._c("send_to_all_excluding")(self._p(), pipe, native, queued, dropped))
+                check(held(self._c("send_to_all_excluding"), self, pipe, native, queued, dropped))
         return Broadcast(queued[0], dropped[0])
 
 
@@ -624,5 +620,5 @@ def _device_op(first: RawBase, second: RawBase) -> Op:
     for socket in (first, second):
         if not isinstance(socket, RawBase):
             raise TypeError("device forwards between two RawSocket objects")
-    return Op.start(_ops.DEVICE, first._p(), second._p())
+    return held(Op.start, _ops.DEVICE, first, second)
 

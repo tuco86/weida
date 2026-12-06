@@ -17,7 +17,7 @@ from weida_mqtt._errors import Configuration, build, check
 from weida_mqtt._handle import Handle
 from weida_mqtt._native import ffi, lib
 from weida_mqtt._values import Completion, Delivery
-from weida_mqtt._wait import call_sync, in_thread, proactor
+from weida_mqtt._wait import call_sync, held, in_thread, proactor
 
 # `(kind, value)`: `("delivered", Delivery)`, `("completed", (packet_id,
 # Completion))`, `("abandoned", (packet_id, cause))` or `("disconnected",
@@ -88,8 +88,7 @@ class EventsBase(Handle):
 
     def _attempt(self):
         out = ffi.new("weida_mqtt_event **")
-        ptr = self._p()
-        return out, (lambda ms: lib.weida_mqtt_events_next(ptr, ms, out))
+        return out, (lambda ms: held(lib.weida_mqtt_events_next, self, ms, out))
 
     def _next(self, timeout: Optional[float]) -> Optional[Event]:
         """The next event of any kind, blocking for at most `timeout`

@@ -214,3 +214,31 @@ def test_a_handle_released_while_a_thread_waits_on_it_ends_the_wait_with_closed(
     server.drop()
     waits.join(thread, "the accepting thread")
     assert isinstance(raised[0], weida_http.Closed)
+
+
+def test_a_drop_racing_threads_on_their_way_into_accept_ends_every_wait_with_closed():
+    """B-404: the drop lands while threads are between reading the server's
+    pointer and entering C, in some round or other; a drop that freed the
+    server under them crashed the process. One context for every round."""
+    context = weida_http.Context(worker_threads=1)
+    for _ in range(20):
+        server = sync.Server(context=context)
+        server.bind_tcp("127.0.0.1:0")
+        go = threading.Event()
+        raised = []
+
+        def accept():
+            go.wait()
+            try:
+                server.accept()
+            except weida_http.HttpError as failed:
+                raised.append(failed)
+
+        threads = [threading.Thread(target=accept) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        go.set()
+        server.drop()
+        for thread in threads:
+            waits.join(thread, "an accepting thread")
+        assert len(raised) == 4 and all(isinstance(failed, weida_http.Closed) for failed in raised)

@@ -27,6 +27,7 @@ from weida_mqtt._native import ffi, lib
 from weida_mqtt._ops import CONNECT, DISCONNECT, PING, PUBLISH, REAUTHENTICATE, SUBSCRIBE, UNSUBSCRIBE, Op
 from weida_mqtt._session import Session
 from weida_mqtt._values import Completion, ConnectOptions, Message, Subscription
+from weida_mqtt._wait import held
 
 _I64_MAX = 2**63 - 1
 
@@ -85,12 +86,13 @@ class ContextBase:
             raise TypeError("session is a weida_mqtt.Session")
         serving = None if authenticator is None else Serving(authenticator)
         with options._native() as native:
-            op = Op.start(
+            op = held(
+                Op.start,
                 CONNECT,
-                self._core._p(),
+                self._core,
                 c_string("address", address),
                 native,
-                ffi.NULL if session is None else session._p(),
+                ffi.NULL if session is None else session,
                 ffi.NULL if serving is None else serving.queue,
             )
         return op, serving
@@ -126,7 +128,7 @@ class ClientBase(Handle):
         if not isinstance(message, Message):
             raise TypeError("message is a weida_mqtt.Message")
         with message._native() as native:
-            return Op.start(PUBLISH, self._p(), native)
+            return held(Op.start, PUBLISH, self, native)
 
     @staticmethod
     def _completion(outs: tuple) -> Completion:
@@ -142,7 +144,7 @@ class ClientBase(Handle):
             for subscription in subscriptions:
                 handles.append(subscription._build())
             array = ffi.new("const weida_mqtt_subscription *[]", handles) if handles else ffi.NULL
-            return Op.start(SUBSCRIBE, self._p(), array, len(handles), identifier)
+            return held(Op.start, SUBSCRIBE, self, array, len(handles), identifier)
         finally:
             for handle in handles:
                 lib.weida_mqtt_subscription_drop(handle)
@@ -152,7 +154,7 @@ class ClientBase(Handle):
             raise TypeError("filters is a list of str, not one str")
         buffers = [ffi.new("char[]", c_string("filter", filter_)) for filter_ in filters]
         array = ffi.new("const char *[]", buffers) if buffers else ffi.NULL
-        return Op.start(UNSUBSCRIBE, self._p(), array, len(buffers))
+        return held(Op.start, UNSUBSCRIBE, self, array, len(buffers))
 
     @staticmethod
     def _unpack_codes(outs: tuple) -> List[int]:
@@ -162,24 +164,24 @@ class ClientBase(Handle):
         integer("reason_code", reason_code, 255)
         if reason_code not in _DISCONNECT:
             raise ValueError(f"0x{reason_code:02X} is not a DISCONNECT reason code (3.14.2.1)")
-        return Op.start(DISCONNECT, self._p(), reason_code, optional_millis("session_expiry", session_expiry))
+        return held(Op.start, DISCONNECT, self, reason_code, optional_millis("session_expiry", session_expiry))
 
     def _ping_op(self) -> Op:
-        return Op.start(PING, self._p())
+        return held(Op.start, PING, self)
 
     def _reauthenticate_op(self) -> Op:
-        return Op.start(REAUTHENTICATE, self._p())
+        return held(Op.start, REAUTHENTICATE, self)
 
     @property
     def client_id(self) -> str:
         """The Client Identifier in force: the one that was sent, or the one
         the server assigned to a zero-length request ([MQTT-3.1.3-6])."""
-        return text(lib.weida_mqtt_client_client_id, self._p()) or ""
+        return held(text, lib.weida_mqtt_client_client_id, self) or ""
 
     @property
     def session_present(self) -> bool:
         """`Session Present` from CONNACK."""
-        return bool(lib.weida_mqtt_client_session_present(self._p()))
+        return bool(held(lib.weida_mqtt_client_session_present, self))
 
     @property
     def is_encrypted(self) -> bool:
@@ -189,7 +191,7 @@ class ClientBase(Handle):
         travel in the CONNECT, and on a plain connection they travel in the
         clear, so this is the question a client asks about what protected
         them."""
-        return bool(lib.weida_mqtt_client_is_encrypted(self._p()))
+        return bool(held(lib.weida_mqtt_client_is_encrypted, self))
 
     @property
     def keep_alive(self) -> Optional[float]:
@@ -197,14 +199,14 @@ class ClientBase(Handle):
         server's `Server Keep Alive` where it sent one ([MQTT-3.2.2-21]).
         `None` means the mechanism is off."""
         out = ffi.new("uint64_t *")
-        if lib.weida_mqtt_client_keep_alive_us(self._p(), out) != 1:
+        if held(lib.weida_mqtt_client_keep_alive_us, self, out) != 1:
             return None
         return out[0] / 1_000_000
 
     @property
     def response_information(self) -> Optional[str]:
         """`Response Information` from CONNACK, where the server offered one."""
-        return text(lib.weida_mqtt_client_response_information, self._p())
+        return held(text, lib.weida_mqtt_client_response_information, self)
 
     def response_topic(self, suffix: str = "") -> Optional[str]:
         """A Response Topic under the namespace the server offered, or `None`
@@ -217,7 +219,7 @@ class ClientBase(Handle):
         position knows its reply topic out of band and sets
         `Message(response_topic=...)`."""
         out = ffi.new("weida_mqtt_text **")
-        if check(lib.weida_mqtt_client_response_topic(self._p(), c_string("suffix", suffix), out)) == 0:
+        if check(held(lib.weida_mqtt_client_response_topic, self, c_string("suffix", suffix), out)) == 0:
             return None
         try:
             return text(lib.weida_mqtt_text_data, out[0]) or ""
@@ -233,7 +235,7 @@ class ClientBase(Handle):
         lot, and because a declaration absent from the CONNACK and a
         declaration equal to the default are the same thing to a client."""
         out = ffi.new("weida_mqtt_server_limits **")
-        check(lib.weida_mqtt_client_server_limits(self._p(), out))
+        check(held(lib.weida_mqtt_client_server_limits, self, out))
         limits = out[0]
         try:
             packet_size = ffi.new("uint32_t *")

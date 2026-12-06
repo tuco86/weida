@@ -21,6 +21,7 @@ from weida_mqtt._errors import check
 from weida_mqtt._handle import Handle
 from weida_mqtt._native import ffi, lib
 from weida_mqtt._values import ConnectOptions, matches
+from weida_mqtt._wait import held
 
 
 class Session(Handle):
@@ -44,31 +45,31 @@ class Session(Handle):
     def client_id(self) -> str:
         """The Client Identifier this session is keyed by: the key to session
         state."""
-        return text(lib.weida_mqtt_session_client_id, self._p()) or ""
+        return held(text, lib.weida_mqtt_session_client_id, self) or ""
 
     @property
     def in_flight(self) -> int:
         """Unacknowledged QoS 1 and 2 exchanges: the whole of 4.1's
         client-side session state."""
-        return lib.weida_mqtt_session_in_flight(self._p())
+        return held(lib.weida_mqtt_session_in_flight, self)
 
     @property
     def awaiting_pubrel(self) -> int:
         """Received QoS 2 identifiers awaiting their PUBREL."""
-        return lib.weida_mqtt_session_awaiting_pubrel(self._p())
+        return held(lib.weida_mqtt_session_awaiting_pubrel, self)
 
     @property
     def is_empty(self) -> bool:
         """Whether there is nothing to resume: no unacknowledged outbound
         message and no unreleased inbound QoS 2 identifier."""
-        return bool(lib.weida_mqtt_session_is_empty(self._p()))
+        return bool(held(lib.weida_mqtt_session_is_empty, self))
 
     @property
     def receive_maximum(self) -> int:
         """This client's own declared `Receive Maximum`, which is a
         **different** number from `send_quota` and is not overwritten by the
         server's (3.1.2.11.3 against 3.2.2.3.3)."""
-        return lib.weida_mqtt_session_receive_maximum(self._p())
+        return held(lib.weida_mqtt_session_receive_maximum, self)
 
     @property
     def send_quota(self) -> int:
@@ -77,7 +78,7 @@ class Session(Handle):
         client's own until a CONNACK has declared one) and the library's
         in-flight ceiling (1024, with no keyword), minus what is
         outstanding."""
-        return lib.weida_mqtt_session_send_quota(self._p())
+        return held(lib.weida_mqtt_session_send_quota, self)
 
     @property
     def subscriptions(self) -> List[Tuple[str, int, Optional[int]]]:
@@ -90,7 +91,7 @@ class Session(Handle):
         its own filters a delivery matched where the server sends no
         Subscription Identifier, and it is discarded with the session."""
         out = ffi.new("weida_mqtt_subscriptions **")
-        check(lib.weida_mqtt_session_subscriptions(self._p(), out))
+        check(held(lib.weida_mqtt_session_subscriptions, self, out))
         snapshot = out[0]
         try:
             identifier = ffi.new("uint32_t *")
@@ -115,10 +116,10 @@ class Session(Handle):
     def clear(self) -> None:
         """Throws the whole session away, as Clean Start 1 does before
         connecting."""
-        check(lib.weida_mqtt_session_clear(self._p()))
+        check(held(lib.weida_mqtt_session_clear, self))
 
     def __repr__(self) -> str:
-        if self._ptr is None:
+        if self._pointer_closed:
             return "Session(dropped)"
         return (
             f"Session(client_id={self.client_id!r}, in_flight={self.in_flight}, "

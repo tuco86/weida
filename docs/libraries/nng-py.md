@@ -300,8 +300,9 @@ What the interop does **not** cover, named rather than implied:
    `sync` socket and an asyncio socket exchange a message in the suite
    (`test_the_two_surfaces_talk_to_each_other`; `tests/unit/test_surfaces.py` asserts which methods are
    coroutines on one and not the other, and that the value classes and the exceptions are the same objects in
-   both). **The GIL is released** — cffi releases it around every C call, and the blocking waits are C waits — so
-   one thread parked in `recv` does not stop another (`test_a_blocked_thread_does_not_hold_the_gil`), and no
+   both). **The GIL is released** — cffi releases it around every C call, and the blocking waits are C waits, of
+   at most 100 ms per try so that a `drop()` on another thread lands ([`crates/py/shared/README.md`](../../crates/py/shared/README.md),
+   "Handles and threads") — so one thread parked in `recv` does not stop another (`test_a_blocked_thread_does_not_hold_the_gil`), and no
    asyncio loop exists in such a process (`test_no_event_loop_is_running_while_this_suite_runs`). Ctrl-C ends a wait
    (`test_ctrl_c_ends_a_receive_with_no_peer_and_no_deadline`).
 6. **`weida_nng.sync.Context` is the owned constructor, as the asyncio one is.** Both have the same constructor and

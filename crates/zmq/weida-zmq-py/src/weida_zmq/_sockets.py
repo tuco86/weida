@@ -45,6 +45,7 @@ from weida_zmq._native import ffi, lib
 from weida_zmq._ops import Op, Spec
 from weida_zmq._options import SocketOptions
 from weida_zmq._values import Multipart, from_c
+from weida_zmq._wait import held
 
 
 
@@ -170,8 +171,8 @@ class Port(Handle):
 
     def _recv_attempt(self):
         out = ffi.new("weida_zmq_message **")
-        ptr, receive = self._p(), self._fn("recv")
-        return out, telling_the_library_apart(lambda ms: receive(ptr, ms, out))
+        receive = self._fn("recv")
+        return out, telling_the_library_apart(lambda ms: held(receive, self, ms, out))
 
     def _keep(self, ptr) -> None:
         """Keeps a message that was taken as its waiter went away."""
@@ -239,7 +240,7 @@ class SocketBase(Port):
         if options is not None and not isinstance(options, SocketOptions):
             raise TypeError("options is a SocketOptions")
         out = ffi.new(f"weida_zmq_{self._stem} **")
-        check(self._fn("new")(context._p(), ffi.NULL if options is None else options._ptr, out))
+        check(held(self._fn("new"), context, ffi.NULL if options is None else options._ptr, out))
         super().__init__(out[0])
         if options is not None and options.subscriptions:
             try:
@@ -256,7 +257,7 @@ class SocketBase(Port):
             )
         for prefix, add in wanted:
             data, length = byte_args(prefix)
-            check(self._fn("subscribe" if add else "unsubscribe")(self._p(), data, length))
+            check(held(self._fn("subscribe" if add else "unsubscribe"), self, data, length))
 
     @property
     def socket_type(self) -> str:
@@ -264,12 +265,12 @@ class SocketBase(Port):
         return self._kind
 
     def _bind_op(self, endpoint: str):
-        return Op.start(self._spec("bind", ("weida_zmq_endpoint **",)), self._p(), c_string("endpoint", endpoint))
+        return held(Op.start, self._spec("bind", ("weida_zmq_endpoint **",)), self, c_string("endpoint", endpoint))
 
     def _device(self):
         """This socket as the type-erased end of a device."""
         out = ffi.new("weida_zmq_device **")
-        check(self._fn("as_device")(self._p(), out))
+        check(held(self._fn("as_device"), self, out))
         return ffi.gc(out[0], lib.weida_zmq_device_drop)
 
     def __repr__(self) -> str:

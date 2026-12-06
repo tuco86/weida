@@ -7,6 +7,7 @@ from typing import Optional, Tuple
 from weida._errors import check
 from weida._native import ffi, lib
 from weida._values import _count, _Fields, _Handle, _Made, _millis, _of
+from weida._wait import held
 
 _U32_MAX = 2**32 - 1
 
@@ -65,26 +66,26 @@ class Blob(_Handle):
     def root(self) -> bytes:
         """The blob's id, its BLAKE3 hash: `BLOB_ID_LEN` bytes."""
         out = ffi.new("uint8_t[]", lib.WEIDA_BLOB_ID_LEN)
-        check(lib.weida_blob_root(self._p(), out))
+        check(held(lib.weida_blob_root, self, out))
         return ffi.buffer(out)[:]
 
     def size(self) -> int:
         """The blob's length in bytes."""
-        return lib.weida_blob_size(self._p())
+        return held(lib.weida_blob_size, self)
 
     def piece_log2(self) -> int:
         """The piece size as a power of two."""
-        return lib.weida_blob_piece_log2(self._p())
+        return held(lib.weida_blob_piece_log2, self)
 
     def count(self) -> int:
         """How many pieces the blob has."""
-        return lib.weida_blob_count(self._p())
+        return held(lib.weida_blob_count, self)
 
     def span(self, index: int) -> Optional[Tuple[int, int]]:
         """The bytes piece `index` covers, `(start, end)` with `end`
         exclusive; `None` past the last piece."""
         start, end = ffi.new("uint64_t *"), ffi.new("uint64_t *")
-        if check(lib.weida_blob_span(self._p(), _bounded("index", index, _U32_MAX), start, end)) == 1:
+        if check(held(lib.weida_blob_span, self, _bounded("index", index, _U32_MAX), start, end)) == 1:
             return (start[0], end[0])
         return None
 
@@ -111,19 +112,19 @@ class PieceList(_Made):
         hashing to the root."""
         src = _bytes_arg(data)
         out = ffi.new("weida_piece_list **")
-        check(lib.weida_piece_list_parse(_of("blob", blob, Blob), src, len(src), out))
+        check(held(lib.weida_piece_list_parse, _of("blob", blob, Blob), src, len(src), out))
         return cls._wrap(out[0])
 
     def blob(self) -> Blob:
         """The blob this list belongs to."""
         out = ffi.new("weida_blob **")
-        check(lib.weida_piece_list_blob(self._p(), out))
+        check(held(lib.weida_piece_list_blob, self, out))
         return Blob._wrap(out[0])
 
     def to_bytes(self) -> bytes:
         """The list's bytes, a copy; empty for a blob of at most one piece."""
         length = ffi.new("size_t *")
-        ptr = lib.weida_piece_list_to_bytes(self._p(), length)
+        ptr = held(lib.weida_piece_list_to_bytes, self, length)
         if length[0] == 0:
             return b""
         return ffi.buffer(ptr, length[0])[:]
@@ -131,7 +132,7 @@ class PieceList(_Made):
     def check(self, index: int, piece) -> bool:
         """Whether `piece` (any bytes-like) is piece `index` of the blob."""
         src = _bytes_arg(piece)
-        return check(lib.weida_piece_list_check(self._p(), _bounded("index", index, _U32_MAX), src, len(src))) == 1
+        return check(held(lib.weida_piece_list_check, self, _bounded("index", index, _U32_MAX), src, len(src))) == 1
 
 
 class TreeHasher(_Handle):
@@ -146,7 +147,7 @@ class TreeHasher(_Handle):
     def update(self, data) -> "TreeHasher":
         """Feeds the next bytes (any bytes-like); returns this hasher."""
         src = _bytes_arg(data)
-        check(lib.weida_tree_hasher_update(self._p(), src, len(src)))
+        check(held(lib.weida_tree_hasher_update, self, src, len(src)))
         return self
 
     def finish(self) -> PieceList:
@@ -191,32 +192,31 @@ class Bits(_Handle):
     def as_bytes(self) -> bytes:
         """The map's bytes, a copy: bit `i` is bit `i % 8`, least significant
         first, of byte `i // 8`."""
-        p = self._p()
-        n = (lib.weida_bits_len(p) + 7) // 8
+        n = (held(lib.weida_bits_len, self) + 7) // 8
         buf = ffi.new("uint8_t[]", max(n, 1))
         out_n = ffi.new("size_t *")
-        check(lib.weida_bits_as_bytes(p, buf, n, out_n))
+        check(held(lib.weida_bits_as_bytes, self, buf, n, out_n))
         return ffi.buffer(buf, out_n[0])[:]
 
     def len(self) -> int:
         """How many bits the map has."""
-        return lib.weida_bits_len(self._p())
+        return held(lib.weida_bits_len, self)
 
     def ones(self) -> int:
         """How many bits are set."""
-        return lib.weida_bits_ones(self._p())
+        return held(lib.weida_bits_ones, self)
 
     def get(self, index: int) -> bool:
         """Whether bit `index` is set; `False` past the end."""
-        return lib.weida_bits_get(self._p(), _bounded("index", index, _U32_MAX)) == 1
+        return held(lib.weida_bits_get, self, _bounded("index", index, _U32_MAX)) == 1
 
     def all(self) -> bool:
         """Whether every bit is set."""
-        return lib.weida_bits_all(self._p()) == 1
+        return held(lib.weida_bits_all, self) == 1
 
     def set(self, index: int, on: bool) -> None:
         """Sets or clears bit `index`; past the end it does nothing."""
-        check(lib.weida_bits_set(self._p(), _bounded("index", index, _U32_MAX), 1 if on else 0))
+        check(held(lib.weida_bits_set, self, _bounded("index", index, _U32_MAX), 1 if on else 0))
 
 
 class _FetchOptions(_Fields):
@@ -240,7 +240,7 @@ class _FetchOptions(_Fields):
 
     def _extra(self, handle) -> None:
         if "list" in self._fields:
-            check(lib.weida_fetch_options_set_list(handle, _of("list", self._fields["list"], PieceList)))
+            check(held(lib.weida_fetch_options_set_list, handle, _of("list", self._fields["list"], PieceList)))
 
 
 __all__ = ["Bits", "Blob", "PieceList", "TreeHasher", "blob_id_of"]
