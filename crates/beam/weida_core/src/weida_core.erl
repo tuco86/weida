@@ -173,9 +173,14 @@ flush(H, Ref) ->
 %% linked to the caller, and sends To each result as {Tag, H, Result}: every
 %% {ok, Item}, then the first result of another form (the end of the take,
 %% such as {error, #{code := closed}} once H was dropped), after which it
-%% ends. It ends without a message when To exits. A library's request queue
-%% (mqtt AUTH, nats nonce signing, nng pipe events) is served so: each
-%% request a message to the process that answers it.
+%% ends. Every message is what Attempt returned, so a failure is classified
+%% as the application's Attempt classifies it: a select/3 that fails (H
+%% dropped between an attempt and the select) asks Attempt once more, which
+%% answers H's end; only a library that cannot make H's descriptor while
+%% Attempt still has nothing ends the delivery with select/3's failure as
+%% the NIF returned it. It ends without a message when To exits. A
+%% library's request queue (mqtt AUTH, nats nonce signing, nng pipe events)
+%% is served so: each request a message to the process that answers it.
 -spec deliver(module(), handle(), attempt(), pid(), term()) -> {ok, pid()}.
 deliver(Nif, H, Attempt, To, Tag) when is_pid(To) ->
     Pump = #pump{nif = Nif, h = H, attempt = kept_first(Nif, H, Attempt), to = To, tag = Tag},
@@ -218,7 +223,7 @@ hand_on(#pump{nif = Nif, h = H, to = To, monitor = Monitor} = P, Result) ->
         pump(P)
     end.
 
-pump_watch(#pump{nif = Nif, h = H, to = To, monitor = Monitor} = P) ->
+pump_watch(#pump{nif = Nif, h = H, to = To, monitor = Monitor, attempt = Attempt} = P) ->
     Ref = make_ref(),
     case Nif:select(H, Ref, true) of
         ok ->
@@ -238,7 +243,14 @@ pump_watch(#pump{nif = Nif, h = H, to = To, monitor = Monitor} = P) ->
         ready ->
             pump(P);
         Failure ->
-            send(P, Failure)
+            % The NIF's own failure, unclassified: H was dropped since the
+            % attempt, and the attempt answers that end as the application
+            % classifies it (or an item that came meanwhile).
+            case Attempt() of
+                again -> send(P, Failure);
+                {ok, _} = Result -> hand_on(P, Result);
+                End -> send(P, End)
+            end
     end.
 
 send(#pump{to = To, tag = Tag, h = H}, Result) ->
