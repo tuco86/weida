@@ -104,6 +104,15 @@ func runPack(args []string) error {
 			return fmt.Errorf("%s: %w", asset, err)
 		}
 		sums = append(sums, sum+"  "+asset+"\n")
+		inInfo, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		outInfo, err := os.Stat(filepath.Join(*out, asset))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: %d bytes, compressed %d bytes as %s\n", path, inInfo.Size(), outInfo.Size(), asset)
 	}
 	slices.SortFunc(sums, func(a, b string) int { return strings.Compare(a[66:], b[66:]) })
 	text := []byte(strings.Join(sums, ""))

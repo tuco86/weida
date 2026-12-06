@@ -6,7 +6,8 @@
 # Usage: publish.sh <dry-run|publish> <out> <goos>-<goarch>=<libweida_full.a>...
 #
 # Both modes, in <out>:
-#   1. assets/v<version>/: each archive compressed as the release asset
+#   1. assets/v<version>/: each archive (without its LTO sections, as
+#      build.sh's go_static hands it on) compressed as the release asset
 #      libweida_full-<goos>-<goarch>.a.gz, and SHA256SUMS.txt; SHA256SUMS,
 #      the same checksums for the module (go run ./internal/release pack).
 #   2. The pin: a commit on top of HEAD (the release commit) whose only
@@ -64,7 +65,10 @@ mkdir -p "$assets"
 out=$(cd "$out" && pwd)
 assets="$out/assets/$tag"
 
-# 1. The assets.
+# 1. The assets: the archives as the c-abi jobs handed them on, without
+# their LTO sections (.zeughaus-ci/build.sh, go_static), which the go
+# command refuses in a #cgo -L directory; the consumer test below links
+# through one.
 step go run ./internal/release pack -out "$assets" "$@"
 mv "$assets/SHA256SUMS" "$out/SHA256SUMS"
 
@@ -83,8 +87,10 @@ commit=$(git commit-tree "$tree" -p HEAD -m "Pin the Go module's archives of $ta
 echo "the pin of $module_tag: $commit (parent $(git rev-parse HEAD))"
 step git diff --stat "HEAD" "$commit"
 
-# 3. The fetch-and-build test.
-t="$out/consumer-test"
+# 3. The fetch-and-build test, in a directory of its own (the module cache
+# it fills is read-only until made writable).
+t=$(mktemp -d)
+trap 'chmod -R u+w "$t" && rm -rf "$t"' EXIT
 mkdir -p "$t/src" "$t/home" "$t/consumer"
 git -C "$root" archive "$commit" crates/go/weida | tar -x -C "$t/src"
 step go run ./internal/release proxy -out "$t/proxy" -version "$tag" -time "$date" "$t/src/crates/go/weida"
