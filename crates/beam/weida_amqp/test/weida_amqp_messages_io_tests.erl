@@ -21,6 +21,8 @@ messages_test_() ->
         {"an encoded message is sent as its octets", fun sent_as_octets/0},
         {"a sender in settled mode has no outcome to wait for", fun settled_mode/0},
         {"the sections a peer wrote are read", fun the_sections_a_peer_wrote/0},
+        {"sequence sections a peer wrote are read, each", fun sequence_a_peer_wrote/0},
+        {"data and sequence sections a send writes reach the wire", fun sections_sent/0},
         {"a message that does not decode is a decode failure and stays settleable", fun not_decoding/0},
         {"the connection reports what the peer opened with", fun what_the_peer_opened_with/0},
         {"the connection reads back the options it was made with", fun the_options_read_back/0}
@@ -211,6 +213,7 @@ the_sections_a_peer_wrote() ->
     {ok, Delivery} = weida_amqp:link_next_delivery(Receiver, infinity),
     ?assertMatch(#{payload := Payload, delivery_tag := <<"t-0">>, settled := true, message_format := 0}, Delivery),
     ?assertEqual(<<"first second">>, weida_amqp:delivery_body(Delivery), "data sections are joined"),
+    ?assertMatch({ok, #{body_sections := [<<"first ">>, <<"second">>]}}, weida_amqp:delivery_sections(Delivery)),
     ?assertMatch(#{durable := true}, weida_amqp:delivery_header(Delivery)),
     ?assertEqual(#{message_id => <<"id-7">>, subject => <<"greeting">>}, weida_amqp:delivery_properties(Delivery)),
     ?assertEqual(#{<<"tenant">> => <<"a">>, <<"retries">> => 3}, weida_amqp:delivery_application_properties(Delivery)),
@@ -221,6 +224,43 @@ the_sections_a_peer_wrote() ->
     % body, exactly as they arrived.
     ?assertEqual(iolist_to_binary([Properties, Application, First, Second]), weida_amqp:delivery_bare_message(Delivery)),
     done(Peer, Connection).
+
+sequence_a_peer_wrote() ->
+    % Two amqp-sequence sections (descriptor 0x76): [1, "x"] and [].
+    Payload = <<0, 16#53, 16#76, 16#C0, 6, 2, 16#52, 1, 16#A1, 1, "x", 0, 16#53, 16#76, 16#45>>,
+    Peer = weida_amqp_peer:start(fun(Link) ->
+        weida_amqp_peer:handshake(Link),
+        weida_amqp_peer:answer_begin(Link),
+        weida_amqp_peer:answer_attach(Link, true),
+        weida_amqp_peer:expect(Link, 16#13),
+        weida_amqp_peer:send_transfer(Link, Payload, true),
+        weida_amqp_peer:expect_close(Link)
+    end),
+    {ok, Connection} = weida_amqp:connect("127.0.0.1", weida_amqp_peer:port(Peer), #{container_id => <<"test">>}, infinity),
+    {ok, Session} = weida_amqp:connection_begin(Connection, infinity),
+    {ok, Receiver} = weida_amqp:session_attach(Session, <<"invoices">>, receiver, <<"/queues/invoices">>, infinity),
+    ok = weida_amqp:link_grant_credit(Receiver, 1, infinity),
+    {ok, Delivery} = weida_amqp:link_next_delivery(Receiver, infinity),
+    ?assertMatch(
+        {ok, #{body_kind := sequence, body := [[1, <<"x">>], []], body_sections := [[1, <<"x">>], []]}},
+        weida_amqp:delivery_sections(Delivery)
+    ),
+    done(Peer, Connection).
+
+sections_sent() ->
+    [
+        begin
+            Peer = receiving_peer(),
+            {Connection, Sender} = attached_sender(Peer),
+            {ok, #{name := accepted}} = weida_amqp:link_send(Sender, Message, infinity),
+            ?assertMatch({ok, #{body_sections := Sections}}, weida_amqp:message_decode(received())),
+            done(Peer, Connection)
+        end
+     || {Message, Sections} <- [
+            {#{data => [<<"a">>, <<"bc">>]}, [<<"a">>, <<"bc">>]},
+            {#{sequence => [[1, <<"x">>], [true]]}, [[1, <<"x">>], [true]]}
+        ]
+    ].
 
 not_decoding() ->
     Peer = weida_amqp_peer:start(fun(Link) ->

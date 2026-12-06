@@ -12,11 +12,13 @@
 -export([start/1, start_tls/3, port/1, failures/1, connections/1, close/1]).
 -export([
     handshake/1,
+    handshake_offering/2,
     sasl/2,
     answer_begin/1,
     answer_begin/2,
     answer_attach/2,
     answer_attach/3,
+    answer_attach_with/4,
     grant_credit/2,
     read_transfer/1,
     settle/2,
@@ -38,6 +40,7 @@
     error/2,
     string/1,
     symbol/1,
+    symbols/1,
     binary/1,
     uint/1,
     ushort/1,
@@ -236,11 +239,19 @@ sasl(Link, Mechanism) ->
 
 %% The protocol header and the `open` of a peer called "scripted-peer" with
 %% max-frame-size 65536 and channel-max 15.
-handshake(Link) ->
+handshake(Link) -> handshake_offering(Link, []).
+
+%% handshake/1 whose `open` offers Capabilities (symbols, as an array).
+handshake_offering(Link, Capabilities) ->
     ?HEADER = recv(Link, 8),
     write(Link, ?HEADER),
     expect_code(Link, ?OPEN),
-    write(Link, frame(0, described(?OPEN, [string(<<"scripted-peer">>), null(), uint(65536), ushort(15)]))).
+    Offered =
+        case Capabilities of
+            [] -> [];
+            _ -> [null(), null(), null(), symbols(Capabilities)]
+        end,
+    write(Link, frame(0, described(?OPEN, [string(<<"scripted-peer">>), null(), uint(65536), ushort(15) | Offered]))).
 
 expect_code(Link, Code) ->
     case read_performative(Link) of
@@ -267,7 +278,18 @@ answer_attach(Link, PeerIsSender) -> answer_attach(Link, PeerIsSender, undefined
 %% (Part 2 section 2.7.3). Settle modes mixed and first, source and target
 %% "q".
 answer_attach(Link, PeerIsSender, Name) ->
-    [ClientName | _] = expect_code(Link, ?ATTACH),
+    answer_attach_with(
+        Link, PeerIsSender, described(16#28, [string(<<"q">>)]), described(16#29, [string(<<"q">>)]), Name
+    ),
+    ok.
+
+%% answer_attach/2 with the encoded Source and Target this peer answers
+%% with; returns the fields of the client's `attach`.
+answer_attach_with(Link, PeerIsSender, Source, Target) ->
+    answer_attach_with(Link, PeerIsSender, Source, Target, undefined).
+
+answer_attach_with(Link, PeerIsSender, Source, Target, Name) ->
+    [ClientName | _] = Fields = expect_code(Link, ?ATTACH),
     Items = [
         string(
             case Name of
@@ -279,8 +301,8 @@ answer_attach(Link, PeerIsSender, Name) ->
         bool(not PeerIsSender),
         <<16#50, 2>>,
         <<16#50, 0>>,
-        described(16#28, [string(<<"q">>)]),
-        described(16#29, [string(<<"q">>)]),
+        Source,
+        Target,
         null(),
         bool(false),
         case PeerIsSender of
@@ -288,7 +310,8 @@ answer_attach(Link, PeerIsSender, Name) ->
             false -> null()
         end
     ],
-    write(Link, frame(4, described(?ATTACH, Items))).
+    write(Link, frame(4, described(?ATTACH, Items))),
+    Fields.
 
 %% A `flow` carrying Credit for handle 11, for a client that is the sender.
 grant_credit(Link, Credit) ->
@@ -383,6 +406,12 @@ error(Condition, Description) ->
 
 string(Text) -> variable(16#A1, 16#B1, Text).
 symbol(Text) -> variable(16#A3, 16#B3, Text).
+
+%% An array8 of symbols (sym8 elements).
+symbols(Texts) ->
+    Elements = iolist_to_binary([<<(byte_size(T)), T/binary>> || T <- Texts]),
+    <<16#E0, (byte_size(Elements) + 2), (length(Texts)), 16#A3, Elements/binary>>.
+
 binary(Octets) -> variable(16#A0, 16#B0, Octets).
 
 variable(Small, _Large, Octets) when byte_size(Octets) < 256 -> <<Small, (byte_size(Octets)), Octets/binary>>;

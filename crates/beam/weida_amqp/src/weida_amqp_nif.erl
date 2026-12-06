@@ -45,6 +45,7 @@
     session_attach/2,
     session_attach_op_wait/1,
     link_options_validate/1,
+    session_options_new/1,
     session_flow/2,
     session_flow_op_wait/1,
     session_end/3,
@@ -133,6 +134,7 @@
     session_attach/2,
     session_attach_op_wait/1,
     link_options_validate/1,
+    session_options_new/1,
     session_flow/2,
     session_flow_op_wait/1,
     session_end/3,
@@ -226,6 +228,7 @@ connection_get_options(_Conn) -> erlang:nif_error(nif_not_loaded).
 session_attach(_Session, _Options) -> erlang:nif_error(nif_not_loaded).
 session_attach_op_wait(_Op) -> erlang:nif_error(nif_not_loaded).
 link_options_validate(_Options) -> erlang:nif_error(nif_not_loaded).
+session_options_new(_Options) -> erlang:nif_error(nif_not_loaded).
 session_flow(_Session, _Echo) -> erlang:nif_error(nif_not_loaded).
 session_flow_op_wait(_Op) -> erlang:nif_error(nif_not_loaded).
 session_end(_Session, _Condition, _Description) -> erlang:nif_error(nif_not_loaded).

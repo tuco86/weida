@@ -91,6 +91,7 @@ every_waiting_function() ->
         session_windows,
         session_may_send,
         session_events_deliver,
+        session_options_new,
         connection_state,
         connection_remote,
         connection_get_options,

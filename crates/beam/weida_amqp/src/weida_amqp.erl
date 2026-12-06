@@ -78,6 +78,7 @@
     session_attach/5,
     session_attach/6,
     link_options_validate/4,
+    session_options_new/1,
     session_flow/3,
     session_end/2,
     session_end/4,
@@ -300,6 +301,8 @@
     | #{
         body => iodata(),
         text => boolean(),
+        data => [iodata()],
+        sequence => [[value()]],
         value => value(),
         durable => boolean(),
         priority => 0..255,
@@ -361,6 +364,7 @@
     footer := map() | undefined,
     body_kind := empty | data | sequence | value,
     body := term(),
+    body_sections := [term()],
     bare_message := binary()
 }.
 
@@ -560,6 +564,19 @@ link_options_validate(Name, Role, Address, Options) ->
     refusing(fun() ->
         mapped(?NIF:link_options_validate(link_options(Name, Role, Address, Options)), fun link_settings_out/1)
     end).
+
+%% What a begin of these session options would send: the options built as
+%% connection_begin/3 builds them, every value read back (#{incoming_window,
+%% outgoing_window, handle_max, offered_capabilities,
+%% desired_capabilities}).
+-spec session_options_new(session_options()) -> {ok, map()} | failure().
+session_options_new(Options) ->
+    Built =
+        case session_options(Options) of
+            undefined -> #{};
+            O -> O
+        end,
+    mapped(?NIF:session_options_new(Built), fun same/1).
 
 %% Replenishes the incoming window and tells the peer; Echo asks for its
 %% `flow` back.
@@ -1192,6 +1209,8 @@ terminus_field(Key, List) when Key =:= outcomes; Key =:= capabilities ->
     body,
     text,
     value,
+    data,
+    sequence,
     durable,
     priority,
     ttl_ms,
@@ -1216,14 +1235,15 @@ terminus_field(Key, List) when Key =:= outcomes; Key =:= capabilities ->
     footer
 ]).
 
-%% A message as the NIF builds it: `body` {data, Bytes} or {value,
-%% Encoded}; `durable` given exactly when there is a header section (any
-%% header field set, or durable true), so the defaults send none.
+%% A message as the NIF builds it: `body` {data, Bytes}, {value, Encoded},
+%% {data_sections, [Bytes]} or {sequence, [EncodedList]}; `durable` given
+%% exactly when there is a header section (any header field set, or
+%% durable true), so the defaults send none.
 message(Message) when is_map(Message) ->
     M = defined(Message),
     known(M, ?MESSAGE_KEYS),
     Body = body(M),
-    Fields = maps:without([body, text, value], M),
+    Fields = maps:without([body, text, value, data, sequence], M),
     Header =
         flag(durable, maps:get(durable, Fields, false)) orelse
             lists:any(fun(Key) -> is_map_key(Key, Fields) end, [priority, ttl_ms, first_acquirer, delivery_count]),
@@ -1238,22 +1258,33 @@ message(Body) when is_binary(Body); is_list(Body) ->
 message(Other) ->
     erlang:error(badarg, [Other]).
 
-%% The body: the bytes of one data section; with `text => true` the text
-%% as an amqp-value string; `value` any value as an amqp-value.
-body(#{value := _, body := _} = M) ->
-    % A message has a body or a value, not both.
-    erlang:error(badarg, [M]);
-body(#{value := Value} = M) ->
-    flag(text, maps:get(text, M, false)) andalso erlang:error(badarg, [M]),
-    {value, weida_amqp_value:encode(Value)};
-body(#{body := Text} = M) ->
-    case flag(text, maps:get(text, M, false)) of
-        true -> {value, weida_amqp_value:encode(unicode:characters_to_binary(Text))};
-        false -> {data, Text}
-    end;
+%% The body, exactly one of: `body`, the bytes of one data section (with
+%% `text => true` the text as an amqp-value string); `value`, any value as
+%% an amqp-value; `data`, data sections, each kept as its own (the
+%% boundaries are part of the message); `sequence`, amqp-sequence sections,
+%% each a list. `data => []` is a message without a body.
 body(M) ->
-    % A message needs a body: bytes, text with `text => true`, or `value`.
-    erlang:error(badarg, [M]).
+    Text = flag(text, maps:get(text, M, false)),
+    Chosen = maps:with([body, value, data, sequence], M),
+    map_size(Chosen) =:= 1 orelse erlang:error(badarg, [M]),
+    case Chosen of
+        #{body := Body} when Text ->
+            {value, weida_amqp_value:encode(unicode:characters_to_binary(Body))};
+        #{body := Body} ->
+            {data, Body};
+        #{value := Value} when not Text ->
+            {value, weida_amqp_value:encode(Value)};
+        #{data := Sections} when not Text, is_list(Sections) ->
+            {data_sections, Sections};
+        #{sequence := Sections} when not Text, is_list(Sections) ->
+            {sequence, [sequence_section(S) || S <- Sections]};
+        _ ->
+            % None, two, or `text` with a body that is not one data section.
+            erlang:error(badarg, [M])
+    end.
+
+sequence_section(List) when is_list(List) -> weida_amqp_value:encode(List);
+sequence_section(Other) -> erlang:error(badarg, [{sequence, Other}]).
 
 message_field(Key, Flag) when Key =:= durable; Key =:= first_acquirer ->
     flag(Key, Flag);
@@ -1411,7 +1442,17 @@ pid(To) ->
 
 same(Value) -> Value.
 
-connection_state_out(#{kind := Kind} = State) -> State#{kind => name(connection_state, Kind)}.
+%% `refusal` is the failure a call on the connection would get, `undefined`
+%% while it is usable.
+connection_state_out(#{kind := Kind, refusal := Refusal} = State) ->
+    State#{
+        kind => name(connection_state, Kind),
+        refusal =>
+            case Refusal of
+                undefined -> undefined;
+                {error, Raw} -> failure(Raw)
+            end
+    }.
 
 session_state_out(#{kind := Kind} = State) -> State#{kind => name(session_state, Kind)}.
 
@@ -1542,7 +1583,8 @@ sections_out(
         delivery_annotations => decoded(DeliveryAnnotations),
         footer => decoded(Footer),
         body_kind => BodyKind,
-        body => body_out(BodyKind, Parts)
+        body => body_out(BodyKind, Parts),
+        body_sections => body_sections(BodyKind, Parts)
     }.
 
 body_out(data, Parts) -> iolist_to_binary(Parts);
@@ -1551,6 +1593,12 @@ body_out(value, [Encoded]) -> weida_amqp_value:decode(Encoded);
 % lose the boundaries the sender chose.
 body_out(sequence, Parts) -> [weida_amqp_value:decode(P) || P <- Parts];
 body_out(_Empty, _Parts) -> undefined.
+
+%% Each section of the body as it arrived: data sections' bytes, sequence
+%% sections' lists, the one value; [] for none.
+body_sections(data, Parts) -> Parts;
+body_sections(empty, _Parts) -> [];
+body_sections(_Kind, Parts) -> [weida_amqp_value:decode(P) || P <- Parts].
 
 %% The atom of a value of an enumeration (the lower case of its constant's
 %% suffix), or the integer where this package does not know it.

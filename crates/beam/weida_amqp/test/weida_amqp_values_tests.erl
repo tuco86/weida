@@ -14,6 +14,8 @@ values_test_() ->
         {"bytes are one data section", fun bytes_are_data/0},
         {"a text body is an amqp-value string", fun text_body/0},
         {"a value body is any value", fun value_body/0},
+        {"data sections keep their boundaries", fun data_sections/0},
+        {"sequence sections are lists, each kept", fun sequence_sections/0},
         {"a body and a value are two bodies, and a message needs one", fun one_body/0},
         {"durable is a header, and the defaults send none", fun durable_header/0},
         {"every header field", fun every_header_field/0},
@@ -61,10 +63,40 @@ text_body() ->
 
 value_body() ->
     Value = #{<<"a">> => [1, 2.5, null], <<"b">> => {binary, <<"x">>}},
-    ?assertMatch(#{body := Value, body_kind := value}, sections(#{value => Value})).
+    ?assertMatch(#{body := Value, body_kind := value, body_sections := [Value]}, sections(#{value => Value})).
+
+data_sections() ->
+    % Part 3 section 3.2: the boundaries between data sections are part of
+    % the message; `body` joins them, `body_sections` keeps them.
+    ?assertMatch(
+        #{body_kind := data, body := <<"abc">>, body_sections := [<<"a">>, <<"bc">>, <<>>]},
+        sections(#{data => [<<"a">>, [<<"b">>, "c"], <<>>]})
+    ),
+    ?assertMatch(#{body_sections := [<<"one">>]}, sections(<<"one">>), "a body is one data section"),
+    ?assertMatch({ok, _}, weida_amqp:message_encode(#{data => []}), "no section: the empty message"),
+    ?assertError(badarg, weida_amqp:message_encode(#{data => <<"not a list">>})),
+    ?assertError(badarg, weida_amqp:message_encode(#{data => [an_atom]})).
+
+sequence_sections() ->
+    Sections = [[1, <<"two">>, {symbol, <<"three">>}], [], [#{<<"k">> => null}]],
+    ?assertMatch(
+        #{body_kind := sequence, body := Sections, body_sections := Sections}, sections(#{sequence => Sections})
+    ),
+    ?assertError(badarg, weida_amqp:message_encode(#{sequence => [<<"not a list">>]})),
+    ?assertError(badarg, weida_amqp:message_encode(#{sequence => [[self()]]})).
 
 one_body() ->
-    ?assertError(badarg, weida_amqp:message_encode(#{body => <<"x">>, value => 1})),
+    [
+        ?assertError(badarg, weida_amqp:message_encode(Two))
+     || Two <- [
+            #{body => <<"x">>, value => 1},
+            #{body => <<"x">>, data => [<<"y">>]},
+            #{data => [<<"x">>], sequence => [[1]]},
+            #{value => 1, sequence => [[1]]},
+            #{data => [<<"x">>], text => true},
+            #{sequence => [[1]], text => true}
+        ]
+    ],
     ?assertError(badarg, weida_amqp:message_encode(#{value => 1, text => true})),
     ?assertError(badarg, weida_amqp:message_encode(#{subject => <<"no body">>})),
     ?assertError(badarg, weida_amqp:message_encode(42)).

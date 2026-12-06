@@ -22,6 +22,7 @@ options_test_() ->
         {"the defaults are the library's", fun defaults/0},
         {"the options read back, the password never", fun read_back/0},
         {"an idle time-out of zero is none", fun idle_zero/0},
+        {"the session options read back, the defaults the library's", fun session_options/0},
         {"the link defaults are valid for both roles", fun link_defaults/0},
         {"a role outside the set is refused", fun role/0},
         {"a settle mode outside the set is refused with the names", fun settle_mode_names/0},
@@ -160,6 +161,37 @@ idle_zero() ->
     {ok, Read} = weida_amqp:connection_options_validate(#{idle_time_out_ms => 0}),
     ?assertNotEqual(?WEIDA_AMQP_DEFAULT_IDLE_TIME_OUT_MS, maps:get(idle_time_out_ms, Read)),
     ?assertEqual(undefined, maps:get(idle_time_out_ms, Read)).
+
+session_options() ->
+    ?assertEqual(
+        {ok, #{
+            incoming_window => ?WEIDA_AMQP_DEFAULT_WINDOW,
+            outgoing_window => ?WEIDA_AMQP_DEFAULT_WINDOW,
+            handle_max => ?WEIDA_AMQP_DEFAULT_HANDLE_MAX,
+            offered_capabilities => [],
+            desired_capabilities => []
+        }},
+        weida_amqp:session_options_new(#{})
+    ),
+    ?assertEqual(
+        {ok, #{
+            incoming_window => 7,
+            outgoing_window => 9,
+            handle_max => 3,
+            offered_capabilities => [<<"a">>],
+            desired_capabilities => [<<"b">>, <<"c">>]
+        }},
+        weida_amqp:session_options_new(#{
+            incoming_window => 7,
+            outgoing_window => 9,
+            handle_max => 3,
+            offered_capabilities => [<<"a">>],
+            desired_capabilities => [<<"b">>, "c"]
+        })
+    ),
+    ?assertError(badarg, weida_amqp:session_options_new(#{incoming_window => -1})),
+    ?assertError(badarg, weida_amqp:session_options_new(#{handle_max => 1 bsl 32})),
+    ?assertError(badarg, weida_amqp:session_options_new(#{colour => blue})).
 
 link(Role, Address, Options) ->
     weida_amqp:link_options_validate(<<"orders">>, Role, Address, Options).

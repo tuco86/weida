@@ -85,7 +85,7 @@ const size_t GLUE_NCODES = sizeof GLUE_CODES / sizeof GLUE_CODES[0];
     X(content_type) X(content_encoding) X(group_id) X(reply_to_group_id) X(group_sequence) \
     X(absolute_expiry_time) X(creation_time) X(uuid) X(binary) X(data) X(value) X(own) \
     X(initial_delivery_count) X(sasl) X(anonymous) X(plain) X(external) X(source) X(target) \
-    X(sender)
+    X(sender) X(handle_max) X(refusal) X(sequence) X(data_sections)
 #define DECLARE_ATOM(a) static ERL_NIF_TERM AT_##a;
 ATOMS(DECLARE_ATOM)
 
@@ -135,6 +135,8 @@ TEXT_LIST(link_options_desired, link_options, desired_capability)
 TEXT_LIST(source_outcomes, source, outcome)
 TEXT_LIST(source_capabilities, source, capability)
 TEXT_LIST(target_capabilities, target, capability)
+TEXT_LIST(session_options_offered, session_options, offered_capability)
+TEXT_LIST(session_options_desired, session_options, desired_capability)
 
 /* `{ok, Binary}` of the bytes of a weida_amqp_bytes, which it drops. */
 static ERL_NIF_TERM bytes_value(ErlNifEnv *env, weida_amqp_bytes *b) {
@@ -194,6 +196,10 @@ static ERL_NIF_TERM state_value(ErlNifEnv *env, weida_amqp_state *s) {
     put(env, &map, AT_condition, state_condition(env, s));
     const char *failure = weida_amqp_state_failure(s, &len);
     put(env, &map, AT_failure, text_out(env, failure, len));
+    /* The failure a call on this state would get, which state_refusal
+     * records on this thread: read after it returned. */
+    int refusal = weida_amqp_state_refusal(s);
+    put(env, &map, AT_refusal, refusal < 0 ? error_tuple(env, -refusal, true) : A_undefined);
     weida_amqp_state_drop(s);
     return map;
 }
@@ -272,6 +278,18 @@ static ERL_NIF_TERM options_value(ErlNifEnv *env, weida_amqp_connection_options 
     put(env, &map, AT_advertised_idle_time_out_ms, optional_out(present, enif_make_uint(env, advertised)));
     put(env, &map, AT_max_sessions, enif_make_uint(env, weida_amqp_connection_options_max_sessions(o)));
     weida_amqp_connection_options_drop(o);
+    return map;
+}
+
+/* Every value of session options; dropped. */
+static ERL_NIF_TERM session_options_value(ErlNifEnv *env, weida_amqp_session_options *o) {
+    ERL_NIF_TERM map = enif_make_new_map(env);
+    put(env, &map, AT_incoming_window, enif_make_uint(env, weida_amqp_session_options_incoming_window(o)));
+    put(env, &map, AT_outgoing_window, enif_make_uint(env, weida_amqp_session_options_outgoing_window(o)));
+    put(env, &map, AT_handle_max, enif_make_uint(env, weida_amqp_session_options_handle_max(o)));
+    put(env, &map, AT_offered_capabilities, session_options_offered(env, o));
+    put(env, &map, AT_desired_capabilities, session_options_desired(env, o));
+    weida_amqp_session_options_drop(o);
     return map;
 }
 
@@ -1013,7 +1031,28 @@ static int build_link_options(ErlNifEnv *env, ERL_NIF_TERM map, weida_amqp_link_
     return 0;
 }
 
-/* #{body := {data, Bytes} | {value, Encoded}, ...}: the MESSAGE keys. */
+/* Each section of a list of Bytes, added to an empty message with `add`
+ * (one more data section, or one more amqp-sequence section of an encoded
+ * list). */
+static int add_sections(ErlNifEnv *env, ERL_NIF_TERM list, weida_amqp_message *m,
+                        int (*add)(const weida_amqp_message *, const uint8_t *, size_t)) {
+    ERL_NIF_TERM head;
+    ErlNifBinary b;
+    if (!enif_is_list(env, list))
+        return OPTIONS_BADARG;
+    while (enif_get_list_cell(env, list, &head, &list)) {
+        if (!get_bytes(env, head, &b))
+            return OPTIONS_BADARG;
+        int rc = option_rc(add(m, octets(&b), b.size));
+        if (rc != 0)
+            return rc;
+    }
+    return 0;
+}
+
+/* #{body := {data, Bytes} | {value, Encoded} | {data_sections, [Bytes]} |
+ * {sequence, [EncodedList]}, ...}: the MESSAGE keys. No section at all is
+ * the empty message. */
 static int build_message(ErlNifEnv *env, ERL_NIF_TERM map, weida_amqp_message **out) {
     weida_amqp_message *m = NULL;
     ERL_NIF_TERM v;
@@ -1022,15 +1061,27 @@ static int build_message(ErlNifEnv *env, ERL_NIF_TERM map, weida_amqp_message **
     ErlNifBinary b;
     *out = NULL;
     if (!enif_is_map(env, map) || !enif_get_map_value(env, map, AT_body, &v) || !enif_get_tuple(env, v, &n, &body) ||
-        n != 2 || !get_bytes(env, body[1], &b))
+        n != 2)
         return OPTIONS_BADARG;
     int rc;
-    if (enif_is_identical(body[0], AT_data))
+    if (enif_is_identical(body[0], AT_data) && get_bytes(env, body[1], &b)) {
         rc = weida_amqp_message_new_data(octets(&b), b.size, &m);
-    else if (enif_is_identical(body[0], AT_value))
+    } else if (enif_is_identical(body[0], AT_value) && get_bytes(env, body[1], &b)) {
         rc = weida_amqp_message_new_value(octets(&b), b.size, &m);
-    else
+    } else if (enif_is_identical(body[0], AT_data_sections) || enif_is_identical(body[0], AT_sequence)) {
+        rc = weida_amqp_message_new(&m);
+        if (rc >= 0) {
+            rc = add_sections(env, body[1], m,
+                              enif_is_identical(body[0], AT_data_sections) ? weida_amqp_message_add_body_data
+                                                                          : weida_amqp_message_add_body_sequence);
+            if (rc != 0) {
+                weida_amqp_message_drop(m);
+                return rc;
+            }
+        }
+    } else {
         return OPTIONS_BADARG;
+    }
     if (rc < 0)
         return rc;
     rc = apply_message(env, map, m);
@@ -1437,6 +1488,16 @@ NIF(nif_link_options_validate) {
     return ok_tuple(env, link_options_value(env, o));
 }
 
+/* session_options_new(SessionOptions) -> {ok, Settings}: what a begin of
+ * these options would send, read back. */
+NIF(nif_session_options_new) {
+    weida_amqp_session_options *o = NULL;
+    int rc = build_session_options(env, argv[0], &o);
+    if (rc != 0)
+        return refused(env, rc);
+    return ok_tuple(env, session_options_value(env, o));
+}
+
 /* session_flow(Session, Echo) -> {ok, Op} */
 NIF(nif_session_flow) {
     struct handle *h = handle_arg(env, argv[0], K_session);
@@ -1777,6 +1838,7 @@ static ErlNifFunc nif_funcs[] = {
     {"session_attach", 2, nif_session_attach, 0},
     {"session_attach_op_wait", 1, nif_session_attach_op_wait, 0},
     {"link_options_validate", 1, nif_link_options_validate, 0},
+    {"session_options_new", 1, nif_session_options_new, 0},
     {"session_flow", 2, nif_session_flow, 0},
     {"session_flow_op_wait", 1, nif_session_flow_op_wait, 0},
     {"session_end", 3, nif_session_end, 0},
