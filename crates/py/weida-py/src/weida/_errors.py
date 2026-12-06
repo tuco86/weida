@@ -219,3 +219,9 @@ def check(rc: int) -> int:
         raise error(rc)
     return rc
 
+
+def closed() -> Closed:
+    """The refusal of a call on an object that was dropped, spent or
+    consumed, raised without calling C (`_wait.Owner`)."""
+    return Closed(103, "the object was dropped, spent or consumed")
+

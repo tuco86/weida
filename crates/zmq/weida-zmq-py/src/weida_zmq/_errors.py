@@ -255,6 +255,12 @@ def check(rc: int) -> int:
     return rc
 
 
+def closed() -> Closed:
+    """The refusal of a call on an object that was dropped, raised without
+    calling C (`_wait.Owner`)."""
+    return Closed("the object was dropped")
+
+
 def is_busy(rc: int) -> bool:
     """Whether `rc` is "another call holds this socket" (`-WEIDA_ZMQ_EAGAIN`
     with no libzmq errno): call again once it is released."""

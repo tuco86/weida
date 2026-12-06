@@ -272,6 +272,12 @@ def check(rc: int) -> int:
     return rc
 
 
+def closed() -> Closed:
+    """The refusal of a call on an object that was dropped, raised without
+    calling C (`_wait.Owner`)."""
+    return Closed("the object was dropped")
+
+
 def refusal(rc: int) -> ValueError:
     """A value the library refuses, as the `ValueError` a caller expects at
     the line that wrote it: the library's text names the rule."""

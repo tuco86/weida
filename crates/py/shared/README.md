@@ -6,7 +6,7 @@ The sources every cffi package of the workspace shares. Not a package itself.
 | --- | --- |
 | `hatch_build_cffi.py` | the hatch hook: metadata (version, extras) and the cargo build of the native library, `_ffi.py`, `_version.py`, and the copies below |
 | `_load.py` | the loader: `load(ffi, own_dir, own_name, prefix, cargo_version)` |
-| `_wait.py` | blocking and asyncio waiting on the C ABI (R4, R11); imports `AGAIN`, `INTERRUPTED`, `check` from the package's own `_errors.py` |
+| `_wait.py` | holding a C pointer for each call (`Owner`, `held`; R5) and blocking and asyncio waiting on the C ABI (R4, R11); imports `AGAIN`, `INTERRUPTED`, `check`, `closed` from the package's own `_errors.py` |
 | `pep440.py` | the Cargo to PEP 440 version spelling, used by the hook and by the smoke scripts |
 | `testing/tls_material.py` | test code for the packages' integration tests, never copied by the hook nor packed in a wheel (each `tests/integration/conftest.py` puts the directory on `sys.path`): `find_openssl()` and `make(directory, client_subject)`, throwaway authorities and server, client and other-name certificates made with the `openssl` command line (on Windows without one on `PATH`, the one Git for Windows ships) |
 
@@ -59,9 +59,9 @@ A protocol package (WP-22 on) calls `load(ffi, dir, "weida_<p>", "weida_<p>", CA
   and a round trip on both surfaces against a scripted peer of a few packets.
 - **Module split** (`src/weida_<p>/`): `__init__` (public names, constants, `version()`, `library_path()`),
   `_native` (`ffi`, `lib`, `LIBRARY_PATH` from `_load.choose` then `_load.load`), `_errors` (the exception
-  family, `class_of(code, reason)`, `check`, `AGAIN`, `INTERRUPTED`, the names `_wait.py` imports),
+  family, `class_of(code, reason)`, `check`, `closed`, `AGAIN`, `INTERRUPTED`, the names `_wait.py` imports),
   `_convert` (Python values to the ABI's argument shapes and its getters back), `_handle` (`Handle`: one C
-  handle under `ffi.gc`, `drop()`, `fileno()`, per-handle `Waiters`), `_values` (immutable values:
+  handle under `ffi.gc` on `_wait.Owner`, `drop()`, `fileno()`, per-handle `Waiters`), `_values` (immutable values:
   `_Value`, and `_Builder` for those that become a C builder for one call), `_ops` (`Spec` and `Op`: start
   an op by name, `result()` blocking and `await result_async()` on the loop), `_events` (a try handle's
   stream shared by both surfaces), `_auth` (a request queue served while an op is awaited; the protocols
@@ -71,9 +71,18 @@ A protocol package (WP-22 on) calls `load(ffi, dir, "weida_<p>", "weida_<p>", CA
 - **Errors.** One class per name under `<P>Error`, each with `errno` (the class name, set by
   `__init_subclass__`), `cause`, `reason_code` and `condition`; the class is chosen from the library's
   positive code and the reason it recorded, read right after the failing call on the same thread, and ABI
-  codes (>= 100) read no record. Tables derived from the header's constants at import fail the import on
-  a constant with no class. An orderly end of a stream is `StopAsyncIteration` / `StopIteration`, not a
-  raise.
+  codes (>= 100) read no record. `closed()` is the refusal of a call on a dropped object, raised without
+  calling C. Tables derived from the header's constants at import fail the import on a constant with no
+  class. An orderly end of a stream is `StopAsyncIteration` / `StopIteration`, not a raise.
+- **Handles and threads.** Every object that owns a C pointer (a `Handle`, an op) is a `_wait.Owner`,
+  and every C call that takes the pointer goes through `held(fn, *args)`, which holds each `Owner` among
+  `args` until `fn` returns. `drop()` refuses every later call at once and calls the C `_drop` when no
+  call holds the pointer: then, or when the last call in flight returns. A call on another thread that
+  has read the pointer and not yet taken its own reference inside C never meets a freed object (R5,
+  B-404). A call that consumes the handle (R6) takes the pointer with `_consume()`, which waits for the
+  calls in flight. Since only the C `_drop` wakes a wait inside C, every blocking wait waits in C for at
+  most `SLICE_MS` per try (`call_sync`), so a drop during a wait lands within that and the wait ends with
+  `Closed`.
 - **Waiting.** Every wait goes through `_wait.py`: blocking `call_sync(attempt, timeout)`, asyncio
   `Waiters` over the descriptor. A try handle that can lose a take to a cancel keeps the taken event and
   hands it out first; the loop that cannot watch a descriptor (Windows Proactor) has its own path, forced
