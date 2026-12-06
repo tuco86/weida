@@ -3,8 +3,9 @@
 # the build/CWeida.xcframework that build-xcframework.sh built: what the
 # swift-darwin-arm64 job runs, and develop.sh on a workstation.
 #
-#   check.sh default   the unit tier: every target and test target built,
-#                      `swift test`, the combination checked and run
+#   check.sh default   the unit tier: the repository's paths checked (below),
+#                      every target and test target built, `swift test`, the
+#                      combination checked and run
 #   check.sh ci        both tiers: the same with WEIDA_INTEGRATION=1
 #   check.sh ios       the package's scheme of every target built for
 #                      testing for iOS devices and the iOS simulator (needs
@@ -41,8 +42,22 @@ combination() {
     "$bin"
 }
 
+# Every path of the repository is printable ASCII with no `"` or `\`: a
+# consumer's SwiftPM reads the package's tree with `git ls-tree`, which
+# quotes any other path (core.quotePath), and then resolves nothing of the
+# package ("unexpected tree entry").
+ascii_paths() {
+    bad=$(git -C "$root" ls-files -z | LC_ALL=C grep -z -E '[^ -~]|["\]' | tr '\0' '\n')
+    if [ -n "$bad" ]; then
+        echo "these paths are not printable ASCII, so SwiftPM cannot resolve the package:" >&2
+        echo "$bad" >&2
+        exit 1
+    fi
+}
+
 case "${1:-}" in
     default | ci)
+        ascii_paths
         swift build --scratch-path "$scratch" --build-tests
         if [ "$1" = ci ]; then
             export WEIDA_INTEGRATION=1
