@@ -107,7 +107,7 @@ any other".
 | An idiomatic Elixir module over `:weida` | absent: not part of this package; Elixir callers use `:weida` |
 | macOS | present on arm64 by hand: the build, both tiers, the smoke, the package and the combination run on darwin-arm64; no job builds or runs them there |
 | Windows | absent: no Windows BEAM job, and the NIF selects POSIX descriptors |
-| hex | absent until WP-60 phase C: the jobs hand each application's `priv/<platform>/` on for a `publish-hex` job |
+| Hex: one package per application (`weida_core`, `weida_native_full`, every protocol application, `weida`) at the workspace version, each with the natives of linux-amd64 and linux-arm64 in `priv/<platform>/` and the prebuilt-only `c_src/build.sh`; `weida_core` required at exactly that version, `weida_native_full` optional at exactly it; licenses MIT and Apache-2.0 | present as a dry run: the `publish-hex` job (`crates/beam/shared/README.md`, "Publishing") builds every tarball, checks it, lists its files and installs it with its smoke on every manual run; it publishes for a `v*` tag once the owner provides `HEX_API_KEY`, and fails naming that secret until then. No package carries macOS natives: no job builds them |
 
 ## 6. What is not mapped
 

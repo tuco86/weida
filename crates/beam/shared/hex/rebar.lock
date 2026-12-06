@@ -1,0 +1,8 @@
+{"1.2.0",
+[{<<"hex_core">>,{pkg,<<"hex_core">>,<<"0.10.3">>},0}]}.
+[
+{pkg_hash,[
+ {<<"hex_core">>, <<"7DC866CA8F5830566AACEF141BDDE4F1D61F687407C7070611C349E983F185D2">>}]},
+{pkg_hash_ext,[
+ {<<"hex_core">>, <<"BC7C2B6CEB99E29550F74234952AD3B8153E6F2DBC38892BD0FF46043BE073F5">>}]}
+].
