@@ -9,12 +9,13 @@
 # docs/libraries/weida-jvm.md section 5), by the package contract of
 # crates/jvm/shared/README.md (crates/jvm/shared/android.sh), so a new
 # package needs no job edit: each package's C library cross-built with the
-# NDK for the four Android ABIs at API 24 (today libweida and libweida_full),
-# beside it the package's JNI library compiled with the NDK's clang, each
-# checked for its ELF machine and every JNI library for having no NEEDED
-# entry for a weida library (it opens its library at run time); then every
-# package's Java sources compiled against Android API 24's android.jar, which
-# fails on any class or method API 24 lacks. Handed on per package as
+# NDK for the four Android ABIs at API 24 (libweida, libweida_full and each
+# protocol package's libweida_<p>), beside it the package's JNI library
+# compiled with the NDK's clang, each checked for its ELF machine and every
+# JNI library for having no NEEDED entry for a weida library (it opens its
+# library at run time); then every package's Java sources compiled against
+# Android API 24's android.jar, which fails on any class or method API 24
+# lacks. Handed on per package as
 # $CI_OUTPUT/android/<name>/jni/<abi>/*.so and
 # $CI_OUTPUT/android/<name>/classes.jar, what its AAR is made of. API 24
 # (Android 7.0) is the floor this build uses. It builds from source, so it

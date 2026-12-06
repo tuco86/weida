@@ -264,6 +264,117 @@ Taken under the run policy (§4.5 rule 6) while WP-02 and WP-40 were built:
    started at its first wait, about 32 to 64 KiB resident on darwin-arm64
    ([libraries/weida-js.md](../libraries/weida-js.md) §4).
 
+### 4.9 What the JVM wave decided
+
+Taken under the run policy (§4.5 rule 6) while WP-50 was built:
+
+1. **`weida-jvm-core` is a package of its own, the Java infrastructure every JVM package
+   depends on.** `crates/jvm/weida-jvm-core` (Java package `net.doodleshnookie.weida.core`) holds
+   the handle with its leases and its phantom-reference reaper, the waits and the waiter thread,
+   the exception base `NativeException`, the loader with its native cache, PEM and the argument
+   checks, and no natives; `weida-jvm` and every `weida-<p>-jvm` depend on it at their own
+   version. Reason: a protocol package must not depend on `weida-jvm`, which would pull
+   `libweida` (§4.2 rule 3); and the JavaScript wave's copies of the shared sources in every
+   package (§4.8 item 3) do not carry over to Java, where a class path holds one class per name:
+   copies of the same classes in several jars load from whichever jar comes first, and the one
+   `NativeException` base that lets one `catch` handle weida and every protocol package needs one
+   class. The name is [0019](0019-jvm-binding.md)'s; the package is not 0019's Rust crate and jar
+   pair, which [0046](0046-how-each-language-binds-libweida.md) superseded.
+2. **One `crates/jvm/shared/` with a package contract, the CI discovering the packages, and no
+   build tool.** The JNI C helpers, the build, test, Android and Maven scripts and the test
+   helpers exist once there and are never published: each package's build compiles the C helpers
+   into its JNI library, and its tests compile the test helpers. Every directory of `crates/jvm/`
+   with a `package.properties` is a package, which the jvm jobs build, test, smoke and hand on,
+   `android-libweida` builds for Android and `publish-maven` publishes, so no CI job names a
+   package ([crates/jvm/shared/README.md](../../crates/jvm/shared/README.md)). The CI builds with
+   `javac`, `jar` and `cc` only and writes each POM from `package.properties`; there is no Gradle
+   or Maven build ([0019](0019-jvm-binding.md) §4.5's Gradle build is not done). Reason: §4.8
+   item 3 for the JVM; and the CI images have no build tool, where those three and a POM written
+   by the publish job are all the packages need.
+3. **The natives are inside the jars, extracted into a versioned, hash-checked cache.** A jar
+   carries its natives as `native/<platform>/<file>`, each with its `.sha256`; the loader
+   extracts one at first use into `<cache>/<version>/<platform>/<first 16 hex digits of its
+   sha256>/<file>`, writing it under a temporary name in its directory, checking the hash and
+   renaming it into place, and takes a file already there as it is. `<cache>` is the system
+   property `weida.native.cache`, else the user's cache directory, else a fresh directory under
+   `java.io.tmpdir` that only its process uses and that is removed at exit; on Android nothing is
+   extracted, and the JNI library opens its C library by file name from the APK
+   ([libraries/weida-jvm.md](../libraries/weida-jvm.md) §6). Reason: a jar is then a usable
+   dependency on its own, as a wheel or an npm package with its prebuilds is; the version and the
+   hash in the path keep two versions apart, and the rename lets two processes extract at once
+   with neither reading a half-written file. **The permissions:** whatever the umask, the loader
+   takes write permission from everyone but the owner on each directory it makes and from
+   everyone on each file it writes, and leaves read and search as the umask made them. Reason: no
+   other user may put a library where the loader looks, and the libraries are no secret. Taking
+   read access from others too was the alternative, and the platforms forbid it: Android API 24
+   has no `java.nio.file`, and `java.io.File` takes a permission from others only by taking it
+   from the owner too for a moment, which a directory on the virtiofs share of the linux-arm64
+   containers does not survive (without its read permission it cannot even be stat'ed, so no
+   further permission can be set).
+4. **The handle-kind tables are generated.** A JNI library's `drop` and `fd` natives switch on a
+   kind number that its Java and its C side both take from one list, `src/main/kinds.txt`, through
+   `crates/jvm/shared/tools/Kinds.java` at build time, never committed. The generator checks each
+   type's `_drop` against the library's header and gives the type its readiness entry from its
+   `_fd`, else its `_recv_fd` (libweida_nng's sockets and contexts), else its `_events_fd`
+   (libweida_amqp's links and sessions), so a type the header lacks does not build. Reason: the
+   kinds `weida-jvm` numbered by hand twice, in `Native.java` and in `weida_jni.c`, could drift
+   apart with nothing to notice; a generated table cannot, and needs no `--verify` step to stay
+   honest.
+5. **Android gets AARs as components of their own, and `weida-native-full` is an optional
+   dependency.** Per package Maven Central gets `net.doodleshnookie:<name>` (the jar: classes for
+   Java 17, the natives of linux-amd64 and linux-arm64) and `net.doodleshnookie:<name>-android`
+   (an AAR: classes compiled at language level 8 against API 24, `jni/<abi>/` for the four ABIs,
+   consumer R8 rules), not one artifact with an Android classifier. Every package depends on
+   `weida-jvm-core` (an AAR on `weida-jvm-core-android`) and names `weida-native-full` (an AAR
+   `weida-native-full-android`) as an **optional** dependency at its own version, which Maven and
+   Gradle do not pull in. Reason: a classifier shares its jar's POM, where a component of its own
+   is resolved with its own POM and dependencies, and neither variant carries what the other's
+   platform cannot use (the jar's Linux natives and Java 17 classes, the AAR's ABIs); and Maven
+   has no extras, so an optional dependency is how a POM names the full native package without
+   bringing it: a protocol-only application stays small, and one that wants the one
+   `libweida_full` adds `weida-native-full` itself at the same version, which the loader rule
+   needs (§4.3).
+6. **`close()` never waits; a protocol's goodbye has its own method.** In every JVM package
+   `close()`, the `AutoCloseable` method that try-with-resources calls, never waits on the
+   network. It releases the handle at once; a ZeroMQ socket's `close()` is `zmq_close` itself,
+   which ends a call waiting on the socket with `ENOTSOCK`, as libzmq does, and releases the
+   handle once nothing waits on it any more, so one call returns the socket's slot with no
+   second method ([libraries/zmq-jvm.md](../libraries/zmq-jvm.md) §8). The protocol's orderly
+   end is a method of its own, with its future and blocking twin where it waits: MQTT's
+   `disconnectAsync`, the HTTP server's and weida's runtime's `shutdownAsync`, NNG's
+   `closeSocket()` (`nng_close`, which does not wait), and AMQP's and NATS's `closeAsync()` with
+   `close(timeout, unit)`, which keep the name the protocol gives its goodbye. Reason:
+   try-with-resources must not block on a peer; Python's `close()` is the goodbye and its
+   `drop()` the release, and JavaScript's `drop()` is the same split as Java's `close()`.
+7. **One exception class per JVM package, with Python's class name as `kind()`.**
+   `MqttException`, `AmqpException`, `NatsException`, `NngException`, `ZmqException` and
+   `HttpException` extend `weida-jvm-core`'s `NativeException` (a `RuntimeException` with
+   `errno()`), as `weida-jvm`'s `WeidaException` does, and carry `code()`, an enum of the
+   library's R9 codes and the ABI's, `kind()`, the name of the Python package's exception class
+   for the failure (`"NotAuthorized"`, `"NoResponders"`, `"ESTATE"`, `"EFSM"`, `"LinkStolen"`),
+   and the fields of the thread-local record. Reason: §4.8 item 4 for Java: a caller branches on
+   a field, as on `WeidaException.code()`, where Python catches a class; one name per failure in
+   Python, JavaScript and Java keeps the parity documents one vocabulary; and the shared base
+   lets one `catch` handle weida and every protocol package.
+8. **A receive that gives up loses nothing.** A wait's attempt runs on the waiter thread, so a
+   cancel, a timeout, a close or an interrupt can end the wait in the instant the attempt took
+   its result. That result goes to the attempt's `Wait.Attempt.unclaimed(result, error)`
+   (`weida-jvm-core`), which closes a handle by default and which every receive overrides to keep
+   what it took for the next receive: a delivery, a message, a chunk, an exchange, an event, an
+   AMQP outcome for the next `settled`. No descriptor turns readable for an item kept so, so the
+   core then runs every other wait of that handle again, and a receive already waiting gets it.
+   Reason: a try that gives up leaves the library's take in flight (R3a), and an item the take
+   produced in that instant would otherwise be dropped with nobody to read it. Python keeps such
+   an item in a buffer; a JavaScript try returns its item to the same synchronous call, so there
+   is no such instant ([libraries/mqtt-js.md](../libraries/mqtt-js.md)).
+9. **Each JVM package runs its own waiter thread**, `<name>-waiter`, also when several open the
+   one `libweida_full`. Reason: as §4.8 item 5, each waiter polls with its own library's
+   `<prefix>_poll`, and every name of the shared C sources is hidden, so the JNI libraries share
+   no symbol; the cost is one daemon thread and one pipe per package, started at its first wait
+   ([libraries/weida-jvm.md](../libraries/weida-jvm.md) §4). `weida-zmq-jvm` adds one more daemon
+   thread, `weida-zmq-retry`, started at its first use, for the retry of a plain call on a held
+   socket (B-402 in [BACKLOG.md](../BACKLOG.md)).
+
 ## 5. Follow-ups
 
 The work packages of `plans/protocol-libraries/` (deleted when the work is done):

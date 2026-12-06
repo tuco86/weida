@@ -163,7 +163,8 @@ jar on one class path in a fresh directory and runs each package's
 `combination/Combination.java` there. weida-jvm's checks weida opens weida-native-full's
 `libraryPath()` and makes a round trip over an in-process bus; a protocol package's checks its
 JNI library and weida's open the one `libweida_full` (both `libraryPath()`s equal
-`NativeFull.libraryPath()`) and work over it at once. Each proves the one instance the same way:
+`NativeFull.libraryPath()`) and work over it at once (weida's round trip runs while the
+package's own operation waits on its descriptor). Each proves the one instance the same way:
 the JDK's foreign function API opens the same path and reads, on the same thread, the error
 record a failing call of the package's library left there (a second instance would hold none),
 and the process maps exactly one weida library besides the JNI libraries. **A new protocol
