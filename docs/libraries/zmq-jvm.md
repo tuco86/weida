@@ -263,7 +263,9 @@ Every case of the Python suite has a Java test, in the tier Python has it in, ex
 that have no counterpart; the JavaScript suite's additions are here too, each ported from its
 `test/unit/` and `test/integration/` file of the same name. 109 tests, 152 runs: 39 unit, 70 `io`
 in 113 runs. Measured on darwin-arm64 (Temurin 25, locally, uv's cache holding pyzmq 27.3.0 over
-libzmq 4.3.5 with CURVE): CI_RESULTS_LOCAL
+libzmq 4.3.5 with CURVE: 152 run, 152 passed, none skipped or aborted) and in the `jvm-linux-amd64`
+and `jvm-linux-arm64` jobs (the unit tier on every push: 39 passed; both tiers with the tier forced
+to `ci`: 115 passed, the 37 runs of `InteropTest` aborted, no pyzmq there).
 
 | JavaScript (Python) | Java |
 | --- | --- |
