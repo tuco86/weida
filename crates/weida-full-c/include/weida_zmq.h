@@ -654,9 +654,10 @@ typedef struct weida_zmq_dealer_socket_send_op weida_zmq_dealer_socket_send_op;
  * A socket as a device end (`Device`): made from a socket handle, which it
  * keeps alive. A device takes the socket for the time of a `proxy` op, so
  * calls on the socket answer `-WEIDA_ZMQ_EAGAIN` until the op is dropped or
- * ends; the socket is not consumed and works again after it. REQ and REP are
- * not device ends (28/REQREP's alternation is the application's to drive),
- * nor are the halves of a split socket.
+ * ends; the socket is not consumed and works again after it. The exception
+ * is the socket's `_close`, which ends the device. REQ and REP are not
+ * device ends (28/REQREP's alternation is the application's to drive), nor
+ * are the halves of a split socket.
  */
 typedef struct weida_zmq_device weida_zmq_device;
 
@@ -3819,8 +3820,9 @@ int weida_zmq_steer_parse(const weida_zmq_message *message, int *out);
  * `backend` until a socket ends, copying every message to `capture` (NULL
  * for none), which is the zguide's Espresso recipe. Never blocks; the device
  * runs as the op written to `out`. Each socket is held for the op's time
- * (calls on it answer `-WEIDA_ZMQ_EAGAIN`); dropping the op ends the device
- * and gives them back.
+ * (calls on it answer `-WEIDA_ZMQ_EAGAIN`, except its `_close`, which ends
+ * the device with `-WEIDA_ZMQ_ENOTSOCK` whichever way the device uses the
+ * socket); dropping the op ends the device and gives them back.
  *
  * A side that does not receive (a PUSH or a PUB) is never read, so a
  * streamer, PULL in and PUSH out, forwards; both sides not receiving is
@@ -3842,7 +3844,8 @@ int weida_zmq_proxy(const weida_zmq_device *frontend,
  * control socket. `PAUSE` stops reading both data sockets, `RESUME` reads
  * again, `STATISTICS` replies on `control` with the eight counters
  * (`weida_zmq_proxy_statistics_decode` reads them) and `TERMINATE` ends the
- * device, which the op reports as its result.
+ * device, which the op reports as its result. The `_close` of any of the
+ * four sockets ends it as it ends a `proxy`, a paused one too.
  *
  * # Safety
  *
@@ -3868,8 +3871,9 @@ int weida_zmq_proxy_op_fd(const weida_zmq_proxy_op *op, int64_t *out);
 /**
  * Waits up to `timeout_ms` (R4) for the device to end and writes the
  * counters it reached. A device ends with `-WEIDA_ZMQ_ETERM` or
- * `-WEIDA_ZMQ_ENOTSOCK` when its sockets go away (the ordinary endings), with
- * the error of a socket that failed, and, for a steerable one, with 0 on
+ * `-WEIDA_ZMQ_ENOTSOCK` when its sockets go away (the ordinary endings; the
+ * `_close` of any of its sockets is `-WEIDA_ZMQ_ENOTSOCK` at once), with the
+ * error of a socket that failed, and, for a steerable one, with 0 on
  * `TERMINATE`.
  *
  * # Safety

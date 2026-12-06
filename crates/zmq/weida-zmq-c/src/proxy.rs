@@ -10,12 +10,14 @@ use std::ffi::c_int;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use tokio::sync::OwnedMutexGuard;
+use tokio::sync::{OwnedMappedMutexGuard, OwnedMutexGuard};
 use weida_c_core::guard_void;
 use weida_c_core::{
     AsOp, Reactor, borrow, guard, into_handle, null_arg, out_ptr, release, write_out,
 };
-use weida_zmq_rs::{Device, Multipart, ProxyStatistics, Result, Steer, proxy, proxy_steerable};
+use weida_zmq_rs::{
+    Closer, Device, Multipart, ProxyStatistics, Result, Steer, proxy, proxy_steerable,
+};
 
 use crate::error::{Zmq, fail};
 use crate::held::{Held, Slot, retired};
@@ -30,32 +32,27 @@ trait ErasedDevice: Send {
     fn receives(&self) -> bool;
     fn recv(&mut self) -> Boxed<'_, Multipart>;
     fn send(&mut self, message: Multipart) -> Boxed<'_, ()>;
+    fn closer(&self) -> Closer;
 }
 
 /// A socket held for the time of a device, as an erased device end.
-struct Leased<S: Device + Send + 'static>(OwnedMutexGuard<Option<S>>);
+struct Leased<S: Device + Send + 'static>(OwnedMappedMutexGuard<Option<S>, S>);
 
 impl<S: Device + Send + 'static> ErasedDevice for Leased<S> {
     fn receives(&self) -> bool {
-        self.0.as_ref().is_some_and(Device::receives)
+        Device::receives(&*self.0)
     }
 
     fn recv(&mut self) -> Boxed<'_, Multipart> {
-        Box::pin(async move {
-            match self.0.as_mut() {
-                Some(socket) => Device::recv(socket).await,
-                None => Err(retired()),
-            }
-        })
+        Box::pin(Device::recv(&mut *self.0))
     }
 
     fn send(&mut self, message: Multipart) -> Boxed<'_, ()> {
-        Box::pin(async move {
-            match self.0.as_mut() {
-                Some(socket) => Device::send(socket, message).await,
-                None => Err(retired()),
-            }
-        })
+        Box::pin(Device::send(&mut *self.0, message))
+    }
+
+    fn closer(&self) -> Closer {
+        Device::closer(&*self.0)
     }
 }
 
@@ -74,16 +71,25 @@ impl Device for Erased {
     async fn send(&mut self, message: Multipart) -> Result<()> {
         self.0.send(message).await
     }
+
+    /// The socket's own closer, which its handle's `_close` closes through:
+    /// that close ends the device whichever way the device uses the socket.
+    fn closer(&self) -> Closer {
+        self.0.closer()
+    }
 }
 
-type Leasing = Pin<Box<dyn Future<Output = Erased> + Send>>;
+/// Takes the socket of a device end: the socket, or `ENOTSOCK` for one that
+/// was split into its halves since the end was made.
+type Leasing = Pin<Box<dyn Future<Output = Result<Erased>> + Send>>;
 
 /// A socket as a device end (`Device`): made from a socket handle, which it
 /// keeps alive. A device takes the socket for the time of a `proxy` op, so
 /// calls on the socket answer `-WEIDA_ZMQ_EAGAIN` until the op is dropped or
-/// ends; the socket is not consumed and works again after it. REQ and REP are
-/// not device ends (28/REQREP's alternation is the application's to drive),
-/// nor are the halves of a split socket.
+/// ends; the socket is not consumed and works again after it. The exception
+/// is the socket's `_close`, which ends the device. REQ and REP are not
+/// device ends (28/REQREP's alternation is the application's to drive), nor
+/// are the halves of a split socket.
 pub struct weida_zmq_device {
     reactor: Reactor,
     /// The address of the socket's slot, which names it: one socket cannot be
@@ -112,7 +118,11 @@ impl weida_zmq_device {
             free: Box::new(free),
             lease: Box::new(move || {
                 let slot = Arc::clone(&slot);
-                Box::pin(async move { Erased(Box::new(Leased(slot.lock_owned().await))) })
+                Box::pin(async move {
+                    let socket = OwnedMutexGuard::try_map(slot.lock_owned().await, Option::as_mut)
+                        .map_err(|_| retired())?;
+                    Ok(Erased(Box::new(Leased(socket))))
+                })
             }),
         }
     }
@@ -357,15 +367,15 @@ unsafe fn start(
     }
     let reactor = frontend.reactor.clone();
     let op = Op::start(reactor.exec(), async move {
-        let mut frontend = (frontend.lease)().await;
-        let mut backend = (backend.lease)().await;
+        let mut frontend = (frontend.lease)().await?;
+        let mut backend = (backend.lease)().await?;
         let mut capture = match &capture {
-            Some(capture) => Some((capture.lease)().await),
+            Some(capture) => Some((capture.lease)().await?),
             None => None,
         };
         match &control {
             Some(control) => {
-                let mut control = (control.lease)().await;
+                let mut control = (control.lease)().await?;
                 proxy_steerable(&mut frontend, &mut backend, capture.as_mut(), &mut control).await
             }
             None => proxy(&mut frontend, &mut backend, capture.as_mut()).await,
@@ -388,8 +398,9 @@ unsafe fn start(
 /// `backend` until a socket ends, copying every message to `capture` (NULL
 /// for none), which is the zguide's Espresso recipe. Never blocks; the device
 /// runs as the op written to `out`. Each socket is held for the op's time
-/// (calls on it answer `-WEIDA_ZMQ_EAGAIN`); dropping the op ends the device
-/// and gives them back.
+/// (calls on it answer `-WEIDA_ZMQ_EAGAIN`, except its `_close`, which ends
+/// the device with `-WEIDA_ZMQ_ENOTSOCK` whichever way the device uses the
+/// socket); dropping the op ends the device and gives them back.
 ///
 /// A side that does not receive (a PUSH or a PUB) is never read, so a
 /// streamer, PULL in and PUSH out, forwards; both sides not receiving is
@@ -415,7 +426,8 @@ pub unsafe extern "C" fn weida_zmq_proxy(
 /// control socket. `PAUSE` stops reading both data sockets, `RESUME` reads
 /// again, `STATISTICS` replies on `control` with the eight counters
 /// (`weida_zmq_proxy_statistics_decode` reads them) and `TERMINATE` ends the
-/// device, which the op reports as its result.
+/// device, which the op reports as its result. The `_close` of any of the
+/// four sockets ends it as it ends a `proxy`, a paused one too.
 ///
 /// # Safety
 ///
@@ -450,8 +462,9 @@ pub unsafe extern "C" fn weida_zmq_proxy_op_fd(
 
 /// Waits up to `timeout_ms` (R4) for the device to end and writes the
 /// counters it reached. A device ends with `-WEIDA_ZMQ_ETERM` or
-/// `-WEIDA_ZMQ_ENOTSOCK` when its sockets go away (the ordinary endings), with
-/// the error of a socket that failed, and, for a steerable one, with 0 on
+/// `-WEIDA_ZMQ_ENOTSOCK` when its sockets go away (the ordinary endings; the
+/// `_close` of any of its sockets is `-WEIDA_ZMQ_ENOTSOCK` at once), with the
+/// error of a socket that failed, and, for a steerable one, with 0 on
 /// `TERMINATE`.
 ///
 /// # Safety
