@@ -34,9 +34,9 @@ let cweida: Target =
 
 /// The protocol targets, one name per protocol library of libweida_full.a.
 /// A name `<P>` here is the product and target `Weida<P>` over WeidaCore,
-/// its sources in `Sources/Weida<P>/`, its tests (target `Weida<P>Tests`)
-/// in `Tests/Weida<P>Tests/`, and a part of WeidaCombination; the CI's job
-/// finds all of it with no edit.
+/// its sources in `Sources/Weida<P>/`, its tests (target `Weida<P>Tests`,
+/// over WeidaTestSupport) in `Tests/Weida<P>Tests/`, and a part of
+/// WeidaCombination; the CI's job finds all of it with no edit.
 let protocols: [String] = [
     "MQTT",
     // "NATS",
@@ -56,7 +56,7 @@ let protocolTargets: [Target] = protocols.flatMap { p -> [Target] in
         ),
         .testTarget(
             name: "Weida\(p)Tests",
-            dependencies: [.target(name: "Weida\(p)"), "WeidaCore", "CWeida"],
+            dependencies: [.target(name: "Weida\(p)"), "WeidaCore", "CWeida", "WeidaTestSupport"],
             path: "\(root)/Tests/Weida\(p)Tests"
         ),
     ]
@@ -96,6 +96,10 @@ let package = Package(
             dependencies: combinationDependencies,
             path: "\(root)/Sources/WeidaCombination"
         ),
+        // What the test targets share: the tier switch, waits, a scripted
+        // peer's listener and TLS material (no product; its Support.swift
+        // says what it holds).
+        .target(name: "WeidaTestSupport", path: "\(root)/Tests/WeidaTestSupport"),
         .testTarget(
             name: "WeidaCoreTests",
             dependencies: ["WeidaCore", "CWeida"],

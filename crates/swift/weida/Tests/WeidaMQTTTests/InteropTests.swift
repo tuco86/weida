@@ -9,6 +9,7 @@
 
 import Foundation
 import Testing
+import WeidaTestSupport
 
 @testable import WeidaMQTT
 

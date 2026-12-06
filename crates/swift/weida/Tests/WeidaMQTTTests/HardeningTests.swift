@@ -8,6 +8,7 @@
 
 import Foundation
 import Testing
+import WeidaTestSupport
 
 @testable import WeidaMQTT
 
@@ -209,19 +210,4 @@ func connectSeen(_ options: ConnectOptions) async throws -> Connect {
     events.close()
     try await peer.ok()
     return try #require(seen.value)
-}
-
-/// A value shared between a test and the closures it hands out.
-final class Box<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var held: T
-
-    init(_ value: T) {
-        held = value
-    }
-
-    var value: T {
-        get { lock.withLock { held } }
-        set { lock.withLock { held = newValue } }
-    }
 }
