@@ -197,15 +197,23 @@ async fn each_ceiling_names_itself_when_it_is_the_one_that_binds() {
 /// Claim §2.4: the publisher's cost per message grows with the width, and
 /// every copy still arrives.
 ///
-/// The arrival count and the drop count are asserted; the timing is printed.
-/// One timing comparison is safe enough to assert because it spans a factor of
-/// five and is structurally necessary — a publish to 32 subscribers does 32
-/// times the enqueueing of a publish to one.
+/// What the cost rests on is asserted: one `publish` queues one copy per
+/// subscriber, so its work grows with the width, and every queued copy
+/// arrives. What the cost is in time is the measurement of
+/// `benches/fanout.rs` (IMPLEMENTATION.md §4.11), which the guide quotes; the
+/// timing here is printed. `publish` is synchronous work no paused clock
+/// sees, and sixteen publishes on a loaded runner time the runner: release
+/// #946 measured 103.58 µs per publish at width 1 against 19.18 µs at 32.
 #[tokio::test]
 async fn width_costs_the_publisher_and_loses_nothing() {
     let widths = within(width(&[1, 32], 16)).await.expect("both widths");
     assert_eq!(widths.len(), 2);
     for measured in &widths {
+        assert_eq!(
+            measured.enqueued,
+            measured.subscribers * 16,
+            "every publish queued one copy per subscriber: {measured:?}"
+        );
         assert_eq!(
             measured.copies,
             measured.subscribers * 16,
@@ -213,10 +221,6 @@ async fn width_costs_the_publisher_and_loses_nothing() {
         );
         assert_eq!(measured.dropped, 0, "nobody was starved: {measured:?}");
     }
-    assert!(
-        widths[1].per_publish > widths[0].per_publish,
-        "a publish to 32 subscribers costs more than a publish to one: {widths:?}"
-    );
     println!(
         "§2.4 {:?} at width {}, {:?} at width {}",
         widths[0].per_publish, widths[0].subscribers, widths[1].per_publish, widths[1].subscribers
