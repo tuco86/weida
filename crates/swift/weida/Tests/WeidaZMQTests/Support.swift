@@ -75,9 +75,9 @@ func isHeld(_ socket: Socket) throws -> Bool {
     }
 }
 
-/// Waits until an op holds `socket`: a send's wait is suspended before the
-/// reactor's task has taken the socket, so a parked send is not yet a held
-/// socket.
+/// Waits until an op holds `socket`, as a plain call sees it. libweida_zmq
+/// takes an op's hold on its socket in the call that starts the op, so once
+/// a send is parked this returns at its first look.
 func untilHeld(_ socket: Socket) async throws {
     try await until { (try? isHeld(socket)) == true }
 }
