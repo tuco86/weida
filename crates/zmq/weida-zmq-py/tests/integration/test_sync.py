@@ -111,28 +111,32 @@ def test_subscriptions_work_on_the_synchronous_surface():
 
 
 def test_the_gil_is_released_while_a_call_blocks():
-    """A second Python thread runs while the first is parked in `recv`."""
+    """A second Python thread runs while the first is parked in `recv`: it
+    sends what the `recv` waits for. A `recv` that held the GIL would keep
+    that thread from running until its timeout ended it with `EAGAIN`.
+
+    Nothing here counts on how long a sleep takes: macOS stretches a 10 ms
+    sleep to 30 ms and more on a busy host, so a rate is no proof either way.
+    """
     context = sync.Context()
     sink = sync.PullSocket(context)
-    sink.bind("inproc://sync-gil")
-    ticks = []
-    stop = threading.Event()
+    source = sync.PushSocket(context)
+    source.connect(sink.bind("inproc://sync-gil"))
+    waiting = threading.Event()
 
-    def ticker():
-        while not stop.is_set():
-            ticks.append(time.monotonic())
-            time.sleep(0.01)
+    def send_once_the_receiver_waits():
+        waiting.wait()
+        # Long past the few bytecodes between `set` and the parked call.
+        time.sleep(0.05)
+        source.send(b"from the other thread")
 
-    thread = threading.Thread(target=ticker)
+    thread = threading.Thread(target=send_once_the_receiver_waits)
     thread.start()
     try:
-        with pytest.raises(weida_zmq.EAGAIN):
-            sink.recv(timeout=0.3)
+        waiting.set()
+        assert sink.recv(timeout=10.0) == [b"from the other thread"]
     finally:
-        stop.set()
         thread.join()
-    # If `recv` had held the GIL for its 300 ms, the ticker could not have run.
-    assert len(ticks) > 5, ticks
 
 
 def lazy_pirate(client_factory, request, retries=RETRIES, timeout=TIMEOUT):
