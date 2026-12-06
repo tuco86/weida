@@ -306,7 +306,7 @@ measured 60 to 65 µs over `inproc://` and 97 to 106 µs over `tcp://` on the sa
 
 | Row | Verdict |
 | --- | --- |
-| The package links `libweida_full.a` with the module's system libraries ([weida-go.md](weida-go.md) §5); a binary that imports several packages of the module links the archive once | present; `cmd/weida-combination` imports every package: `check.sh` checks it needs no weida shared library and defines `weida_version` once, and runs it, `go combination: ok libweida_full <version> (http, mqtt, weida, zmq)` |
+| The package links `libweida_full.a` with the module's system libraries ([weida-go.md](weida-go.md) §5); a binary that imports several packages of the module links the archive once | present; `cmd/weida-combination` imports every package: `check.sh` checks it needs no weida shared library and defines `weida_version` once, and runs it, `go combination: ok libweida_full <version> (amqp, http, mqtt, nats, weida, zmq)` |
 | One archive serves weida and zmq: `zmq.Version()` is `weida.Version()` | present; the combination |
 | The combination's zmq part needs no peer: a context, a REQ/REP round trip over `inproc://`, the option table and the record of a refusal read through the same archive | present; `cmd/weida-combination/zmq.go` |
 | The CI: `go-linux-amd64` and `go-linux-arm64` find the package by `./...` (no job names it), vet it with and without the `integration` tag, run its unit tier on a push and both tiers on the nightly and a release tag | present; `crates/go/weida/check.sh` |
