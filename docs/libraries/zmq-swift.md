@@ -33,12 +33,12 @@ otherwise. The layout, conventions and test style are the reference target's,
 The tests are the test target `WeidaZMQTests` (`crates/swift/weida/Tests/WeidaZMQTests/`), in
 swift-testing: 36 in the unit tier (`UnitTests.swift`: kinds and errors, the three identities, the
 option table, the shapes of the 21 classes, the values; a context and sockets are made and plain
-calls the library answers at once are made on them, but no socket binds, connects or waits) and 68
+calls the library answers at once are made on them, but no socket binds, connects or waits) and 69
 in the integration tier, the suites enabled by `WEIDA_INTEGRATION=1` (`MessageTests.swift`,
 `SocketTests.swift`, `WaitTests.swift`, `SplitTests.swift`, `MonitorTests.swift`,
 `SecurityTests.swift` between sockets of this target over `inproc://`, `tcp://` and `ipc://`;
 `InteropTests.swift` against libzmq, compiled for macOS only; `HeaderTests.swift`, which reads the
-header), 104 tests in 175 runs; and `RoundTripCost.swift`, a measurement that runs only when asked
+header), 105 tests in 176 runs; and `RoundTripCost.swift`, a measurement that runs only when asked
 for (§8.1). No test has a time limit and none asserts a wall-clock bound (`AGENTS.md`); the CI
 job's budget is the hang guard,
 and a parked call is found by the count of waits suspended on its handle (`Handle.waiting`) or by a
@@ -268,7 +268,7 @@ Every case of the Python suite has a Swift test, in the tier Python has it in, e
 that have no counterpart and two tests that wait on a descriptor, which the unit tier does not
 (`theLibrarysEagainIsToldFromTheCallersOwnWait`, `aContextMayShutDownAgainAndStaysReadable`, both
 unit tests in Python, are integration tests here); the JavaScript, JVM and Go suites' additions are
-here too. 104 tests in 175 runs: 36 unit (60 runs), 68 integration (115 runs).
+here too. 105 tests in 176 runs: 36 unit (60 runs), 69 integration (116 runs).
 
 | Python | Swift |
 | --- | --- |
@@ -280,7 +280,7 @@ here too. 104 tests in 175 runs: 36 unit (60 runs), 68 integration (115 runs).
 | `test_messages.py` | `MessageTests.swift` (14: the round trips per pattern, the nowait calls, a receive whose task is cancelled, two receives sharing a socket, a message arriving as the task is cancelled, the messages as a sequence) |
 | `test_sockets.py`, `test_options.py` | `SocketTests.swift` (11 in 23 runs: three transports, every type's endpoint surface, the constructors, a shutdown, EFSM, the peer snapshot, the option rows, the two EAGAINs) |
 | `test_waits.py`, `test_sync.py`, `test_proactor.py` | `WaitTests.swift` (11: the parked receive and the send beside it, SNDTIMEO, the plain call queued behind a send, Lazy Pirate, close ending a receive and a send, a cancelled task) |
-| `test_split.py` | `SplitTests.swift` (9) |
+| `test_split.py` | `SplitTests.swift` (10) |
 | `test_monitor.py` | `MonitorTests.swift` (9 in 11 runs: the monitor, the PAIR form, the three devices, a close at each end, one socket as two ends) |
 | `test_security.py` | `SecurityTests.swift` (6 in 8 runs) |
 | `test_interop.py` | `InteropTests.swift` (6 in 37 runs) |
