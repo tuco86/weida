@@ -81,6 +81,15 @@ Both commits touch the same places:
 - Lockfiles: `cargo update -w --offline` in the root and with
   `--manifest-path` in each fuzz workspace (`crates/*/*/fuzz`,
   `crates/protocol/fuzz`).
+- `Package.swift`: `release`, the Swift package's XCFramework, which SwiftPM
+  reads at the tag. In the release commit, after the two above,
+  `crates/swift/weida/release.sh prepare 0.1.0-alpha.N` builds every slice
+  and the zip the `publish-swift` job uploads, and writes its URL and
+  checksum; then, before the commit, `run_jobs` of `publish-swift` on that
+  tree (its dry run) must find the same checksum in the CI's own build: the
+  zip is byte-reproducible, and a mismatch means no tag until it is found.
+  In the second commit, `crates/swift/weida/release.sh dev` sets `release`
+  back to `nil`.
 
 The protocol crates (`weida-zmtp`, `weida-zmq`, `weida-sp`, `weida-nng`,
 `weida-mqtt-codec`, `weida-mqtt`, `weida-amqp-codec`, `weida-amqp`,
@@ -92,8 +101,9 @@ and nothing else names their version.
 version and needs no edit.
 
 Check after the second commit: `git grep -n '0\.1\.0-alpha\.N"' -- '*.toml'
-'*Cargo.lock'` finds nothing, and `git log --oneline` shows the `-dev` bump
-on top of the release commit.
+'*Cargo.lock'` finds nothing, `git grep -n '^let release' Package.swift` shows
+`nil`, and `git log --oneline` shows the `-dev` bump on top of the release
+commit.
 
 ## Security
 
