@@ -114,8 +114,13 @@ pub unsafe extern "C" fn weida_amqp_session_attach(
         // SAFETY: forwarded from this function's contract.
         let (session, options) = unsafe { (borrow(session)?, borrow(options)?.get()) };
         let reactor = session.reactor.clone();
+        let turn = session.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = session.held.lease().await.ok_or(Error::ConnectionGone)?;
+            let lease = session
+                .held
+                .lease(turn)
+                .await
+                .ok_or(Error::ConnectionGone)?;
             lease.attach(options).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -219,8 +224,13 @@ pub unsafe extern "C" fn weida_amqp_session_flow(
         // SAFETY: forwarded from this function's contract.
         let session = unsafe { borrow(session) }?;
         let reactor = session.reactor.clone();
+        let turn = session.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = session.held.lease().await.ok_or(Error::ConnectionGone)?;
+            let lease = session
+                .held
+                .lease(turn)
+                .await
+                .ok_or(Error::ConnectionGone)?;
             lease.flow(echo != 0).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -313,8 +323,13 @@ pub unsafe extern "C" fn weida_amqp_session_end(
         // SAFETY: forwarded from this function's contract.
         let condition = unsafe { condition_arg(condition, description) }?;
         let reactor = session.reactor.clone();
+        let turn = session.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = session.held.lease().await.ok_or(Error::ConnectionGone)?;
+            let lease = session
+                .held
+                .lease(turn)
+                .await
+                .ok_or(Error::ConnectionGone)?;
             lease.end_with(condition).await
         });
         // SAFETY: `out` passed `out_ptr`.
