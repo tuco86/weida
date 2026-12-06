@@ -302,8 +302,29 @@ to 0.28 MiB; dry runs #879, #880); the BEAM (gate `5a312e2`, push #800) loads it
 loader stubs at run time, and `publish-hex` is a dry run of nine packages (#797); the JVM wave
 (gate `42ca487`, push #766) fixed a lost wakeup in `weida-jvm-core`'s `Wait` and made closing any
 socket of a running zmq proxy end it with ENOTSOCK (`Device::closer()`, `Closer::closed()`). Next:
-the release (run policy 2). The todo list a director keeps: per wave, its WPs, then "docs pass,
-gate, push, green".
+the release `0.1.0-alpha.19` (**Release** below). The todo list a director keeps: per wave, its
+WPs, then "docs pass, gate, push, green".
+
+**Release (2026-12-06).** `v0.1.0-alpha.18` (release commit `0188f1f`, `-dev` bump `3ca06b8`)
+stays partial. Its tag pipeline #926 passed every job `publish` waits on, and `publish` put 12
+crates on crates.io (weida-core, weida-winpipe, weida-protocol, weida-runtime, weida-amqp-codec,
+weida-http-codec, weida-mqtt-codec, weida-nats-codec, weida-sp, weida-zmtp, weida-amqp, weida-http)
+before crates.io refused `weida-mqtt` with a 429 for too many new crates (5 at once, then 1 per 10
+minutes). The reruns #928, #939 and #946 each lost one flaky test in a job `publish` waits on
+(`weida-zmq-c`'s poll-set test on check-linux-arm64, its XPUB forwarding test on
+check-darwin-arm64, the guide's width test of `weida` on check-linux-arm64), so `publish` and every
+publish job after it were skipped and nothing else reached a registry; the Go integration tests and
+B-404's crash in `python-darwin-arm64` failed in some of those runs too. The fixes since, on `main`
+at `52e458e` (push pipeline #965 green on all 21 jobs): an AMQP link or session op and a ZeroMQ op
+take their hold on the handle when started (da888b1, 516a308); a ZeroMQ subscription changed during
+a handshake is counted once (8c0d9d7); test races in the zmq proxy tests of Go, the JVM, BEAM,
+JavaScript and Python, the zmq C poll-set test, the JavaScript MQTT hardening test and the libweida
+replier readiness test (50b67ca, cc8a9b5, d8aa06c, 276cb1f, 0e882dc); the guide's width test
+asserts what the width costs a publish, with no wall-clock comparison (5701168); B-404 fixed in the
+shared Python machinery, every C pointer taken through `held`, sync waits sliced at 100 ms on every
+platform (844c546); the combination step installs its wheels without uv's cache, which served a
+stale `-dev` wheel (43d4fc3). Decision (run policy 2 and 6): alpha.18 stays as it is, and
+`0.1.0-alpha.19` is cut as the completion of the final release.
 
 **Where decisions are recorded.** Decision 0049 (§4.11 for the Go wave, §4.12 for the Swift wave);
 `docs/c/implementing.md` (the core, the reference crate, "What the other libraries found",
@@ -317,7 +338,7 @@ package");
 worth knowing: `crates/weida-zz-full-link` exists only so its build script's macOS install name and
 MSVC PDB link arguments win in `libweida_full` (it relies on cargo leaking a dependency's cdylib
 link arguments, rust-lang/cargo#9562, which cargo warns may become an error); no crates.io renames
-were needed (0049 §4.6 stays empty); the protocol crates publish from the next release.
+were needed (0049 §4.6 stays empty); the protocol crates publish from `0.1.0-alpha.18` on.
 
 **Open findings** (`docs/BACKLOG.md`): B-394 `weida-http` concurrent cold HTTP/2 requests fail with
 a Reset; B-395 `accept` on a never-bound, closed server times out (both reproduce from Go too);
@@ -330,15 +351,18 @@ Python and JavaScript packages retry a plain call after 1 to 10 ms, the JVM, BEA
 packages wait for the end of their own op that holds it, plus the short retry. B-403 a wait on an
 operation outlives its connection's drop in Python and BEAM but ends with `Closed` in JavaScript
 and the JVM, with `ErrClosed` in Go and with `.closed` in Swift; the bindings should agree on one
-behaviour. B-404 (the owner's) a Python `drop()` racing a call's way into C frees the handle under
-it (SIGSEGV on free-threaded 3.14t). B-406 (a watch item) one TLS handshake through
-`WeidaTestSupport`'s relay stalled to the library's 15 s timeout under the thread sanitizer and
-load. B-407 what a `WeidaCore` wait costs: a 121 µs `inproc://` round trip against 52.5 µs in Go.
-B-408 whether a nng socket's close promises its listening socket closed on return; the Go, JVM and
-Swift refused-dial tests now shut the context down first, as Python, JavaScript and BEAM did. Done:
-B-405 `weida_nats_headers_set_status` took 1000 to 65535 (Go wave, 4306800); B-409 a zmq split
-could take a delivered send's result away (Swift wave, aae9c5d). Not filed: `weida-zmq`'s optional
-`zmq` dependency is reported unused by cargo's `unused_dependencies` lint under `libzmq-interop`.
+behaviour. B-406 (a watch item) one TLS handshake through `WeidaTestSupport`'s relay stalled to the
+library's 15 s timeout under the thread sanitizer and load. B-407 what a `WeidaCore` wait costs: a
+121 µs `inproc://` round trip against 52.5 µs in Go. B-408 whether a nng socket's close promises
+its listening socket closed on return; the Go, JVM and Swift refused-dial tests now shut the
+context down first, as Python, JavaScript and BEAM did. B-410 `weida-zmq-c`'s XPUB forwarding test
+waits on a hard 5 s limit. B-411 (read from the code only) a raw subscription sent through
+`XSubSocket::send` before a handshake may be dropped by the handshake's replay. B-412 crates.io's
+new-crate rate limit stops `publish` for a release with more than five new crates. Done: B-404 a
+Python `drop()` racing a call's way into C (release fixes, 844c546); B-405
+`weida_nats_headers_set_status` took 1000 to 65535 (Go wave, 4306800); B-409 a zmq split could
+take a delivered send's result away (Swift wave, aae9c5d). Not filed: `weida-zmq`'s optional `zmq`
+dependency is reported unused by cargo's `unused_dependencies` lint under `libzmq-interop`.
 
 **Release blockers to settle with the owner** (vault index in `skill://infra`). Each CI secret
 below goes into `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and is granted
@@ -425,6 +449,11 @@ release and is reported to the owner, who reruns it with `ci_rerun` once they ex
   by the final acceptance's repeated and concurrent runs (a `WeidaCore` race, two test-helper
   races) were fixed before the push, not retried. A shared test target (`WeidaTestSupport`) is the
   Swift form of the other languages' test helpers.
+- Release lessons: a release's tag pipeline runs both test tiers on four platforms, and a flake in
+  any job `publish` waits on (the four `check-*` jobs and `audit`; each language's publish job
+  waits on that language's jobs too) blocks every registry, so known flakes are fixed before the
+  tag, not retried at it. crates.io allows 5 new crates at once, then 1 per 10 minutes: a first
+  publish of more needs time before the publish job's rerun (B-412).
 - After every merge: `cargo fmt --all --check` (it failed twice after clean merges). Cargo
   conflicts: keep both sides, `cargo update -w --offline`.
 - Owner preferences (latest, 2026-12-06): run every remaining wave and the release without pausing,
