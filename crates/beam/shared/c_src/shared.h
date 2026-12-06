@@ -3,14 +3,14 @@
  * NIF's C side"): the headers in the order they need; the NIF callbacks and
  * the functions every NIF module has (shared.c: load, version/0, strerror/1,
  * drop/1, library_path/0, load_error/0; waiting.c: select/3,
- * select_cancel/2, keep/2, take_kept/1); the handle resource; and the
- * helpers a package's glue uses: the error term, the status checks, the
- * conversions of values in and out, and the shapes of the functions most C
- * functions map to. The shared build (build.sh) compiles the files of this
- * directory into each NIF, with the loader stub of the library's C crate
- * (src/<library>_dyn.c) and the kind tables it generates from the package's
- * c_src/kinds.txt (kinds.h: the K_<type> constants; kinds.c: kind_drop,
- * kind_fd, kind_name).
+ * select_cancel/2, keep/2, take_kept/1, attach/2, attached/1); the handle
+ * resource; and the helpers a package's glue uses: the error term, the
+ * status checks, the conversions of values in and out, and the shapes of the
+ * functions most C functions map to. The shared build (build.sh) compiles
+ * the files of this directory into each NIF, with the loader stub of the
+ * library's C crate (src/<library>_dyn.c) and the kind tables it generates
+ * from the package's c_src/kinds.txt (kinds.h: the K_<type> constants;
+ * kinds.c: kind_drop, kind_fd, kind_name).
  *
  * A package's c_src/glue.h includes this header first, then its library's
  * stub header (<library>_dyn.h, in place of <library>.h), and defines what
@@ -121,7 +121,8 @@ struct kept;
 /* Every C handle a NIF hands out lives in one resource of this type,
  * tagged with its kind. drop/1 and the consuming functions (R6) clear its
  * pointer, so a later call returns the `closed` error without calling C;
- * the destructor drops a pointer still set. */
+ * the destructor drops a pointer still set. Its attachment (attach/2) is a
+ * term that lives as long as it, whose handles are dropped with it. */
 struct handle {
     int kind;
     ErlNifMutex *mu; /* guards everything below */
@@ -129,6 +130,8 @@ struct handle {
     int ev;          /* the VM's duplicate of the descriptor while selected, else -1 */
     struct waiter *head, *tail;
     struct kept *kept; /* results given back, the next one first */
+    ErlNifEnv *att_env; /* holds `att`, the attachment (attach/2); NULL for none */
+    ERL_NIF_TERM att;
 };
 
 /* A new handle of `kind` over `ptr`, which it now owns, in *out: false when
@@ -158,8 +161,8 @@ bool lock_all(struct handle *const *hs, size_t n);
 void unlock_all(struct handle *const *hs, size_t n);
 
 /* Takes the pointer out of `h` for a consuming function (R6): every wait on
- * it ends with `closed`, and its kept results are released. NULL when it
- * was dropped or consumed already. */
+ * it ends with `closed`, its kept results are released, and the handles of
+ * its attachment are dropped. NULL when it was dropped or consumed already. */
 void *take_ptr(ErlNifEnv *env, struct handle *h);
 
 /* ---- errors (shared.c) ---- */
@@ -260,6 +263,8 @@ ERL_NIF_TERM shared_select(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM shared_select_cancel(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM shared_keep(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM shared_take_kept(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
+ERL_NIF_TERM shared_attach(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
+ERL_NIF_TERM shared_attached(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 
 /* The entries of every NIF's function table, first in it; weida_core
  * calls them (its README, "The NIF module"). */
@@ -272,7 +277,9 @@ ERL_NIF_TERM shared_take_kept(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[
     {"select", 3, shared_select, 0}, \
     {"select_cancel", 2, shared_select_cancel, 0}, \
     {"keep", 2, shared_keep, 0}, \
-    {"take_kept", 1, shared_take_kept, 0}
+    {"take_kept", 1, shared_take_kept, 0}, \
+    {"attach", 2, shared_attach, 0}, \
+    {"attached", 1, shared_attached, 0}
 
 /* The load callback: opens the resource type, makes the shared atoms, opens
  * the C library at the path the load_info names (weida_core's loader rule)

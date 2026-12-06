@@ -1,8 +1,9 @@
 %% The unit tier of the shared C side of waiting (crates/beam/shared/c_src/
 %% waiting.c), which every NIF of crates/beam compiles in, over weida's NIF
 %% and a replier on an in-process bus: results given back to a handle
-%% (keep/2), the takes they wake, and the FIFO of waiters around them.
-%% weida_core's own tests run the same calls over a stand-in.
+%% (keep/2), the takes they wake, the FIFO of waiters around them, and the
+%% handles attached to another (attach/2). weida_core's own tests run the
+%% same calls over a stand-in.
 -module(weida_waiting_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -13,7 +14,9 @@ weida_waiting_test_() ->
         {"select answers ready while a result is kept, for a take only", fun ready_while_kept/0},
         {"the woken head hands the descriptor to the next waiter", fun woken_head_hands_on/0},
         {"a dropped handle keeps nothing", fun dropped_keeps_nothing/0},
-        {"requests delivered as messages, and the one of a stop goes back", fun delivered/0}
+        {"requests delivered as messages, and the one of a stop goes back", fun delivered/0},
+        {"an attached handle is dropped with its owner, and its wait ends", fun attached_dropped/0},
+        {"a replaced attachment is released and not dropped", fun attachment_replaced/0}
     ]).
 
 given_back_wakes() ->
@@ -111,6 +114,36 @@ delivered() ->
     weida:drop(Kept),
     ?assertMatch({error, #{code := no_reply}}, weida_testing:await("the second request", Second)),
     close(P).
+
+%% A take waits on the replier, which is attached to a trust with another
+%% trust beside it; dropping the trust drops both, and the take ends.
+attached_dropped() ->
+    #{replier := R} = P = serving(),
+    {ok, Owner} = weida:trust_new(),
+    {ok, Other} = weida:trust_new(),
+    ok = weida_nif:attach(Owner, {R, Other, not_a_handle}),
+    ?assertEqual({ok, {R, Other, not_a_handle}}, weida_nif:attached(Owner)),
+    {Taker, Ref} = weida_testing:spawn_async(fun() ->
+        weida_core:take(weida_nif, R, fun() -> weida_nif:replier_accept(R) end, infinity)
+    end),
+    weida_testing:until_waiting(Taker),
+    weida:drop(Owner),
+    ?assertMatch({error, #{code := closed}}, weida_testing:await("the take", Ref)),
+    ?assertMatch({error, #{code := closed}}, weida:client_tls_new(Other)),
+    ?assertEqual(none, weida_nif:attached(Owner)),
+    ?assertMatch({error, #{code := closed}}, weida_nif:attach(Owner, R)),
+    close(P).
+
+attachment_replaced() ->
+    {ok, Owner} = weida:trust_new(),
+    {ok, First} = weida:trust_new(),
+    {ok, Second} = weida:trust_new(),
+    ok = weida_nif:attach(Owner, [First]),
+    ok = weida_nif:attach(Owner, [Second]),
+    weida:drop(Owner),
+    ?assertMatch({ok, _}, weida:client_tls_new(First)),
+    ?assertMatch({error, #{code := closed}}, weida:client_tls_new(Second)),
+    weida:drop(First).
 
 %% ---- helpers ----
 

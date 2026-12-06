@@ -8,7 +8,7 @@ application itself; the Erlang infrastructure the applications share is the appl
 | --- | --- |
 | `c_src/shared.h` | the headers every NIF includes first, the declarations of `c_src/*.c`, what a package's `glue.h` and glue provide, and the shapes of the C functions as macros (`OP_WAIT0`, `OP_WAIT_HANDLE`, `TEXT_GETTER`, `CTOR0`, `FROM1`, `CONSUME1`, `FROM_TEXT`, `FROM2`, `ACT1`, `ACT2`, `ACT_TEXT`, `ACT_BYTES`, `APPLY_OPTIONS`) |
 | `c_src/shared.c` | the NIF's load callback (`shared_load`, `SHARED_INIT`), the functions every NIF module has (`version/0`, `strerror/1`, `library_path/0`, `load_error/0`), the error term (`error_tuple`, `fail`, `closed`, `code_term`) and the value conversions |
-| `c_src/waiting.c` | the handle resource (`ok_handle`, `new_handle`, `handle_arg`, `lock_live`, `lock_all`, `take_ptr`), `drop/1`, and waiting: `select/3`, `select_cancel/2`, `keep/2`, `take_kept/1` |
+| `c_src/waiting.c` | the handle resource (`ok_handle`, `new_handle`, `handle_arg`, `lock_live`, `lock_all`, `take_ptr`), `drop/1`, a handle's attachment (`attach/2`, `attached/1`), and waiting: `select/3`, `select_cancel/2`, `keep/2`, `take_kept/1` |
 | `tools/kinds.escript` | the generator of a NIF's kind tables (below) |
 | `tools/package_config.escript` | a package's `rebar.config`: the application's own, its weida dependencies pinned to the package's version, no test profile (`stage.sh`) |
 | `tools.sh` | what the scripts share: the workspace version, the application list in check order, the platform, the NIF compile's host flags |
@@ -187,6 +187,7 @@ The survey of the six protocol headers (WP-60) found these shapes, each with its
 | a try or an op wait with timeout 0 | `fail` (`again` for -EAGAIN), the shape macros, and `weida_core:wait/4`, `take/4`, `op/4` |
 | the error record | `error_tuple`, `glue_record` |
 | a request queue (mqtt AUTH, nats nonce signing, nng pipe events) | `weida_core:deliver/5`: each request a message to a process, which answers it |
+| a handle that lives and dies with another (mqtt's authentication queue with its connect op, then its client), and what the binding keeps with a handle | the NIF's `attach/2` and `attached/1` (Attachments, below) |
 
 **Call the library in a statement of its own, check its status, then read what it wrote**: `int
 rc = f(h->ptr, &out); if (rc < 0) return fail(env, rc); return ok_handle(env, K_x, out);`. In one
@@ -216,6 +217,18 @@ the result came back and watches after it was kept still sees it (the lost wakeu
 each result to a receiver; `stop/1` returns once it sends nothing more, and a result it took in
 the instant of the stop goes back for the next take. `weida_core`'s tests run these over a
 stand-in NIF, weida's `weida_waiting_tests` over its real one.
+
+**Attachments.** `attach(H, Term)` makes `Term` the attachment of `H`, in place of an earlier
+one (which is released as it is): it lives as long as `H`, and every handle it names at its top
+level (`Term` itself, or an element of a tuple or a list) is dropped with `H`, by `drop/1`, a
+consuming function or the collector, which ends that handle's waits with `closed` too.
+`attached(H)` reads it back (`none` for none, and once `H` was dropped or consumed). A binding
+ties a handle it made for the caller's sake to the handle the caller holds so: mqtt's
+authentication queue belongs to the connect op while it runs and then to the client, so a
+dropped or collected client ends the queue and the process serving it, and a connect that
+failed or whose process died takes its queue along. An attachment naming its own handle's
+owner is a cycle the collector never frees. weida's `weida_waiting_tests` runs them over its
+NIF.
 
 ## The combination
 
