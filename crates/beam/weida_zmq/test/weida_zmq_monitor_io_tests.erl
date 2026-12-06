@@ -162,6 +162,11 @@ xsub_xpub_proxy() ->
     {ok, _} = weida_zmq:bind(Backend, <<"inproc://proxy.out">>, infinity),
     {Capture, Trace} = connected(Context, pub, sub, <<"inproc://proxy.capture">>),
     ok = weida_zmq:subscribe(Trace, <<>>, infinity),
+    % The capture is a PUB: what it is given before the trace's subscription
+    % arrived is dropped (the slow joiner), and the subscription crosses the
+    % proxy first. So the trace receives a probe before the proxy runs.
+    weida_zmq_helpers:published_once(Capture, [<<"probe">>]),
+    ?assertEqual({ok, [<<"probe">>]}, weida_zmq:recv(Trace, infinity)),
     {Device, Running} = parked(fun() -> weida_zmq:proxy(Frontend, Backend, Capture, infinity) end),
     Publisher = socket(Context, pub),
     ok = weida_zmq:connect(Publisher, <<"inproc://proxy.in">>, infinity),

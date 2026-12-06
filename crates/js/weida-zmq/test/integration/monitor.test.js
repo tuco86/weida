@@ -116,6 +116,14 @@ scenario("an xsub xpub proxy with a capture socket", async () => {
   const trace = new zmq.SubSocket(context);
   await trace.connect("inproc://proxy.capture");
   await trace.subscribe(new Uint8Array(0));
+  // The capture is a PUB: what it is given before the trace's subscription
+  // arrived is dropped (the slow joiner), and the subscription crosses the
+  // proxy first. So the trace receives a probe before the proxy runs.
+  await until(
+    "the trace's subscription to reach the capture",
+    async () => (await capture.send([bytes("probe")])).delivered === 1,
+  );
+  assert.ok((await trace.recv()).equals([bytes("probe")]));
 
   const stop = new AbortController();
   const running = zmq.proxy(frontend, backend, { capture, signal: stop.signal });

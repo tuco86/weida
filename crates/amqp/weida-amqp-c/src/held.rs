@@ -12,18 +12,22 @@
 //!
 //! ```text
 //! consumer thread                         any other thread or op
-//! next(timeout)  -- takes value, polls     lease() / now()
+//! next(timeout)  -- takes value, polls     turn() / lease() / now()
 //!                   its event future   <--  drops the flight: the value is home,
 //!                   (no result yet)         and takes it for its own call
 //! next(timeout)  -- starts a new flight
 //! ```
 //!
-//! Operations (`lease`) take turns in the order they asked, as the
-//! operations of one Rust handle would through its owner; an accessor
-//! (`now`) never waits and answers `-EAGAIN` while an operation runs. The
-//! event futures are cancel-safe (`Link::next_event` and
-//! `Session::next_event` wait on a notification and hold nothing between
-//! awaits), so a flight that was dropped loses nothing.
+//! An operation takes its turn (`turn`) in the thread that starts it, before
+//! its work is spawned on the reactor, and the value (`lease`) once the turn
+//! came: operations take turns in the order they were started, as the
+//! operations of one Rust handle would through its owner, and an accessor
+//! (`now`), which never waits, answers `-EAGAIN` from an operation's start to
+//! its end. A turn taken in the spawned work would let an accessor in until
+//! a reactor worker polled it, and let two operations started one after the
+//! other take the value in either order. The event futures are cancel-safe
+//! (`Link::next_event` and `Session::next_event` wait on a notification and
+//! hold nothing between awaits), so a flight that was dropped loses nothing.
 //!
 //! This is a private helper of this crate. Every `&mut self` receive of the
 //! other libraries (zmq sockets, nats subscriptions, mqtt events) has the
@@ -35,7 +39,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 use weida_c_core::{EAGAIN, Tried, fail_abi};
 
 use crate::error::Amqp;
@@ -126,6 +130,16 @@ impl<T> Drop for Lease<T> {
             self.home.put_back(item);
         }
     }
+}
+
+/// An operation's place at the gate, taken when the operation is started
+/// (`Held::turn`) and redeemed by its work (`Held::lease`). Dropping it, as
+/// an op aborted before its turn came does, gives the place up.
+pub(crate) enum Turn {
+    /// The gate was free: the turn is the operation's from its start.
+    Now(OwnedSemaphorePermit),
+    /// Queued behind the operations started before it.
+    Queued(Pin<Box<dyn Future<Output = Result<OwnedSemaphorePermit, AcquireError>> + Send>>),
 }
 
 pub(crate) type Flight<E> = Pin<Box<dyn Future<Output = E> + Send>>;
@@ -230,13 +244,35 @@ impl<T: Send + 'static, E: Send + 'static> Held<T, E> {
         }
     }
 
-    /// The value, for one operation, waiting for its turn. `None` when the
-    /// value is gone (a take's future panicked).
-    pub(crate) async fn lease(&self) -> Option<Lease<T>> {
-        let turn = Arc::clone(&self.home.gate)
-            .acquire_owned()
-            .await
-            .expect("the gate is never closed");
+    /// The turn of an operation being started, taken now, in the starting
+    /// thread: the gate when it is free, else a place in its queue behind
+    /// the operations started before. From here on an accessor answers
+    /// `-EAGAIN` until the operation's lease ends or the turn is dropped.
+    pub(crate) fn turn(&self) -> Turn {
+        let gate = Arc::clone(&self.home.gate);
+        if let Ok(permit) = Arc::clone(&gate).try_acquire_owned() {
+            return Turn::Now(permit);
+        }
+        // The semaphore queues an acquire at its first poll, here; the op's
+        // work polls it on with its own waker, and finds there a permit
+        // handed to it before (which woke the no-op waker).
+        let mut queued = Box::pin(gate.acquire_owned());
+        match queued
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(permit) => Turn::Now(permit.expect("the gate is never closed")),
+            Poll::Pending => Turn::Queued(queued),
+        }
+    }
+
+    /// The value, for the operation whose turn `turn` is, once the turn
+    /// came. `None` when the value is gone (a take's future panicked).
+    pub(crate) async fn lease(&self, turn: Turn) -> Option<Lease<T>> {
+        let turn = match turn {
+            Turn::Now(permit) => permit,
+            Turn::Queued(queued) => queued.await.expect("the gate is never closed"),
+        };
         let item = {
             let taken = self.home.lock().item.take();
             match taken {
@@ -347,7 +383,10 @@ mod tests {
         let (held, tx) = held();
         assert_eq!(held.take(0), Err(-EAGAIN));
 
-        let lease = held.lease().await.expect("the take yields the value");
+        let lease = held
+            .lease(held.turn())
+            .await
+            .expect("the take yields the value");
         assert_eq!(lease.id, 7);
         // While the operation runs an accessor is refused, and a take waits.
         assert_eq!(held.now(|s| s.id), Err(-EAGAIN));
@@ -362,49 +401,62 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_operation_holds_the_value_from_its_start() {
+        // Its turn is taken where it is started, before the reactor polls
+        // its work: an accessor in between is refused.
+        let (held, _tx) = held();
+        let turn = held.turn();
+        assert_eq!(held.now(|s| s.id), Err(-EAGAIN));
+        drop(turn);
+        assert_eq!(held.now(|s| s.id), Ok(7), "released before its work ran");
+    }
+
     #[tokio::test]
     async fn an_aborted_operation_gives_the_value_back() {
         let (held, _tx) = held();
+        let (leased, has_it) = tokio::sync::oneshot::channel();
+        let turn = held.turn();
         let op = tokio::spawn({
             let held = Arc::clone(&held);
             async move {
-                let _lease = held.lease().await.expect("home");
+                let _lease = held.lease(turn).await.expect("home");
+                leased.send(()).expect("the test waits");
                 std::future::pending::<()>().await;
             }
         });
-        weida_testkit::until(
-            "the operation holds the value",
-            std::time::Duration::from_secs(10),
-            || held.now(|s| s.id).is_err(),
-        )
-        .await;
+        has_it.await.expect("the operation took the value");
         op.abort();
         let _ = op.await;
         assert_eq!(held.now(|s| s.id), Ok(7));
     }
 
     #[tokio::test]
-    async fn operations_take_turns_in_the_order_they_asked() {
+    async fn operations_take_turns_in_the_order_they_were_started() {
         let (held, _tx) = held();
         let order = Arc::new(Mutex::new(Vec::new()));
-        let first = held.lease().await.expect("home");
+        let first = held.lease(held.turn()).await.expect("home");
+        let mut turns: Vec<Option<Turn>> = (0..3).map(|_| Some(held.turn())).collect();
+        // An op released before its turn came gives its place up.
+        turns[1] = None;
+        // The work of the others is spawned, and polled to its wait for the
+        // turn, in the opposite order.
         let mut tasks = Vec::new();
-        for n in 0..3u32 {
+        for (n, turn) in turns.into_iter().enumerate().rev() {
+            let Some(turn) = turn else { continue };
             let (held, order) = (Arc::clone(&held), Arc::clone(&order));
             tasks.push(tokio::spawn(async move {
-                let lease = held.lease().await.expect("home");
+                let lease = held.lease(turn).await.expect("home");
                 order.lock().expect("unpoisoned").push(n);
                 drop(lease);
             }));
-            // Runs the task to its wait for a turn, so the spawns are the
-            // order they asked in.
             tokio::task::yield_now().await;
         }
         drop(first);
         for task in tasks {
             task.await.expect("the operation finished");
         }
-        assert_eq!(*order.lock().expect("unpoisoned"), vec![0, 1, 2]);
+        assert_eq!(*order.lock().expect("unpoisoned"), vec![0, 2]);
     }
 
     #[tokio::test]
@@ -414,7 +466,7 @@ mod tests {
         held.close();
         assert_eq!(held.take(0), Err(-ECLOSED));
         assert_eq!(held.now(|s| s.id), Ok(7), "the flight gave the value back");
-        let lease = held.lease().await.expect("home");
+        let lease = held.lease(held.turn()).await.expect("home");
         assert_eq!(lease.id, 7);
     }
 }

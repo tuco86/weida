@@ -20,7 +20,7 @@ use weida_zmq_rs::{
 };
 
 use crate::error::{Zmq, fail};
-use crate::held::{Held, Slot, retired};
+use crate::held::{Held, Slot, Turn, retired};
 use crate::message::weida_zmq_message;
 use crate::op::{Op, op_drop, op_fd};
 
@@ -80,7 +80,9 @@ impl Device for Erased {
 }
 
 /// Takes the socket of a device end: the socket, or `ENOTSOCK` for one that
-/// was split into its halves since the end was made.
+/// was split into its halves since the end was made. Made where the device
+/// is started, with the socket's turn taken then ([`Turn`]), and awaited by
+/// the device's task.
 type Leasing = Pin<Box<dyn Future<Output = Result<Erased>> + Send>>;
 
 /// A socket as a device end (`Device`): made from a socket handle, which it
@@ -117,9 +119,9 @@ impl weida_zmq_device {
             slot: Arc::as_ptr(&slot) as usize,
             free: Box::new(free),
             lease: Box::new(move || {
-                let slot = Arc::clone(&slot);
+                let turn = Turn::take(&slot);
                 Box::pin(async move {
-                    let socket = OwnedMutexGuard::try_map(slot.lock_owned().await, Option::as_mut)
+                    let socket = OwnedMutexGuard::try_map(turn.socket().await, Option::as_mut)
                         .map_err(|_| retired())?;
                     Ok(Erased(Box::new(Leased(socket))))
                 })
@@ -323,7 +325,8 @@ impl AsOp for weida_zmq_proxy_op {
 }
 
 /// Starts a device over the ends given, taking each socket for the op's
-/// time. `control` is the steering socket of `proxy_steerable`.
+/// time, from this call on. `control` is the steering socket of
+/// `proxy_steerable`.
 ///
 /// # Safety
 ///
@@ -365,17 +368,28 @@ unsafe fn start(
     if let Some(control) = &control {
         (control.free)()?;
     }
+    let leases = (
+        (frontend.lease)(),
+        (backend.lease)(),
+        capture.as_ref().map(|capture| (capture.lease)()),
+        control.as_ref().map(|control| (control.lease)()),
+    );
     let reactor = frontend.reactor.clone();
+    let ends = (frontend, backend, capture, control);
     let op = Op::start(reactor.exec(), async move {
-        let mut frontend = (frontend.lease)().await?;
-        let mut backend = (backend.lease)().await?;
-        let mut capture = match &capture {
-            Some(capture) => Some((capture.lease)().await?),
+        // The ends, and the socket handles they keep, live as long as the
+        // device.
+        let _ends = ends;
+        let (frontend, backend, capture, control) = leases;
+        let mut frontend = frontend.await?;
+        let mut backend = backend.await?;
+        let mut capture = match capture {
+            Some(capture) => Some(capture.await?),
             None => None,
         };
-        match &control {
+        match control {
             Some(control) => {
-                let mut control = (control.lease)().await?;
+                let mut control = control.await?;
                 proxy_steerable(&mut frontend, &mut backend, capture.as_mut(), &mut control).await
             }
             None => proxy(&mut frontend, &mut backend, capture.as_mut()).await,

@@ -322,11 +322,13 @@ itself. `weida_amqp_poll` waits on any of them.
   accessor first drops the take, takes the value, and the take starts again on the next try (the
   event futures are cancel-safe, so nothing is lost, and the descriptor is raised so a reader in
   `poll` starts it again); (3) operations take the value for their whole duration, in the order they
-  were started, so a `send` waiting for credit holds the link until it finishes or its op is
-  released (the op's `_drop` aborts it); (4) an accessor never waits: while an operation runs it
-  answers `-WEIDA_AMQP_EAGAIN`. The connection is `Clone` over shared state and needs none of
-  this. A candidate for the core, as every `&mut self` receive of the other libraries has the
-  same shape.
+  were started: an operation's turn is taken by the call that starts it, before its work reaches
+  the reactor, so a `send` waiting for credit holds the link from the return of
+  `weida_amqp_link_send` until it finishes or its op is released (the op's `_drop` aborts it, and
+  gives up a turn that had not come yet); (4) an accessor never waits: from the start of an
+  operation to its end it answers `-WEIDA_AMQP_EAGAIN`. The connection is `Clone` over shared
+  state and needs none of this. A candidate for the core, as every `&mut self` receive of the
+  other libraries has the same shape.
 - **`connect` and `connect_tls` are one export**, the TLS terms riding on the connection options,
   so the Rust library's refusals (a mode without terms, terms without a mode) are the op's own.
 - **The condition strings are not C constants**: the cffi declarations the Python package reads

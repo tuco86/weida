@@ -527,6 +527,13 @@ fn descriptors_follow_their_handles_in_one_poll_set() {
     let other = Pull::new(ctx);
     let push = Push::new(ctx);
     push.connect(&endpoint);
+    // The connect returns before the pipe reaches the PULL (an accept and a
+    // handshake on the reactor), and a peer that arrives wakes a receive in
+    // flight as a message does: a wake with nothing to take. A first message
+    // received blocking is the pipe in place, so that the descriptors below
+    // move for the message alone.
+    assert_eq!(push.send(&[b"first"]), 0);
+    assert_eq!(pull.recv(-1), Ok(vec![b"first".to_vec()]));
 
     let mut items = [
         weida_zmq_poll_item {
@@ -541,18 +548,41 @@ fn descriptors_follow_their_handles_in_one_poll_set() {
         },
     ];
     // Both are raised once when first asked for: drain them with a try each.
+    // A wake may still come and turn out stale (R11), its try answering
+    // EAGAIN: poll until both are down, so that the message below is what
+    // raises one.
     assert_eq!(pull.recv(0).err(), Some(-WEIDA_ZMQ_EAGAIN));
     assert_eq!(other.recv(0).err(), Some(-WEIDA_ZMQ_EAGAIN));
     // SAFETY: two writable items whose descriptors are alive.
-    assert_eq!(unsafe { weida_zmq_poll(items.as_mut_ptr(), 2, 0) }, 0);
+    while unsafe { weida_zmq_poll(items.as_mut_ptr(), 2, 0) } > 0 {
+        for (item, socket) in items.iter().zip([&pull, &other]) {
+            if item.revents != 0 {
+                assert_eq!(
+                    socket.recv(0).err(),
+                    Some(-WEIDA_ZMQ_EAGAIN),
+                    "nothing was sent"
+                );
+            }
+        }
+    }
 
     assert_eq!(push.send(&[b"wake"]), 0);
-    // SAFETY: as above.
-    let ready = unsafe { weida_zmq_poll(items.as_mut_ptr(), 2, WAIT.as_millis() as i64) };
-    assert_eq!(ready, 1);
-    assert_eq!(items[0].revents, WEIDA_ZMQ_POLLIN);
-    assert_eq!(items[1].revents, 0);
-    assert_eq!(pull.recv(0), Ok(vec![b"wake".to_vec()]));
+    // R11: the try after a wake may still answer EAGAIN once, the wake
+    // having turned out stale, and the descriptor stays down until there is
+    // news; so a caller polls again rather than taking the first try's word.
+    let mut stale = false;
+    let got = loop {
+        // SAFETY: as above.
+        let ready = unsafe { weida_zmq_poll(items.as_mut_ptr(), 2, WAIT.as_millis() as i64) };
+        assert_eq!(ready, 1);
+        assert_eq!(items[0].revents, WEIDA_ZMQ_POLLIN);
+        assert_eq!(items[1].revents, 0);
+        match pull.recv(0) {
+            Err(rc) if rc == -WEIDA_ZMQ_EAGAIN && !stale => stale = true,
+            got => break got,
+        }
+    };
+    assert_eq!(got, Ok(vec![b"wake".to_vec()]));
 }
 
 #[test]
