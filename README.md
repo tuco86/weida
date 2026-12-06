@@ -48,11 +48,11 @@ each protocol package as `weida/<p>`. Maven Central gets the JVM packages, group
 `net.doodleshnookie`, from the first release after the owner's Central Portal account and its
 verified namespace exist (until then `publish-maven` runs as a dry run): `weida-jvm`,
 `weida-jvm-core`, `weida-native-full` and the protocol packages `weida-mqtt-jvm`,
-`weida-amqp-jvm`, `weida-nats-jvm`, `weida-nng-jvm` and `weida-http-jvm`, each as a jar, with
-its natives for linux-amd64 and linux-arm64 where it has a native library, and as an Android
-AAR `<name>-android` for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24; every package
-depends on `weida-jvm-core` and names `weida-native-full` as an optional dependency at its own
-version. Wire protocol version
+`weida-amqp-jvm`, `weida-nats-jvm`, `weida-nng-jvm`, `weida-zmq-jvm` and `weida-http-jvm`, each
+as a jar, with its natives for linux-amd64 and linux-arm64 where it has a native library, and
+as an Android AAR `<name>-android` for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24; every
+package depends on `weida-jvm-core` and names `weida-native-full` as an optional dependency at
+its own version. Wire protocol version
 `0` is experimental and breaking changes are permitted within `0.x`. Phase status lives in
 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) §1.
 
@@ -63,7 +63,7 @@ picture: ZeroMQ (`weida-zmtp` + `weida-zmq`), the nanomsg SP protocols (`weida-s
 (`weida-http-codec` + `weida-http`), each with a parity document under
 [docs/libraries/](docs/libraries/) and each measured against a real peer where one exists.
 Each has a C library, `libweida_<p>`, and over it a Python package and a JavaScript package of
-the library's name; MQTT, AMQP, NATS, NNG and HTTP also have a JVM package, `weida-<p>-jvm`.
+the library's name, and a JVM package `weida-<p>-jvm`.
 `weida-zmq` is complete against
 [decisions/0013](docs/decisions/0013-competitor-libraries.md) §4.7's definition of
 first-class — every socket type of `zmq_socket(3)` bar `ZMQ_STREAM`, `tcp`/`ipc`/`inproc`,
@@ -102,9 +102,9 @@ anything is built ([decisions/0026](docs/decisions/0026-the-guide-and-the-c8b-qu
 
 This repository holds **two kinds of product**: weida itself, and standalone implementations
 of foreign protocols that are usable with no weida in the picture, with a C library, a Python
-package and a JavaScript package beside each finished library and a JVM package beside the
-MQTT, AMQP, NATS, NNG and HTTP libraries. A user may compose those public APIs explicitly. The
-workspace does not define a general translation from foreign socket types onto weida patterns.
+package, a JavaScript package and a JVM package beside each finished library. A user may
+compose those public APIs explicitly. The workspace does not define a general translation from
+foreign socket types onto weida patterns.
 The `kind` column says which product a crate belongs to
 ([decisions/0013](docs/decisions/0013-competitor-libraries.md) §4). The table lists **every
 one of the thirty-one `[workspace] members`** and is read off `cargo metadata`, not kept by
@@ -139,6 +139,7 @@ hand.
 | `crates/zmq/weida-zmq` | `weida-zmq` | library | the ZeroMQ implementation: every socket type of `zmq_socket(3)` bar `ZMQ_STREAM`, `tcp`/`ipc`/`inproc`, NULL/PLAIN/CURVE with ZAP, the option table, the monitor and the devices, interop-tested against libzmq 4.3.5 in both roles ([docs/libraries/zmq.md](docs/libraries/zmq.md)) |
 | `crates/zmq/weida-zmq-py` | `weida-zmq` (PyPI) | binding | the Python package for ZeroMQ, cffi over `libweida_zmq` (not a Cargo member): all eleven socket types, the three transports, the option table, PLAIN/CURVE/ZAP with a handler in Python, and a synchronous surface beside the asyncio one ([docs/libraries/zmq-py.md](docs/libraries/zmq-py.md)) |
 | `crates/js/weida-zmq` | `weida-zmq` (npm) | binding | the JavaScript package for ZeroMQ, a Node-API addon over `libweida_zmq` with no libzmq (not a Cargo member): all eleven socket types, the three transports, the option table, PLAIN/CURVE/ZAP with a handler in JavaScript, the monitor and the devices, one asynchronous surface ([docs/libraries/zmq-js.md](docs/libraries/zmq-js.md)) |
+| `crates/jvm/weida-zmq-jvm` | `weida-zmq-jvm` (Maven) | binding | the JVM and Android package for ZeroMQ, a JNI library over `libweida_zmq` with no libzmq (not a Cargo member): all eleven socket types, the three transports, the option table, PLAIN/CURVE/ZAP with a handler in Java, the monitor and the devices, a future and a blocking twin per waiting method; a jar and the AAR `weida-zmq-jvm-android` ([docs/libraries/zmq-jvm.md](docs/libraries/zmq-jvm.md)) |
 | `crates/zmq/weida-zmq-c` | `weida-zmq-c` | binding | `libweida_zmq`, the C ABI of weida-zmq ([docs/c/zmq.md](docs/c/zmq.md)); never published |
 | `crates/nng/weida-sp` | `weida-sp` | codec | nanomsg/NNG Scalability Protocols — the eight-octet header, the 64-bit framing, the REQ/REP tag stacks — with no I/O and no dependency on weida |
 | `crates/nng/weida-nng` | `weida-nng` | library | the SP implementation: one socket type per protocol, endpoints and pipes, the option table, TLS and IPC credentials, interop-tested against NNG 1.4.0-rc.0 in both roles ([docs/libraries/nng.md](docs/libraries/nng.md)) |

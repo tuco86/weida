@@ -27,7 +27,7 @@
   <rect x="408" y="56" width="128" height="52" rx="4" class="built"/><text x="416" y="74" class="lbl">MQTT 5 brokers</text><text x="416" y="88" class="sub">rumqttd 0.20.0</text><text x="416" y="100" class="sub">rmqtt 0.23.1</text>
   <rect x="542" y="56" width="128" height="52" rx="4" class="built"/><text x="550" y="74" class="lbl">AMQP 1.0 peer</text><text x="550" y="88" class="sub">fe2o3-amqp 0.18.4</text><text x="550" y="100" class="sub">both roles</text>
   <rect x="676" y="56" width="128" height="52" rx="4" class="partial"/><text x="684" y="74" class="lbl">nats-server</text><text x="684" y="88" class="sub">2.15.3: Py/JS/JVM locally</text><text x="684" y="100" class="sub">Rust suite not run</text>
-  <rect x="810" y="56" width="128" height="52" rx="4" class="built"/><text x="818" y="74" class="lbl">Python, JS, JVM</text><text x="818" y="88" class="sub">six in Py + JS, five JVM</text><text x="818" y="100" class="sub">over the C libraries</text>
+  <rect x="810" y="56" width="128" height="52" rx="4" class="built"/><text x="818" y="74" class="lbl">Python, JS, JVM</text><text x="818" y="88" class="sub">six packages in each</text><text x="818" y="100" class="sub">over the C libraries</text>
 
   <!-- band 2: the competitor libraries -->
   <rect x="20" y="132" width="920" height="182" class="band"/>

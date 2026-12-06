@@ -147,11 +147,11 @@ Python package, cffi over its C library, with an asyncio and a synchronous surfa
 `weida[<p>]` extras install the protocol modules on the one full library. Each also has an npm
 package of the library's name, a Node-API addon over the same C library with one asynchronous
 surface; installed beside `weida-native-full` of its version, it opens `libweida_full`, the one
-`weida` opens, and `weida/<p>` re-exports it. MQTT, AMQP, NATS, NNG and HTTP also have a JVM
-package, `weida-<p>-jvm`: a JNI library over the same C library with a `CompletableFuture` and a
-blocking twin per waiting method, a jar for the desktop JVM and an AAR for Android; with the
-Maven package `weida-native-full` of its version on the class path it opens `libweida_full`,
-the one `weida-jvm` opens.
+`weida` opens, and `weida/<p>` re-exports it. Each has a JVM package too, `weida-<p>-jvm`: a
+JNI library over the same C library with a `CompletableFuture` and a blocking twin per waiting
+method, a jar for the desktop JVM and an AAR for Android; with the Maven package
+`weida-native-full` of its version on the class path it opens `libweida_full`, the one
+`weida-jvm` opens.
 
 weida's own Python package is cffi over `libweida`, synchronous and asyncio, and reaches what
 the C ABI maps so far: the runtime, TLS values and streamed Req/Rep. One wheel per platform

@@ -530,7 +530,8 @@ crates/
                                                     library
     jvm/weida-jvm/             →  weida-jvm         weida for the JVM and Android, JNI over
                                                     libweida; not a Cargo member
-    jvm/weida-nng-jvm/         →  weida-nng-jvm     its Maven package for SP, JNI over libweida_nng
+    jvm/weida-zmq-jvm/         →  weida-zmq-jvm     its Maven package for ZeroMQ, over libweida_zmq
+    jvm/weida-nng-jvm/         →  weida-nng-jvm     its Maven package for SP, over libweida_nng
     jvm/weida-mqtt-jvm/        →  weida-mqtt-jvm    its Maven package for MQTT, over libweida_mqtt
     jvm/weida-amqp-jvm/        →  weida-amqp-jvm    its Maven package for AMQP, over libweida_amqp
     jvm/weida-nats-jvm/        →  weida-nats-jvm    its Maven package for NATS, over libweida_nats

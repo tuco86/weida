@@ -334,25 +334,28 @@ Taken under the run policy (§4.5 rule 6) while WP-50 was built:
    bringing it: a protocol-only application stays small, and one that wants the one
    `libweida_full` adds `weida-native-full` itself at the same version, which the loader rule
    needs (§4.3).
-6. **`close()` releases the handle; a protocol's goodbye has its own method.** In every JVM
-   package `close()`, the `AutoCloseable` method that try-with-resources calls, releases the
-   handle at once and never waits on the network. The protocol's orderly end is a method of its
-   own, with its future and blocking twin where it waits: MQTT's `disconnectAsync`, the HTTP
-   server's and weida's runtime's `shutdownAsync`, NNG's `closeSocket()` (`nng_close`, which does
-   not wait), and AMQP's and NATS's `closeAsync()` with `close(timeout, unit)`, which keep the
-   name the protocol gives its goodbye. Reason: try-with-resources must not block on a peer, and
-   `close()` means one thing across the packages; Python's `close()` is the goodbye and its
+6. **`close()` never waits; a protocol's goodbye has its own method.** In every JVM package
+   `close()`, the `AutoCloseable` method that try-with-resources calls, never waits on the
+   network. It releases the handle at once; a ZeroMQ socket's `close()` is `zmq_close` itself,
+   which ends a call waiting on the socket with `ENOTSOCK`, as libzmq does, and releases the
+   handle once nothing waits on it any more, so one call returns the socket's slot with no
+   second method ([libraries/zmq-jvm.md](../libraries/zmq-jvm.md) §8). The protocol's orderly
+   end is a method of its own, with its future and blocking twin where it waits: MQTT's
+   `disconnectAsync`, the HTTP server's and weida's runtime's `shutdownAsync`, NNG's
+   `closeSocket()` (`nng_close`, which does not wait), and AMQP's and NATS's `closeAsync()` with
+   `close(timeout, unit)`, which keep the name the protocol gives its goodbye. Reason:
+   try-with-resources must not block on a peer; Python's `close()` is the goodbye and its
    `drop()` the release, and JavaScript's `drop()` is the same split as Java's `close()`.
 7. **One exception class per JVM package, with Python's class name as `kind()`.**
-   `MqttException`, `AmqpException`, `NatsException`, `NngException` and `HttpException` extend
-   `weida-jvm-core`'s `NativeException` (a `RuntimeException` with `errno()`), as `weida-jvm`'s
-   `WeidaException` does, and carry `code()`, an enum of the library's R9 codes and the ABI's,
-   `kind()`, the name of the Python package's exception class for the failure (`"NotAuthorized"`,
-   `"NoResponders"`, `"ESTATE"`, `"LinkStolen"`), and the fields of the thread-local record.
-   Reason: §4.8 item 4 for Java: a caller branches on a field, as on `WeidaException.code()`,
-   where Python catches a class; one name per failure in Python, JavaScript and Java keeps the
-   parity documents one vocabulary; and the shared base lets one `catch` handle weida and every
-   protocol package.
+   `MqttException`, `AmqpException`, `NatsException`, `NngException`, `ZmqException` and
+   `HttpException` extend `weida-jvm-core`'s `NativeException` (a `RuntimeException` with
+   `errno()`), as `weida-jvm`'s `WeidaException` does, and carry `code()`, an enum of the
+   library's R9 codes and the ABI's, `kind()`, the name of the Python package's exception class
+   for the failure (`"NotAuthorized"`, `"NoResponders"`, `"ESTATE"`, `"EFSM"`, `"LinkStolen"`),
+   and the fields of the thread-local record. Reason: §4.8 item 4 for Java: a caller branches on
+   a field, as on `WeidaException.code()`, where Python catches a class; one name per failure in
+   Python, JavaScript and Java keeps the parity documents one vocabulary; and the shared base
+   lets one `catch` handle weida and every protocol package.
 8. **A receive that gives up loses nothing.** A wait's attempt runs on the waiter thread, so a
    cancel, a timeout, a close or an interrupt can end the wait in the instant the attempt took
    its result. That result goes to the attempt's `Wait.Attempt.unclaimed(result, error)`
@@ -368,7 +371,9 @@ Taken under the run policy (§4.5 rule 6) while WP-50 was built:
    one `libweida_full`. Reason: as §4.8 item 5, each waiter polls with its own library's
    `<prefix>_poll`, and every name of the shared C sources is hidden, so the JNI libraries share
    no symbol; the cost is one daemon thread and one pipe per package, started at its first wait
-   ([libraries/weida-jvm.md](../libraries/weida-jvm.md) §4).
+   ([libraries/weida-jvm.md](../libraries/weida-jvm.md) §4). `weida-zmq-jvm` adds one more daemon
+   thread, `weida-zmq-retry`, started at its first use, for the retry of a plain call on a held
+   socket (B-402 in [BACKLOG.md](../BACKLOG.md)).
 
 ## 5. Follow-ups
 
