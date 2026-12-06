@@ -621,6 +621,47 @@ Taken under the run policy (§4.5 rule 6) while WP-70 was built:
     forge repository public, or publish the module from GitHub, which changes its path
     ([libraries/weida-go.md](../libraries/weida-go.md) §5).
 
+### 4.12 What the Swift wave decided
+
+Taken under the run policy (§4.5 rule 6) while WP-80 was built:
+
+1. **Every path of the repository is printable ASCII.** The master plan's file name had an em
+   dash; it now has a hyphen, and `crates/swift/weida/check.sh` fails on a tracked path with a
+   byte outside printable ASCII, a `"` or a `\`. Reason: SwiftPM reads a dependency's tree with
+   `git ls-tree`, which quotes such a path (`core.quotePath`), and then stops with "unexpected
+   tree entry", so no consumer could resolve the package at the root; the publish-swift
+   consumer test found it.
+2. **The release's XCFramework is byte-reproducible, and the release commit pins it.**
+   `Package.swift` names the release asset `CWeida.xcframework.zip` with its URL and checksum in
+   `let release`, `nil` on every other commit; `crates/swift/weida/release.sh prepare <version>`
+   builds the zip and writes both into the release commit, `release.sh dev` sets it back in the
+   `-dev` bump, and the `publish-swift` job rebuilds the zip at the tag, refuses it unless its
+   checksum is the pinned one, and uploads it, refusing to replace an asset with other bytes.
+   Before the tag, a dry run of `publish-swift` (`run_jobs`) on the prepared tree checks that the
+   CI builds the same bytes. The build makes that hold: cargo's home and Rust's source are
+   remapped (`--remap-path-prefix`), the XCFramework's `Info.plist` is written in a fixed order,
+   and the zip has fixed dates, modes and entry order. Reason: SwiftPM reads the URL and the
+   checksum from `Package.swift` at the tag, so they are in the release commit before any CI run
+   of the tag; a reproducible build lets the tag's own job produce the published bytes, where
+   the alternative (a zip built once before the tag and kept in a CI state store or a draft
+   release until the tag job uploads it) would keep release state outside the repository and
+   write to the forge before the tag.
+3. **`WEIDA_SWIFT_LOCAL=1` makes `Package.swift` take the checkout's XCFramework** at a release
+   commit too; `check.sh`, `develop.sh` and the CI set it, and a consumer at a release tag gets
+   the remote binary target. Reason: SwiftPM caches an evaluated manifest by its text and the
+   environment, so a switch on a file's presence gave stale results, and one on the environment
+   does not.
+4. **One forge client for the release assets**, `crates/forge-release` (a Go module of its own,
+   no dependencies), shared by `publish-go` and `publish-swift`: the release of the tag created
+   when missing, an asset with the same bytes left, one with other bytes replaced only while
+   nothing pins it (`-pinned` refuses it). Reason: §4.2 rule 3 for the publish jobs.
+5. **The private forge repository blocks a public Swift release as it blocks Go's** (§4.11 item
+   12): SwiftPM clones `https://git.doodleshnookie.net/tuco86/weida.git` and downloads the asset
+   from its release, both needing credentials (git credentials and a `.netrc` entry for the
+   forge). The routes are the same: make the forge repository public, or publish from the
+   GitHub copy (its URL in the consumers' `Package.swift`, the asset on a GitHub release and
+   `release`'s URL there).
+
 ## 5. Follow-ups
 
 The work packages of `plans/protocol-libraries/` (deleted when the work is done):
