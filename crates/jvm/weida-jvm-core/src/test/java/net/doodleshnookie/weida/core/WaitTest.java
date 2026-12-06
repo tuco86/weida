@@ -3,6 +3,7 @@ package net.doodleshnookie.weida.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import net.doodleshnookie.weida.testing.Waits;
@@ -162,6 +164,24 @@ class WaitTest {
                 () -> Wait.get(library, Wait.onOp(library, null, 3, never(100)), 10, TimeUnit.MILLISECONDS));
         assertEquals(NativeException.EAGAIN, e.errno());
         assertEquals(1, library.awaitDropped(3, 100));
+    }
+
+    @Test
+    void aFailureInTheInstantOfTheTimeoutIsThrownAsTheLibrarysOwn() {
+        // The timed wait times out, and before its cancel the wait fails (a
+        // close of its handle in that instant): the cancel loses, and the
+        // caller gets the failure as every other failure, not wrapped.
+        FakeLibrary library = new FakeLibrary("fake-failed-at-timeout");
+        RuntimeException closed = library.error(NativeException.ECLOSED);
+        CompletableFuture<Object> failing = new CompletableFuture<Object>() {
+            @Override
+            public Object get(long timeout, TimeUnit unit) throws TimeoutException {
+                completeExceptionally(closed);
+                throw new TimeoutException();
+            }
+        };
+        assertSame(closed, assertThrows(FakeLibrary.Failure.class,
+                () -> Wait.get(library, failing, 10, TimeUnit.MILLISECONDS)));
     }
 
     @Test

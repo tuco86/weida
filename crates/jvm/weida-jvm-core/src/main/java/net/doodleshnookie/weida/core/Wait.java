@@ -284,19 +284,23 @@ public final class Wait<T> {
     /**
      * The blocking twin of a waiting method: waits up to {@code timeout}; a
      * timeout cancels the operation and throws {@code library}'s
-     * {@code EAGAIN}, an interrupt cancels it and is rethrown. A result that
-     * arrives in the same instant wins over the timeout, and goes to its
+     * {@code EAGAIN}, an interrupt cancels it and is rethrown. An outcome that
+     * arrives in the same instant wins over the timeout: its result is
+     * returned and its failure thrown as any other, and the result goes to its
      * attempt's {@link Attempt#unclaimed} when the interrupt wins.
      */
     public static <T> T get(Library library, CompletableFuture<T> future, long timeout, TimeUnit unit)
             throws InterruptedException {
         try {
-            return future.get(timeout, unit);
-        } catch (TimeoutException e) {
-            if (future.cancel(false)) {
-                throw library.error(NativeException.EAGAIN);
+            try {
+                return future.get(timeout, unit);
+            } catch (TimeoutException e) {
+                if (future.cancel(false)) {
+                    throw library.error(NativeException.EAGAIN);
+                }
+                // Done in the instant of the timeout, so this returns at once; a failure is unwrapped below.
+                return future.get();
             }
-            return future.join();
         } catch (InterruptedException e) {
             if (!future.cancel(false) && !future.isCompletedExceptionally()) {
                 unclaimed(future, future.join());
