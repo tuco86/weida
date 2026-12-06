@@ -4,7 +4,7 @@
 //! (master doc §3): several bindings may serve the same set of endpoints.
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -1935,6 +1935,109 @@ impl Drop for Counted {
     }
 }
 
+/// How many turned-away attempts an accept loop remembers. What arrives for
+/// an attempt after its answer arrives right behind its first datagram, or
+/// one lost answer later, so only the most recent answers are asked for
+/// again; an attempt past this is judged afresh, as without the record.
+const TURNED_AWAY_ATTEMPTS: usize = 1024;
+
+/// A QUIC connection attempt: the connection ID its client chose for its
+/// first Initial (`Incoming::orig_dst_cid`), and whether this Initial carries
+/// no Retry token yet (`Incoming::may_retry`). A client's Initials after a
+/// Retry name the same original ID and are the answer to the Retry, so the
+/// flag keeps them apart from the first flight.
+type Attempt = (quinn::ConnectionId, bool);
+
+fn attempt(incoming: &quinn::Incoming) -> Attempt {
+    (incoming.orig_dst_cid(), incoming.may_retry())
+}
+
+/// How an accept loop turned an attempt away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TurnedAway {
+    Refused,
+    Retried,
+}
+
+/// The attempts an accept loop turned away, most recent last.
+///
+/// A client's first flight can take more than one Initial datagram (a
+/// post-quantum key share does not fit in one), and a client whose answer
+/// was lost sends its Initial again. Refusing or retrying an attempt makes
+/// `quinn` forget it, so such a datagram arrives as a new `Incoming`. Judged
+/// afresh it could get a place that freed in the meantime and hold it, with
+/// half a ClientHello or for a client that has given up, in a handshake
+/// nobody finishes before the idle timeout. It gets its attempt's answer
+/// again instead.
+struct TurnedAwayAttempts {
+    answers: HashMap<Attempt, TurnedAway>,
+    order: VecDeque<Attempt>,
+}
+
+impl TurnedAwayAttempts {
+    fn new() -> TurnedAwayAttempts {
+        TurnedAwayAttempts {
+            answers: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn answer(&self, attempt: &Attempt) -> Option<TurnedAway> {
+        self.answers.get(attempt).copied()
+    }
+
+    /// Gives `incoming` the answer its attempt already had, or hands it back
+    /// when its attempt is new.
+    fn answer_again(&self, incoming: quinn::Incoming) -> Option<quinn::Incoming> {
+        match self.answer(&attempt(&incoming)) {
+            None => Some(incoming),
+            Some(TurnedAway::Refused) => {
+                incoming.refuse();
+                None
+            }
+            Some(TurnedAway::Retried) => {
+                // The retried attempt carried no Retry token and neither does
+                // this Initial, so the Retry is allowed; refuse if it were not.
+                if let Err(unretried) = incoming.retry() {
+                    unretried.into_incoming().refuse();
+                }
+                None
+            }
+        }
+    }
+
+    /// Refuses a new attempt (`CONNECTION_REFUSED`).
+    fn refuse(&mut self, incoming: quinn::Incoming) {
+        self.remember(attempt(&incoming), TurnedAway::Refused);
+        incoming.refuse();
+    }
+
+    /// Answers a new attempt with a stateless Retry, or refuses it where a
+    /// Retry is not allowed.
+    fn retry(&mut self, incoming: quinn::Incoming) {
+        let attempt = attempt(&incoming);
+        match incoming.retry() {
+            Ok(()) => self.remember(attempt, TurnedAway::Retried),
+            Err(unretried) => {
+                self.remember(attempt, TurnedAway::Refused);
+                unretried.into_incoming().refuse();
+            }
+        }
+    }
+
+    /// Records the answer to an attempt [`TurnedAwayAttempts::answer`] does
+    /// not know, forgetting the oldest one past [`TURNED_AWAY_ATTEMPTS`].
+    fn remember(&mut self, attempt: Attempt, answer: TurnedAway) {
+        if self.order.len() == TURNED_AWAY_ATTEMPTS
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.answers.remove(&oldest);
+        }
+        self.order.push_back(attempt);
+        self.answers.insert(attempt, answer);
+    }
+}
+
 /// Tells the queues a closed connection consumed on that it is gone, and runs
 /// `release`, which gives back everything that counted the connection.
 ///
@@ -1987,6 +2090,8 @@ async fn depart(
 /// (`CONNECTION_REFUSED`), and above `retry_above_handshakes` an Initial from
 /// an unvalidated address is answered with a stateless Retry, so a flood from
 /// spoofed sources allocates nothing and a real dialler pays one round trip.
+/// An Initial of an attempt the loop already turned away gets the same answer
+/// again ([`TurnedAwayAttempts`]).
 async fn accept_connections(
     served: Arc<ServedEndpoint>,
     listener: Arc<ListenerInner>,
@@ -2007,15 +2112,19 @@ async fn accept_connections(
     let live = Arc::new(AtomicUsize::new(0));
     let handshaking = Arc::new(AtomicUsize::new(0));
     let refusals = Arc::new(LogThrottle::new(REFUSAL_LOG_INTERVAL));
+    let mut turned_away = TurnedAwayAttempts::new();
     let departing = Arc::new(Semaphore::new(
         max_connections.clamp(1, Semaphore::MAX_PERMITS),
     ));
     while let Some(incoming) = served.endpoint.accept().await {
+        let Some(incoming) = turned_away.answer_again(incoming) else {
+            continue;
+        };
         // A draining runtime or a closed binding admits nothing new: the
         // handshake is refused outright rather than accepted and then closed
         // (`docs/decisions/0009-drain.md` §4.5).
         if shared.drain.is_draining() || served.is_closed() {
-            incoming.refuse();
+            turned_away.refuse(incoming);
             continue;
         }
         if live.load(Ordering::Relaxed) >= max_connections {
@@ -2026,7 +2135,7 @@ async fn accept_connections(
                     "connection limit reached; refusing"
                 );
             }
-            incoming.refuse();
+            turned_away.refuse(incoming);
             continue;
         }
         let in_progress = handshaking.load(Ordering::Relaxed);
@@ -2038,16 +2147,14 @@ async fn accept_connections(
                     "handshake limit reached; refusing"
                 );
             }
-            incoming.refuse();
+            turned_away.refuse(incoming);
             continue;
         }
         if in_progress >= retry_above && !incoming.remote_address_validated() {
             // An address that has not been validated may always be asked to
             // prove itself, so the Retry cannot be refused; an Initial handed
             // back anyway is turned away rather than accepted unvalidated.
-            if let Err(unretried) = incoming.retry() {
-                unretried.into_incoming().refuse();
-            }
+            turned_away.retry(incoming);
             continue;
         }
 
@@ -2210,6 +2317,24 @@ mod accept_tests {
             Some(5)
         );
         assert_eq!(throttle.pass_at(start + Duration::from_millis(1600)), None);
+    }
+
+    /// The record of turned-away attempts keeps the most recent ones and
+    /// forgets the oldest past its bound rather than growing with a flood.
+    #[test]
+    fn turned_away_attempts_keep_the_most_recent_answers() {
+        let attempt = |n: u32| (quinn::ConnectionId::new(&n.to_be_bytes()), true);
+        let mut record = TurnedAwayAttempts::new();
+        record.remember(attempt(0), TurnedAway::Retried);
+        let total = u32::try_from(TURNED_AWAY_ATTEMPTS).expect("bound fits u32");
+        for n in 1..=total {
+            record.remember(attempt(n), TurnedAway::Refused);
+        }
+        assert_eq!(record.answer(&attempt(0)), None);
+        assert_eq!(record.answer(&attempt(1)), Some(TurnedAway::Refused));
+        assert_eq!(record.answer(&attempt(total)), Some(TurnedAway::Refused));
+        assert_eq!(record.answers.len(), TURNED_AWAY_ATTEMPTS);
+        assert_eq!(record.order.len(), TURNED_AWAY_ATTEMPTS);
     }
 
     /// A raw consumer is recorded per filter: a repeat is not a new

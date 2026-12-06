@@ -9,7 +9,6 @@
 use crate::common;
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,8 +29,21 @@ struct Relay {
     /// The first byte of every datagram the server sent toward the dialler,
     /// in order, whether or not the relay passed it on.
     from_server: Arc<Mutex<Vec<u8>>>,
-    /// How many datagrams the dialler sent.
-    from_dialler: Arc<AtomicUsize>,
+    /// Every datagram the dialler sent, whole and in order.
+    from_dialler: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// The relay's socket toward the server.
+    back: Arc<UdpSocket>,
+}
+
+impl Relay {
+    /// Sends the server everything the dialler has sent so far once more,
+    /// from the address the relay forwarded it from.
+    async fn replay(&self) {
+        let sent = self.from_dialler.lock().expect("relay state").clone();
+        for datagram in sent {
+            self.back.send(&datagram).await.expect("replay");
+        }
+    }
 }
 
 /// Starts a relay to `server`. With `black_hole` it forwards what the dialler
@@ -44,7 +56,7 @@ async fn relay(server: SocketAddr, black_hole: bool) -> Relay {
 
     let dialler: Arc<Mutex<Option<SocketAddr>>> = Arc::default();
     let from_server: Arc<Mutex<Vec<u8>>> = Arc::default();
-    let from_dialler = Arc::new(AtomicUsize::new(0));
+    let from_dialler: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
 
     {
         let (front, back) = (Arc::clone(&front), Arc::clone(&back));
@@ -53,13 +65,16 @@ async fn relay(server: SocketAddr, black_hole: bool) -> Relay {
             let mut buf = vec![0u8; 65_536];
             while let Ok((n, from)) = front.recv_from(&mut buf).await {
                 *dialler.lock().expect("relay state") = Some(from);
-                from_dialler.fetch_add(1, Ordering::Relaxed);
+                from_dialler
+                    .lock()
+                    .expect("relay state")
+                    .push(buf[..n].to_vec());
                 let _ = back.send(&buf[..n]).await;
             }
         });
     }
     {
-        let from_server = Arc::clone(&from_server);
+        let (back, from_server) = (Arc::clone(&back), Arc::clone(&from_server));
         tokio::spawn(async move {
             let mut buf = vec![0u8; 65_536];
             while let Ok(n) = back.recv(&mut buf).await {
@@ -81,6 +96,7 @@ async fn relay(server: SocketAddr, black_hole: bool) -> Relay {
         addr,
         from_server,
         from_dialler,
+        back,
     }
 }
 
@@ -163,7 +179,7 @@ async fn handshakes_in_progress_are_capped() {
     within(async {
         while held
             .iter()
-            .any(|(relay, _, _)| relay.from_dialler.load(Ordering::Relaxed) == 0)
+            .any(|(relay, _, _)| relay.from_dialler.lock().expect("relay state").is_empty())
         {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -225,6 +241,73 @@ async fn a_quiet_binding_accepts_an_initial_without_a_retry() {
         0xF0,
         "a quiet binding sends no Retry: the first packet was {first:#04x}"
     );
+}
+
+/// A dialler's first flight can take more than one datagram (a post-quantum
+/// key share does not fit in one), and a dialler whose answer was lost sends
+/// its Initial again. Such a datagram that arrives after the binding turned
+/// the attempt away belongs to that attempt and gets the same answer. Taken
+/// for a new dialler, it would get a place that freed in the meantime and
+/// hold it in a handshake nobody finishes until the idle timeout, refusing
+/// every real dialler meanwhile.
+#[tokio::test]
+async fn the_rest_of_a_refused_attempt_does_not_take_a_place_that_freed() {
+    let server = Server::start_os_with_config(RuntimeConfig {
+        max_connections: 1,
+        ..RuntimeConfig::default()
+    })
+    .await;
+    let acceptor = server.listener.acceptor("/q").expect("acceptor");
+    let endpoint = raw::client_endpoint(&server.certs);
+
+    // A consumer holds the only place.
+    let holder = within(endpoint.connect(server.addr, "127.0.0.1").expect("connect"))
+        .await
+        .expect("the first connection fits");
+    raw::send_hello(&holder).await;
+    raw::send_frame(
+        &holder,
+        FrameKind::Subscribe,
+        &SubscriptionHeader::new("/q", "").encode(),
+    )
+    .await;
+    assert!(matches!(
+        within(acceptor.accept()).await.expect("accept"),
+        Incoming::Subscribed(_)
+    ));
+
+    // A dialler behind the relay is turned away.
+    let relay = relay(server.addr, false).await;
+    let refused = within(endpoint.connect(relay.addr, "127.0.0.1").expect("connect"))
+        .await
+        .expect_err("the binding is full");
+    assert!(
+        is_refused(&refused),
+        "expected CONNECTION_REFUSED: {refused:?}"
+    );
+
+    // The place frees. A departure is announced after the connection gave
+    // back its place, so reading it proves the place is free.
+    holder.close(quinn::VarInt::from_u32(0), b"gone");
+    assert!(matches!(
+        within(acceptor.accept()).await.expect("accept"),
+        Incoming::Unsubscribed { .. }
+    ));
+
+    // The refused dialler's first flight arrives again, and the server has
+    // answered it before the next dialler comes.
+    let answered = relay.from_server.lock().expect("relay state").len();
+    relay.replay().await;
+    within(async {
+        while relay.from_server.lock().expect("relay state").len() == answered {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+
+    within(endpoint.connect(server.addr, "127.0.0.1").expect("connect"))
+        .await
+        .expect("the place that freed is given to the next dialler");
 }
 
 /// A connection that consumed on a queue nobody is reading owes that queue a
