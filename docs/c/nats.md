@@ -281,10 +281,10 @@ index of the first entry, 0 when there is none; the case of a name is significan
 `ignore_case` is non-zero), `_drop`.
 
 `weida_nats_headers` is the block to publish (`OwnedHeaders`), a builder: `_new`, `_set_status`
-(negative for none), `_set_description` (NULL for none), `_push(h, name, value)` (keeps case and
-position; a repeated name is a second entry), `_len` and `_drop`. A publish copies it, so it may be
-changed and published again; a byte the block cannot carry is `-WEIDA_NATS_EENCODE` when it is
-published.
+(negative for none, `-WEIDA_NATS_EINVAL` above 999), `_set_description` (NULL for none),
+`_push(h, name, value)` (keeps case and position; a repeated name is a second entry), `_len` and
+`_drop`. A publish copies it, so it may be changed and published again; a byte the block cannot
+carry is `-WEIDA_NATS_EENCODE` when it is published.
 
 `weida_nats_replies` is the list of `request_many`: `_len`, `_at(r, i, out)` (a message handle
 that shares the reply, `-WEIDA_NATS_EINVAL` past the end) and `_drop`; messages taken from it stay
