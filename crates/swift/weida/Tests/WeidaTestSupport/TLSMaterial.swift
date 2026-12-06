@@ -56,6 +56,30 @@ public struct TLSMaterial: @unchecked Sendable {
         try Data(contentsOf: file(name))
     }
 
+    /// A server certificate of `ca` for the DNS name `name` alone (no
+    /// `localhost`, no address) and its key, as PEM files of their own in
+    /// the material's directory, fresh on every call: for a test that the
+    /// name a client checks is the host it dialled (a second loopback
+    /// address, which a certificate could leave out, does not answer on
+    /// macOS).
+    public func issue(name: String) throws -> (certificate: URL, key: URL) {
+        let stem = "\(name)-\(UUID().uuidString)"
+        try Data("basicConstraints=CA:FALSE\nsubjectAltName=DNS:\(name)\nextendedKeyUsage=serverAuth\n".utf8)
+            .write(to: file("\(stem).ext"))
+        try TLSMaterial.openssl(
+            [
+                "req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout",
+                "\(stem).key", "-out", "\(stem).csr", "-subj", "/CN=\(name)",
+            ], in: directory)
+        try TLSMaterial.openssl(
+            [
+                "x509", "-req", "-in", "\(stem).csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial",
+                String(UInt64.random(in: 1...UInt64(Int64.max))), "-out", "\(stem).pem", "-days", "30",
+                "-extfile", "\(stem).ext",
+            ], in: directory)
+        return (file("\(stem).pem"), file("\(stem).key"))
+    }
+
     /// The server's TLS terms for a scripted peer, presenting the server
     /// certificate; `requireClient` makes it ask for a client certificate
     /// of `ca` and refuse the handshake without one.
