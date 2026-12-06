@@ -1,0 +1,16 @@
+%% The version is the workspace version (crates/beam/shared/README.md,
+%% "Versions"); stage.sh writes it into a package. weida_native_full is
+%% optional: present at weida_nng's version, its libweida_full is the
+%% library weida_nng opens (weida_core_loader).
+{application, weida_nng, [
+    {description,
+        "NNG's Scalability Protocols for Erlang and Elixir: a NIF over libweida_nng, the C ABI of weida's SP implementation"},
+    {vsn, {cmd, "sh ../shared/version.sh"}},
+    {registered, []},
+    {applications, [kernel, stdlib, weida_core, weida_native_full]},
+    {optional_applications, [weida_native_full]},
+    {env, []},
+    {modules, []},
+    {licenses, ["MIT", "Apache-2.0"]},
+    {links, [{"Source", "https://github.com/tuco86/weida"}]}
+]}.

@@ -1,0 +1,30 @@
+# The C handle types the NIF hands out, without the weida_amqp_ prefix
+# (crates/beam/shared/README.md, "Kind tables"). A link and a session are
+# watched through their _events_fd. The values the NIF builds for one call
+# (options, a message, a terminus, an outcome, TLS terms) and the ones it
+# copies out (a state, a delivery, an event, a snapshot) are dropped in that
+# call and are no kind.
+context
+connection
+session
+link
+connection_connect_op
+connection_begin_op
+connection_close_op
+connection_closed_op
+session_attach_op
+session_flow_op
+session_end_op
+link_grant_credit_op
+link_drain_op
+link_stop_op
+link_replenish_session_window_op
+link_accept_op
+link_reject_op
+link_release_op
+link_modify_op
+link_settle_op
+link_settled_op
+link_send_op
+link_send_payload_op
+link_detach_op
