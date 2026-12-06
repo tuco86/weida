@@ -292,7 +292,9 @@ Swift outcome), `aDeliveryFromAFe2o3SenderIsSettledFromSwift` (credit granted fr
 peer's message read with its sections, `accept` reaching it: the peer's own send returns only once
 that outcome landed, so the assertion is the peer's), `aPipelinedSendIsSettledByTheSamePeer` (the
 send and the wait for its outcome apart, from a task of its own). The `swift-darwin-arm64` job does
-not build the example, so there these tests skip, naming the command that builds it.
+not build the example, so there these tests skip, naming the command that builds it, unless the
+job's target directory holds one already: its runs with the tier forced to `ci` (manual runs
+#907 and #918) found one and ran all three (B-400).
 
 **Against the scripted peer** (`Script.swift`, frames written and read over WeidaTestSupport's
 `Peer`, a Network.framework listener on a free loopback port, with an encoder and a reader of its

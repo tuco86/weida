@@ -454,6 +454,10 @@ one that plainly is not [0010 §4.8].
 ## 4. Crate map
 
 ```text
+Package.swift                  →  (Swift package)   the manifest of the Swift package at the
+                                                    root: the products Weida and Weida<P>, one
+                                                    line per protocol; its targets' sources
+                                                    are under crates/swift/weida/
 crates/
     core/                      →  weida-core        I/O-free model
     protocol/                  →  weida-protocol    wire codec, no I/O
@@ -567,8 +571,25 @@ crates/
     go/weida/http/             →  http (Go)         its Go package for HTTP, over libweida_http
     go/weida/cmd/weida-fetch/  →  weida-fetch (Go)  puts a release's libweida_full.a in place
                                                     for a build with no Rust
-    swift/weida/               →  Weida (Swift)     weida for Swift and iOS over an
-                                                    XCFramework of libweida; not a Cargo member
+    swift/weida/               →  Weida (Swift)     weida for Swift and iOS, a target of the
+                                                    package at the root; every target links
+                                                    libweida_full.a through the XCFramework
+                                                    CWeida; not a Cargo member
+      Sources/WeidaCore/       →  (no package)      the Swift infrastructure every target
+                                                    shares at package access: handles, waits,
+                                                    access, request queues, TLS terms; the
+                                                    target contract
+      Sources/WeidaZMQ/        →  WeidaZMQ (Swift)  its Swift target for ZeroMQ, over libweida_zmq
+      Sources/WeidaNNG/        →  WeidaNNG (Swift)  its Swift target for SP, over libweida_nng
+      Sources/WeidaMQTT/       →  WeidaMQTT (Swift) its Swift target for MQTT, over libweida_mqtt
+      Sources/WeidaAMQP/       →  WeidaAMQP (Swift) its Swift target for AMQP, over libweida_amqp
+      Sources/WeidaNATS/       →  WeidaNATS (Swift) its Swift target for NATS, over libweida_nats
+      Sources/WeidaHTTP/       →  WeidaHTTP (Swift) its Swift target for HTTP, over libweida_http
+      Tests/WeidaTestSupport/  →  (no package)      the test helpers every protocol test target
+                                                    shares: scripted peers, TLS material
+    forge-release/             →  (no package)      the forge client of publish-go and
+                                                    publish-swift: a tag's release and its
+                                                    assets; a Go module of its own
     testkit/                   →  weida-testkit     test waits that report instead of
                                                     killing; dev-only, never published
 ```
@@ -578,10 +599,11 @@ each foreign protocol keeps its codec, standalone library and bindings together.
 is complete against [libraries/zmq.md](libraries/zmq.md), and `weida-nng` exists beside it
 ([libraries/nng.md](libraries/nng.md)). Directories are named for the **protocol family**
 rather than for a role in a weida deployment, so the directory list answers “does this
-repository ship a ZeroMQ implementation?” The npm and Maven packages, the Hex applications and
-the Go packages are the exception: they live in `crates/js/`, `crates/jvm/`, `crates/beam/` and
-`crates/go/weida/`, each beside the shared sources whose package contract the CI finds every
-package by (Go's by `./...` in its one module), so no CI job names a package.
+repository ship a ZeroMQ implementation?” The npm and Maven packages, the Hex applications, the
+Go packages and the Swift targets are the exception: they live in `crates/js/`, `crates/jvm/`,
+`crates/beam/`, `crates/go/weida/` and `crates/swift/weida/`, each beside the shared sources
+whose package contract the CI finds every package by (Go's by `./...` in its one module,
+Swift's by the `protocols` list of the root `Package.swift`), so no CI job names a package.
 
 `weida-zmtp` depends on **nothing at all** — not even `weida-core`. That is deliberate and
 stronger than the dependency rule below: code checked byte-for-byte against a foreign

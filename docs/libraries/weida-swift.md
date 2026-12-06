@@ -13,25 +13,45 @@ reason. This document lists what the Swift surface adds or changes. Verdicts are
 (with the test), **refused** (with the reason) or **absent** (with the reason); there is no
 "partial".
 
-The package's layout: the products `Weida` and one per protocol library, `Weida<P>` (MQTT,
-NATS, AMQP, NNG, ZMQ, HTTP; `<p>-swift.md` each, as they arrive: each is one line in
-`Package.swift`'s `protocols` list); the binary target `CWeida`; the target `WeidaCore`, the
-infrastructure they all share with `package` access (handles, waiting, errors, request queues,
-TLS terms, values; its `README.md` is the contract a target follows, with the survey of the
-protocol headers); the executable `WeidaCombination`, one program over every target. The
-sources are under `crates/swift/weida/` (`Sources/<target>/`, `Tests/<target>Tests/`) with
-`build-xcframework.sh`, `check.sh` (the CI's check) and `develop.sh` (the same on a
-workstation). SwiftPM at the root reads only the target directories `Package.swift` names; a
-plain `swift build` there writes `.build/` at the root, and `check.sh` builds into the cargo
-target directory's `swift/` instead.
+The package's targets, as `Package.swift` declares them:
 
-The tests are swift-testing suites. `Tests/WeidaTests/`: `UnitTests.swift` (the unit tier:
-in-process transport only), `IdentityTests.swift` (the unit tier: key material in and out of
-an identity, no file or socket) and `IntegrationTests.swift` (the integration tier, run with
-`WEIDA_INTEGRATION=1`: QUIC on localhost, and identity and anchor files). `Tests/WeidaCoreTests/`:
-`CoreTests.swift` (the unit tier: values, handles that never reach C, TLS terms built with
-libweida_mqtt's and libweida_http's builders in memory) and `WaitTests.swift` (the integration
-tier: waits, takes, results given back, cancellation, accesses and request queues over a pipe).
+| Target | What it is | Its document |
+| --- | --- | --- |
+| `CWeida` | the binary target: the XCFramework of the static `libweida_full.a` (§5) | this one, §5 |
+| `WeidaCore` | the infrastructure every target shares, at `package` access: handles, waiting, errors, request queues, TLS terms, values; its `README.md` is the contract a target follows, with the survey of the protocol headers | this one, §2 to §4 |
+| `Weida` (product) | weida's own C ABI, `weida.h` | this one |
+| `WeidaMQTT` (product) | MQTT 5, `weida_mqtt.h`; the reference target the other five copy | [mqtt-swift.md](mqtt-swift.md) |
+| `WeidaNATS` (product) | Core NATS, `weida_nats.h` | [nats-swift.md](nats-swift.md) |
+| `WeidaAMQP` (product) | AMQP 1.0, `weida_amqp.h` | [amqp-swift.md](amqp-swift.md) |
+| `WeidaNNG` (product) | nanomsg/NNG's Scalability Protocols, `weida_nng.h` | [nng-swift.md](nng-swift.md) |
+| `WeidaZMQ` (product) | ZeroMQ, `weida_zmq.h` | [zmq-swift.md](zmq-swift.md) |
+| `WeidaHTTP` (product) | HTTP/1.1, HTTP/2 and HTTP/3, client and server, `weida_http.h` | [http-swift.md](http-swift.md) |
+| `WeidaCombination` | the executable that imports every target and runs each one's part in-process (§5) | this one, §5 |
+| `WeidaTestSupport` | no product: the test helpers every protocol test target depends on, the tier switch and `until` (a wait on a condition, never a time limit), `Peer` (a Network.framework listener on a free loopback port: plain, TLS from the first octet, or TLS after a prelude in the clear, relayed to a TLS listener of its own) and `TLSMaterial` (authorities and certificates made with the openssl command line, identities imported from PKCS#12 into memory, so nothing reaches a keychain; macOS 15 and openssl, else the suites that need it skip) | the protocol documents' test evidence |
+
+Each protocol target is one line in `Package.swift`'s `protocols` list (`"MQTT"`), which makes
+its product, its target, its test target `Weida<P>Tests` over `WeidaTestSupport` and the
+combination's dependency. The sources are under `crates/swift/weida/` (`Sources/<target>/`,
+`Tests/<target>Tests/`) with `build-xcframework.sh`, `check.sh` (the CI's check) and
+`develop.sh` (the same on a workstation). SwiftPM at the root reads only the target directories
+`Package.swift` names; a plain `swift build` there writes `.build/` at the root, and `check.sh`
+builds into the cargo target directory's `swift/` instead.
+
+The tests are swift-testing suites, one test target per target. The unit tier needs no
+environment; the integration tier's suites run with `WEIDA_INTEGRATION=1`, and a suite whose
+peer is absent skips, naming the command that provides it:
+
+| Test target | Unit tier | Integration tier |
+| --- | --- | --- |
+| `WeidaTests` | `UnitTests.swift` (in-process transport only), `IdentityTests.swift` (key material in and out of an identity, no file or socket) | `IntegrationTests.swift` (QUIC on localhost, and identity and anchor files) |
+| `WeidaCoreTests` | `CoreTests.swift` (values, handles that never reach C, TLS terms built with libweida_mqtt's and libweida_http's builders in memory) | `WaitTests.swift` (waits, takes, results given back, cancellation, accesses and request queues over a pipe) |
+| `WeidaMQTTTests` | 62 (`UnitTests.swift`) | 50: `InteropTests.swift` (19, against rumqttd 0.20.0); `HardeningTests.swift` (8), `AuthTests.swift` (12) and `TLSTests.swift` (10) against scripted peers; `HeaderTests.swift` ([mqtt-swift.md](mqtt-swift.md) §8) |
+| `WeidaNATSTests` | 44 (`UnitTests.swift`) | 82: `ConnectionTests.swift` (33), `CredentialsTests.swift` (15), `RefusalsTests.swift` (8) and `TLSTests.swift` (14) against a scripted server; `InteropTests.swift` (8, against nats-server); `HeaderTests.swift` (4) ([nats-swift.md](nats-swift.md) §8) |
+| `WeidaAMQPTests` | 78 (`UnitTests.swift`, `ValueTests.swift`) | 71: `LinkTests.swift` (20), `WireTests.swift` (15), `WaitTests.swift` (8), `TerminiTests.swift` (4), `SASLTests.swift` (4) and `TLSTests.swift` (15) against a scripted peer; `InteropTests.swift` (3, against fe2o3-amqp); `HeaderTests.swift` ([amqp-swift.md](amqp-swift.md) §8) |
+| `WeidaNNGTests` | 51 (`UnitTests.swift`) | 94: `SocketTests.swift` (20), `ContextTests.swift` (6), `LifecycleTests.swift` (12), `PipeTests.swift` (16), `RawTests.swift` (8), `RefusalTests.swift` (13) and `TLSTests.swift` (9) between sockets of the target; `InteropTests.swift` (6, against pynng); `HeaderTests.swift` (4) ([nng-swift.md](nng-swift.md) §9) |
+| `WeidaZMQTests` | 36 in 60 runs (`UnitTests.swift`) | 69 in 116 runs: `MessageTests.swift` (14), `SocketTests.swift` (11), `WaitTests.swift` (11), `SplitTests.swift` (10), `MonitorTests.swift` (9) and `SecurityTests.swift` (6) between sockets of the target; `InteropTests.swift` (6 in 37 runs, against pyzmq); `HeaderTests.swift` (2); and `RoundTripCost.swift`, a measurement that runs only when asked for, the target's 106th test ([zmq-swift.md](zmq-swift.md) §8) |
+| `WeidaHTTPTests` | 69 (`UnitTests.swift`) | 62: `ExchangeTests.swift` (22) and `CancelTests.swift` (11), the target's client against its own server; `TLSTests.swift` (10); `PeerTests.swift` (18) against scripted peers; `HeaderTests.swift` ([http-swift.md](http-swift.md) §9) |
+
 Measured with Swift 6.4.2 and Xcode 27.2 on macOS 27.2 on darwin-arm64 (`develop.sh` on atik,
 and the `swift-darwin-arm64` job).
 

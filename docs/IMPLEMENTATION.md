@@ -27,7 +27,7 @@ across phases. A phase is `done`, `partial` (its row says what is missing) or `n
 | 7 | Broker clustering | not started | Nothing is built. `weida-raft` is the consensus transport it will use. |
 | 8 | Web binding | not started | Nothing is built. |
 | 9 | Standalone foreign-protocol libraries | partial | All six libraries with codecs, fuzzing and interop; the NATS interop is written and not run. |
-| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android for `weida` and the six protocol libraries (JNI libraries that open their C library the same way, jars carrying their natives and an AAR each); Erlang/Elixir for `weida` and the six protocol libraries (NIFs that open their C library the same way, OTP applications carrying their natives prebuilt); Go for `weida` and the six protocol libraries (one cgo module whose packages all link `libweida_full.a` statically, its archives prebuilt as release assets); Swift has a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
+| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android for `weida` and the six protocol libraries (JNI libraries that open their C library the same way, jars carrying their natives and an AAR each); Erlang/Elixir for `weida` and the six protocol libraries (NIFs that open their C library the same way, OTP applications carrying their natives prebuilt); Go for `weida` and the six protocol libraries (one cgo module whose packages all link `libweida_full.a` statically, its archives prebuilt as release assets); Swift for `weida` and the six protocol libraries (one package at the repository root whose targets all link `libweida_full.a` through an XCFramework, prebuilt as a release asset the release commit pins) ([0046](decisions/0046-how-each-language-binds-libweida.md), [0049](decisions/0049-protocol-libraries-in-every-language.md)), and no other language has one. |
 | 11 | CLI and administration | partial | The `weida` binary with `serve`, `request`, `send` and `sub`; no broker or cluster inspection. |
 | 12 | Documentation/site/stabilization | partial | [GUIDE.md](GUIDE.md) and the website, which lives in its own repository ([0033](decisions/0033-the-website-moves-out.md)). |
 
@@ -520,17 +520,31 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   archives of both Linux architectures on the forge release and pushes the module tag
   `crates/go/weida/v<version>` on a commit that pins their checksums, which `cmd/weida-fetch`
   checks when a consumer's `go generate` fetches one.
-- weida for Swift (`crates/swift/weida`) is a Swift package whose module `Weida` imports the C
-  module `CWeida`, an XCFramework of static `libweida.a` for macOS, iOS devices and the iOS
-  simulator that `build-xcframework.sh` builds with `cargo rustc --crate-type staticlib` per
-  target ([libraries/weida-swift.md](libraries/weida-swift.md)). Every C call tries with
-  `timeout_ms = 0`, and the thread-local error record is read in the same synchronous function;
-  on `EAGAIN` the task suspends on a one-shot `DispatchSource` read source over a duplicate of
-  the handle's descriptor and retries when it fires. Task cancellation ends a wait and drops its
-  op; closing a handle ends the waits on it with `.closed`. Key material is Security's
-  `SecCertificate` and `SecKey`. The `swift-darwin-arm64` job runs the unit tests on atik, and
-  on the nightly and tags builds every slice, runs the QUIC tests and links the test bundle for
-  iOS and the simulator.
+- weida for Swift (`Package.swift` at the repository root, sources in `crates/swift/weida`) is
+  one package whose targets all import `CWeida`, an XCFramework of the static `libweida_full.a`
+  (umbrella header over `weida.h` and every `weida_<p>.h`) for macOS, iOS devices and the iOS
+  simulator, built per target by `build-xcframework.sh` with `cargo rustc --crate-type
+  staticlib` ([libraries/weida-swift.md](libraries/weida-swift.md)). `WeidaCore`, at `package`
+  access, holds what every target shares (handles, waits, `access` for the plain calls an op
+  holds, request queues as `AsyncThrowingStream`s, TLS terms over Security's types, values);
+  `Weida` and one `Weida<P>` per protocol (`WeidaMQTT`, `WeidaNATS`, `WeidaAMQP`, `WeidaNNG`,
+  `WeidaZMQ`, `WeidaHTTP`), each one line of `Package.swift`'s `protocols` list, build on it.
+  Every C call tries with `timeout_ms = 0`, and the thread-local error record is read in the
+  same synchronous function; on `EAGAIN` the task suspends on a one-shot `DispatchSource` read
+  source over a duplicate of the handle's descriptor and retries when it fires. Cancelling a
+  task ends a wait after one last attempt, whose result is returned; closing a handle ends the
+  waits on it with `.closed`. Key material is Security's `SecCertificate`, `SecKey` and
+  `SecIdentity`, or PEM. Each protocol target is the Python package's API in Swift idiom, with
+  the library's callbacks as `AsyncSequence`s of requests the caller answers and one error type
+  whose `Kind` is the Python class name; their tests share the test target `WeidaTestSupport`
+  (scripted peers over Network.framework, TLS material made by openssl). The
+  `swift-darwin-arm64` job runs `check.sh`: the unit tier of every test target and the
+  combination of every target on the macOS slice on a push; every slice, both tiers and the iOS
+  build of every scheme on the nightly and tags. `publish-swift` builds a byte-reproducible
+  `CWeida.xcframework.zip`, refuses it unless its checksum is the one `Package.swift` pins at the
+  release commit (`release.sh prepare` writes the URL and checksum there), runs a consumer with
+  no Rust against it, and puts it on the forge release of the tag through `crates/forge-release`,
+  the forge client `publish-go` shares.
 - The protocol libraries have the same boundary ([decision 0049](decisions/0049-protocol-libraries-in-every-language.md)).
   `crates/weida-c-core` holds the machinery every C library shares; each of
   `crates/{mqtt,nats,amqp,nng,zmq,http}/weida-<p>-c` exports it and its protocol under the
@@ -553,8 +567,10 @@ until the owner's hex.pm account and its API key exist: `publish-hex` runs as a 
 The Go module runs on macOS by hand only and on no Windows job, no job builds its archive for
 macOS or Windows, and it is not released until the forge token for release assets exists:
 `publish-go` runs as a dry run, and the forge repository is private, so fetching the module
-needs credentials for it. weida for Swift is built and linked for iOS but not run on a device or
-simulator, and its XCFramework is not published.
+needs credentials for it. The Swift package is built and linked for iOS but not run on a device
+or simulator, builds on no Linux or Windows job, and is not released until the forge token for
+release assets exists: `publish-swift` runs as a dry run, and resolving the package and
+downloading its XCFramework need credentials for the private forge repository too.
 
 ### Phase 11 — CLI and administration
 
