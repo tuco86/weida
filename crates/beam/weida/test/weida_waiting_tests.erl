@@ -16,6 +16,8 @@ weida_waiting_test_() ->
         {"a dropped handle keeps nothing", fun dropped_keeps_nothing/0},
         {"requests delivered as messages, and the one of a stop goes back", fun delivered/0},
         {"an attached handle is dropped with its owner, and its wait ends", fun attached_dropped/0},
+        {"an attached handle is dropped when its owner is collected, and its wait ends",
+            fun attached_collected/0},
         {"a replaced attachment is released and not dropped", fun attachment_replaced/0}
     ]).
 
@@ -132,6 +134,23 @@ attached_dropped() ->
     ?assertMatch({error, #{code := closed}}, weida:client_tls_new(Other)),
     ?assertEqual(none, weida_nif:attached(Owner)),
     ?assertMatch({error, #{code := closed}}, weida_nif:attach(Owner, R)),
+    close(P).
+
+%% The owner is never dropped: the process holding its only term exits, the
+%% collector frees it, and its destructor drops the replier a take waits on.
+attached_collected() ->
+    #{replier := R} = P = serving(),
+    {Taker, Ref} = weida_testing:spawn_async(fun() ->
+        weida_core:take(weida_nif, R, fun() -> weida_nif:replier_accept(R) end, infinity)
+    end),
+    weida_testing:until_waiting(Taker),
+    Owning = spawn(fun() ->
+        {ok, Owner} = weida:trust_new(),
+        ok = weida_nif:attach(Owner, R)
+    end),
+    weida_testing:until_dead(Owning),
+    ?assertMatch({error, #{code := closed}}, weida_testing:await("the take", Ref)),
+    ?assertMatch({error, #{code := closed}}, weida_nif:replier_accept(R)),
     close(P).
 
 attachment_replaced() ->

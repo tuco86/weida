@@ -153,12 +153,15 @@ static void free_waiter(struct waiter *w) {
     enif_free(w);
 }
 
-static void free_kept(struct handle *h) {
-    while (h->kept) {
-        struct kept *k = h->kept;
-        h->kept = k->next;
+/* Frees a list of kept results. Under no handle's mutex: a kept term may
+ * hold the last reference to another handle, whose destructor then runs
+ * here and drops its attachment's handles. */
+static void free_kept(struct kept *k) {
+    while (k) {
+        struct kept *next = k->next;
         enif_free_env(k->env);
         enif_free(k);
+        k = next;
     }
 }
 
@@ -264,13 +267,13 @@ static void wake_takers(ErlNifEnv *env, struct handle *h) {
 }
 
 /* Takes the pointer out of a handle and ends every wait on it: drop/1 and
- * the consuming functions (R6). Under `h->mu`. */
+ * the consuming functions (R6). Under `h->mu`; the caller frees the kept
+ * results and drops the attachment once it unlocked (take_ptr). */
 static void *detach(ErlNifEnv *env, struct handle *h) {
     void *p = h->ptr;
     h->ptr = NULL;
     release_all(env, h, true);
     disarm(env, h);
-    free_kept(h);
     return p;
 }
 
@@ -285,7 +288,11 @@ static void drop_one(ErlNifEnv *env, ErlNifEnv *att_env, ERL_NIF_TERM t) {
 }
 
 /* Drops every handle the attachment `t` names at its top level and releases
- * its environment. Under no handle's mutex: it locks each handle it drops. */
+ * its environment. Under no handle's mutex: it locks each handle it drops,
+ * and releasing the environment may run the destructor of a handle only it
+ * held. Allowed in a destructor, whose callback environment `env` is: every
+ * call it leads to (enif_send, enif_demonitor_process, enif_select) takes a
+ * process bound or callback environment. */
 static void drop_attached(ErlNifEnv *env, ErlNifEnv *att_env, ERL_NIF_TERM t) {
     const ERL_NIF_TERM *elems;
     int arity = 0;
@@ -307,10 +314,13 @@ static void drop_attached(ErlNifEnv *env, ErlNifEnv *att_env, ERL_NIF_TERM t) {
 void *take_ptr(ErlNifEnv *env, struct handle *h) {
     enif_mutex_lock(h->mu);
     void *p = detach(env, h);
+    struct kept *kept = h->kept;
     ErlNifEnv *att_env = h->att_env;
     ERL_NIF_TERM att = h->att;
+    h->kept = NULL;
     h->att_env = NULL;
     enif_mutex_unlock(h->mu);
+    free_kept(kept);
     drop_attached(env, att_env, att);
     return p;
 }
@@ -322,7 +332,7 @@ static void handle_dtor(ErlNifEnv *env, void *obj) {
         h->head = w->next;
         free_waiter(w);
     }
-    free_kept(h);
+    free_kept(h->kept);
     if (h->ev >= 0)
         close(h->ev);
     if (h->ptr)
