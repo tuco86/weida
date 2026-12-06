@@ -181,7 +181,7 @@ row changes what the socket does", "a subscription set as an option is applied a
 | `SocketOptions`, typed option values | a map keyed by libzmq's option names, values in libzmq's units, `none` for its "off" sentinel | the names and units a libzmq user already knows, checked at the call that uses them |
 | `CurveKey`, `RoutingId`, `ZapUserId` with their repr, hash and equality | binaries; Z85 through `curve_*_to_z85/1` | a binary compares, hashes and prints by value already |
 | `close()` | `close/1` is `zmq_close` (connections gone, every later call `'ENOTSOCK'`); `drop/1` releases the handle and gives its slot under `ZMQ_MAX_SOCKETS` back | a term may be shared between processes, so its release is explicit (or the garbage collector's) |
-| a socket lives while a variable refers to it | a socket no live term refers to is released at the next garbage collection, with what it has not sent; the tests keep theirs until their end (`weida_zmq_helpers:socket/2`) | Erlang's liveness is exact: a variable not used again is no reference |
+| a socket lives while a variable refers to it | a socket is released by the garbage collector once no live term refers to it, as every handle is ([weida-beam.md](weida-beam.md) §2), and what it has not sent goes with it; the tests keep theirs until their end (`weida_zmq_helpers:socket/2`) | Erlang's liveness is exact: a variable not used again is no reference |
 | `async for event in monitor` | `monitor_recv/2` returning `eof` at the end, or `monitor_deliver/2` messages | an end of stream is a value in Erlang; messages are a process's stream |
 | a task cancelled | the process killed, or the call's `Timeout` | a waiting process is the unit of cancellation |
 | `serve_pair` and `proxy` stopped by cancelling | their `Timeout`, or killing the process that runs them; the sockets come back either way | as above; "a device given up on gives its sockets back" |
@@ -211,7 +211,9 @@ What the package adds over Python, each from the C ABI (as the JVM and JavaScrip
 DEALER/ROUTER, DEALER/REP, REQ/ROUTER, PUSH/PULL, PUB/SUB, XPUB/XSUB, PAIR/PAIR, each with this
 package as initiator and responder, binding and connecting), PLAIN and CURVE with the security
 server on each side, and a REP of this package answering a libzmq REQ. All 37 passed against
-pyzmq 27.3.0 over libzmq 4.3.5; nothing disagreed.
+pyzmq 27.3.0 over libzmq 4.3.5 on darwin-arm64 by hand; nothing disagreed. The `beam-linux-*`
+jobs leave them out, printing why: their image has no pyzmq, so on Linux the integration tier is
+the other 74 tests (both platforms green, the tier forced to `ci` by hand).
 
 ### 9.1 What a round trip costs
 
@@ -230,12 +232,15 @@ read:
 | loopback `tcp://`, empty payload | 103.2 µs | 97.3 µs |
 | loopback `tcp://`, 1 KiB | 107.8 µs | 100.1 µs |
 
-A round trip is four waits (the send op, the receive, the reply's send, the receive). Each that
-finds nothing ready parks the process on its descriptor and is woken by the VM's poller, so
-`inproc://` costs those wakes where pyzmq stays on one thread in libzmq; over loopback `tcp://`
-the wire dominates and the package is level with pyzmq. The JVM package measured 60 to 65 µs over
-`inproc://` and 97 to 106 µs over `tcp://` on the same machine ([zmq-jvm.md](zmq-jvm.md) §9.1),
-the same order.
+A round trip is four waits (the send op, the receive, the reply's send, the receive). Where the
+`inproc://` round trip's 65 µs goes is an inference, not measured step by step: each message costs
+two NIF calls (the try that finds nothing, then the try after the wake) plus an `enif_select` on
+the handle's descriptor, the VM's poller seeing it ready and the process being scheduled again,
+where pyzmq calls libzmq directly and blocks in it on its one thread (its whole round trip, four
+such calls, measured about 5 µs). Over loopback `tcp://` the wire dominates and the package is
+level with pyzmq. The JVM
+package measured 60 to 65 µs over `inproc://` and 97 to 106 µs over `tcp://` on the same machine
+([zmq-jvm.md](zmq-jvm.md) §9.1), the same order.
 
 ## 10. What is not mapped
 
