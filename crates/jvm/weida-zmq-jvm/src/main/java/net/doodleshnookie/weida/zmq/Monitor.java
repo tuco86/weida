@@ -146,7 +146,7 @@ public final class Monitor extends ZmqHandle {
             Object attempt(long op) {
                 return Native.monitorServePairOpWait(op) == 1 ? null : Wait.AGAIN;
             }
-        }), true);
+        }, pair), true);
     }
 
     /** {@link #servePairAsync}, waiting up to {@code timeout}, which gives {@code pair} back. */

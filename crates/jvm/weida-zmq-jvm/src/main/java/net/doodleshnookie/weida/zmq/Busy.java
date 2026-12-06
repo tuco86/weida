@@ -13,14 +13,23 @@ import net.doodleshnookie.weida.core.Wait;
 
 /**
  * Calls on a socket that an op in flight may hold (docs/c/zmq.md, "Sockets
- * and threads"): a send waiting for room, a device or a monitor's PAIR form
- * holds its socket, and a plain call (a connect, a subscribe, a publish, the
- * start of a bind or a send, ...) answers the nameless EAGAIN meanwhile
- * ({@link ZmqException#busy()}), which nothing signals the end of. Such a
- * call is repeated after a pause growing from 1 to 10 ms, as the Python and
- * JavaScript packages do, on the daemon thread {@code weida-zmq-retry}; its
- * first try runs on the caller's thread, so a socket nobody holds answers
- * at once. Cancelling the future stops the repeating.
+ * and threads"): a send waiting for room, a bind, a device or a monitor's
+ * PAIR form holds its socket, and a plain call (a connect, a subscribe, a
+ * publish, the start of a bind or a send, ...) answers the nameless EAGAIN
+ * meanwhile ({@link ZmqException#busy()}). The C ABI signals nothing when
+ * the socket is released and has no blocking form of a plain call, so the
+ * Python and JavaScript packages call again after a pause of 1 to 10 ms.
+ *
+ * <p>This package knows the ops that hold a socket: only its own ops
+ * can, and every one of them is counted in flight on the {@link Port} it
+ * holds. So a call that finds its socket held is queued behind them and
+ * made again when one of them completes, on the thread that completed it.
+ * Only where the library still answers "held" while no op of the socket is
+ * in flight (the instant between an op's completion and the library
+ * releasing the socket, or a cancelled op whose drop waits for a running
+ * try) is it made again after a pause of 1 to 10 ms on the daemon thread
+ * {@code weida-zmq-retry}. The first try runs on the caller's thread, so a
+ * socket nobody holds answers at once. Cancelling the future stops it.
  */
 final class Busy {
     private Busy() {}
@@ -63,21 +72,26 @@ final class Busy {
         return scheduler;
     }
 
-    /** {@code call}'s result once the socket is free; its first try runs now. */
-    static <T> CompletableFuture<T> ready(Call<T> call) {
-        Retry<T> retry = new Retry<T>(call);
+    /**
+     * {@code call}'s result once none of {@code holders} is held; its first
+     * try runs now.
+     */
+    static <T> CompletableFuture<T> ready(Call<T> call, Port... holders) {
+        Retry<T> retry = new Retry<T>(call, holders);
         retry.run();
         return retry;
     }
 
-    /** The future of {@link #ready}: each try, and the next one scheduled while the socket is held. */
+    /** The future of {@link #ready}: each try, and the next one queued while the socket is held. */
     private static final class Retry<T> extends CompletableFuture<T> implements Runnable {
         private final Call<T> call;
+        private final Port[] holders;
         private long delayMs;
         private ScheduledFuture<?> next;
 
-        Retry(Call<T> call) {
+        Retry(Call<T> call, Port[] holders) {
             this.call = call;
+            this.holders = holders;
         }
 
         @Override
@@ -95,14 +109,31 @@ final class Busy {
                     completeExceptionally(e);
                     return;
                 }
-                delayMs = Math.min(Math.max(delayMs * 2, 1), 10);
-                synchronized (this) {
-                    if (!isDone()) {
-                        next = scheduler().schedule(this, delayMs, TimeUnit.MILLISECONDS);
-                    }
-                }
+                again();
             } catch (RuntimeException | Error e) {
                 completeExceptionally(e);
+            }
+        }
+
+        /** Behind the ops in flight on the holders, or after a pause where none is. */
+        private void again() {
+            CompletableFuture<Object> released = Port.released(holders);
+            if (released != null) {
+                delayMs = 0;
+                final Runnable retry = this;
+                released.whenComplete(new BiConsumer<Object, Throwable>() {
+                    @Override
+                    public void accept(Object value, Throwable failed) {
+                        retry.run();
+                    }
+                });
+                return;
+            }
+            delayMs = Math.min(Math.max(delayMs * 2, 1), 10);
+            synchronized (this) {
+                if (!isDone()) {
+                    next = scheduler().schedule(this, delayMs, TimeUnit.MILLISECONDS);
+                }
             }
         }
 
@@ -167,14 +198,15 @@ final class Busy {
     }
 
     /**
-     * An op of {@code kind} that {@code start} makes once its socket is free
-     * ({@link #ready}), awaited through its descriptor ({@link Wait#onOp},
-     * {@code owner}'s close ending the wait). Cancelling the future, or the
-     * timeout of its blocking twin, stops the starting or drops the op, which
-     * aborts it: a send that has not left is not sent.
+     * An op of {@code kind} that {@code start} makes once none of
+     * {@code holders} is held ({@link #ready}), awaited through its
+     * descriptor ({@link Wait#onOp}, {@code owner}'s close ending the wait).
+     * Cancelling the future, or the timeout of its blocking twin, stops the
+     * starting or drops the op, which aborts it: a send that has not left is
+     * not sent.
      */
     static <T> CompletableFuture<T> op(final Handle owner, final Call<Long> start, final int kind,
-            final OpWait waiting) {
+            final OpWait waiting, Port... holders) {
         final Chained<T> result = new Chained<T>();
         CompletableFuture<Long> starting = ready(new Call<Long>() {
             @Override
@@ -186,7 +218,7 @@ final class Busy {
             void unclaimed(Long op) {
                 Native.release(kind, op);
             }
-        });
+        }, holders);
         result.follow(starting);
         starting.whenComplete(new BiConsumer<Long, Throwable>() {
             @Override

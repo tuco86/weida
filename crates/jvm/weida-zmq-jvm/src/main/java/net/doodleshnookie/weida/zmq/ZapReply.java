@@ -41,7 +41,7 @@ public final class ZapReply {
      * A refusal of the request {@code requestId} names: {@code status} 300
      * (temporary), 400 (authentication failure) or 500 (internal error), the
      * {@code WEIDA_ZMQ_ZAP_STATUS_*} constants, with a text for the logs;
-     * another status is a {@link ZmqException}.
+     * another status is kind {@code "InvalidArgument"}.
      */
     public static ZapReply refused(byte[] requestId, int status, String text) {
         return Native.zapReplyRefused(Objects.requireNonNull(requestId, "requestId"), status,

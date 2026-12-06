@@ -106,7 +106,7 @@ public abstract class Socket extends Port {
                 String bound = Native.socketBindOpWait(port, op);
                 return bound == null ? Wait.AGAIN : bound;
             }
-        }), true);
+        }, this), true);
     }
 
     /** {@link #bindAsync}, waiting up to {@code timeout}. */

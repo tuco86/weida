@@ -81,7 +81,7 @@ final class Devices {
             void unclaimed(long[] made) {
                 drop(made);
             }
-        });
+        }, sockets);
         final Busy.Chained<ProxyStatistics> result = new Busy.Chained<ProxyStatistics>();
         result.follow(ends);
         ends.whenComplete(new BiConsumer<long[], Throwable>() {

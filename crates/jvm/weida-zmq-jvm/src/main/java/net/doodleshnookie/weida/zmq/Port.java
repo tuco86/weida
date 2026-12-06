@@ -128,6 +128,28 @@ abstract class Port extends ZmqHandle {
         super.close();
     }
 
+    /**
+     * A future that completes when one of the ops in flight on {@code ports}
+     * completes, {@code null} when none is: what a call that found one of
+     * them held waits for.
+     */
+    static CompletableFuture<Object> released(Port... ports) {
+        List<CompletableFuture<?>> pending = new ArrayList<CompletableFuture<?>>();
+        for (Port port : ports) {
+            if (port == null) {
+                continue;
+            }
+            synchronized (port.lock) {
+                for (CompletableFuture<?> op : port.ops) {
+                    if (!op.isDone()) {
+                        pending.add(op);
+                    }
+                }
+            }
+        }
+        return pending.isEmpty() ? null : CompletableFuture.anyOf(pending.toArray(new CompletableFuture<?>[0]));
+    }
+
     // ---- plain calls ----
 
     /** A plain call on the pointer, under a lease. */
@@ -148,7 +170,7 @@ abstract class Port extends ZmqHandle {
                     unlease();
                 }
             }
-        }), false);
+        }, this), false);
     }
 
     /**
@@ -274,7 +296,7 @@ abstract class Port extends ZmqHandle {
                     unlease();
                 }
             }
-        }, sendOpKind, waiting), true);
+        }, sendOpKind, waiting, this), true);
     }
 
     /** {@code ZMQ_DONTWAIT}'s send of a transmitting port. */
