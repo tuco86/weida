@@ -107,12 +107,21 @@ func TestAWrongProtocolPairingIsRefusedByTheDial(t *testing.T) {
 }
 
 func TestNothingListeningIsARefusedConnection(t *testing.T) {
-	c := newContext(t)
-	listener := must(NewPullSocket(c, nil))(t)
+	// As Python's test: the listener's context is shut down, and the dial
+	// comes from a second one. A socket's close promises only that it stops
+	// dialling and accepting and destroys its pipes (docs/c/nng.md,
+	// "Sockets", `_close`; weida_nng.h), not that the listening socket is
+	// closed when it returns, so a dial on the same running context can
+	// still reach it under load. A shutdown waits for the context's sockets
+	// to be dropped (docs/c/nng.md, "The context").
+	first := newContext(t)
+	listener := must(NewPullSocket(first, nil))(t)
 	url := must(listener.Listen(bg, "tcp://127.0.0.1:0", nil))(t)
-	done(t, listener.CloseSocket())
 	listener.Close()
-	dialer := held(NewPushSocket(c, nil))(t)
+	if outstanding := must(first.Shutdown(bg))(t); outstanding != 0 {
+		t.Fatalf("%d sockets outlived the shutdown", outstanding)
+	}
+	dialer := held(NewPushSocket(newContext(t), nil))(t)
 	_, err := dialer.Dial(bg, url, nil)
 	failed(t, err, KindECONNREFUSED)
 }
