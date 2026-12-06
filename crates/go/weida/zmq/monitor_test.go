@@ -142,6 +142,11 @@ func TestAnXSubXPubProxyWithACaptureSocket(t *testing.T) {
 	trace := keep(t, must(NewSubSocket(c, nil))(t))
 	ok(t, trace.Connect(ctx, "inproc://proxy.capture"))
 	ok(t, trace.Subscribe(ctx, nil))
+	// The capture is a PUB: what it is given before the trace's subscription
+	// arrived is dropped (the slow joiner), and the subscription crosses the
+	// proxy first. So the trace receives a probe before the proxy runs.
+	publishedOnce(t, capture, frames("probe"))
+	expect(t, trace, frames("probe"))
 
 	running, stop := context.WithCancel(ctx)
 	proxied := testkit.Async(func() (ProxyStatistics, error) { return Proxy(running, frontend, backend, capture) })
