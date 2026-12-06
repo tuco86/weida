@@ -130,6 +130,15 @@ def test_an_xsub_xpub_proxy_with_a_capture_socket():
         trace = weida_zmq.SubSocket(context)
         await trace.connect("inproc://proxy.capture")
         await trace.subscribe(b"")
+        # The capture is a PUB: what it is given before the trace's
+        # subscription arrived is dropped (the slow joiner), and the
+        # subscription crosses the proxy first. So the trace receives a probe
+        # before the proxy runs.
+        async def probed():
+            return (await capture.send([b"probe"])).delivered == 1
+
+        await until(probed, "the trace's subscription never reached the capture")
+        assert await trace.recv() == [b"probe"]
 
         running = asyncio.create_task(weida_zmq.proxy(frontend, backend, capture))
 

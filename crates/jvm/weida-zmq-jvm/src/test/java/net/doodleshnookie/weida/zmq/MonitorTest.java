@@ -123,6 +123,12 @@ class MonitorTest {
             capture.bind("inproc://proxy.capture", WAIT, UNIT);
             trace.connect("inproc://proxy.capture", WAIT, UNIT);
             trace.subscribe(new byte[0], WAIT, UNIT);
+            // The capture is a PUB: what it is given before the trace's
+            // subscription arrived is dropped (the slow joiner), and the
+            // subscription crosses the proxy first. So the trace receives a
+            // probe before the proxy runs.
+            Messages.publishedOnce(capture, message("probe"));
+            assertMessage(trace.recv(WAIT, UNIT), "probe");
 
             CompletableFuture<ProxyStatistics> running = Zmq.proxyAsync(frontend, backend, capture);
 
