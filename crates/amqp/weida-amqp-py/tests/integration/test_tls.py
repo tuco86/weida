@@ -16,7 +16,7 @@ import ssl
 import pytest
 
 import weida_amqp
-from peer import Peer, TLS_HEADER
+from peer import Listener, Peer, TLS_HEADER
 from waits import within
 
 needs_start_tls = pytest.mark.skipif(
@@ -33,21 +33,20 @@ def server_context(certificates, require_client_certificate=False):
     return context
 
 
-class TlsPeer:
+class TlsPeer(Listener):
     """A listener of one kind (`direct` or `layered`) whose connections run
     `script(peer)` and note what the TLS layer saw."""
 
     def __init__(self, certificates, script, mode="direct", require_client_certificate=False, sasl=None):
+        super().__init__(self._serve_tls)
         self.context = server_context(certificates, require_client_certificate)
         self.script = script
         self.mode = mode
         self.sasl = sasl
         self.seen = []
         self.failures = []
-        self.server = None
-        self.port = None
 
-    async def _accept(self, reader, writer):
+    async def _serve_tls(self, reader, writer):
         try:
             if self.mode == "layered":
                 assert await reader.readexactly(8) == TLS_HEADER
@@ -71,18 +70,7 @@ class TlsPeer:
             writer.close()
 
     async def __aenter__(self):
-        self.server = await asyncio.start_server(
-            self._accept,
-            "127.0.0.1",
-            0,
-            ssl=self.context if self.mode == "direct" else None,
-        )
-        self.port = self.server.sockets[0].getsockname()[1]
-        return self
-
-    async def __aexit__(self, *_):
-        self.server.close()
-        await self.server.wait_closed()
+        return await self.start(ssl=self.context if self.mode == "direct" else None)
 
 
 async def serve_a_session(peer):

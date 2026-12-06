@@ -19,6 +19,8 @@ need. It is not a codec and must never grow into one — the codec is
 import asyncio
 import struct
 
+from waits import within
+
 
 # Part 2 §2.7's descriptors, as the performatives the peer sends and reads.
 OPEN = 0x10
@@ -304,20 +306,53 @@ class Peer:
         await self.write(frame(0, described(CLOSE, [NULL])))
 
 
-async def with_peer(script):
-    """Runs `script(peer)` on a loopback listener and reports `(server,
-    port)`."""
+class Listener:
+    """A loopback listener whose connections each run `serve(reader,
+    writer)`. Leaving `async with` closes it and waits until every accepted
+    connection has been served.
 
-    async def accept(reader, writer):
+    Not `Server.wait_closed()`: since Python 3.12 that waits until each
+    accepted transport has detached from the server, and on the Windows
+    Proactor loop a client's reset during the transport's cleanup skips the
+    detach (CPython gh-160429), so it never returns."""
+
+    def __init__(self, serve):
+        self._serve = serve
+        self._connections = []
+        self.server = None
+        self.port = None
+
+    async def _accept(self, reader, writer):
+        self._connections.append(asyncio.current_task())
+        await self._serve(reader, writer)
+
+    async def start(self, **options):
+        """Listens on a loopback port; `options` go to `asyncio.start_server`."""
+        self.server = await asyncio.start_server(self._accept, "127.0.0.1", 0, **options)
+        self.port = self.server.sockets[0].getsockname()[1]
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        self.server.close()
+        await within("the peer's connections", asyncio.gather(*self._connections, return_exceptions=True))
+
+
+async def with_peer(script):
+    """Runs `script(peer)` for each connection to a loopback `Listener` and
+    reports `(listener, port)`."""
+
+    async def serve(reader, writer):
         peer = Peer(reader, writer)
         try:
             await script(peer)
         finally:
             writer.close()
 
-    server = await asyncio.start_server(accept, "127.0.0.1", 0)
-    port = server.sockets[0].getsockname()[1]
-    return server, port
+    listener = await Listener(serve).start()
+    return listener, listener.port
 
 
 def first_string(body):
