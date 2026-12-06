@@ -54,10 +54,12 @@ handle answers every call with the `closed` error without calling C, and its pen
 any process, end with `closed`. Present; `weida_tests` "dropping a replier ends another process's
 accept with closed". A handle that is never dropped is released when the garbage collector frees
 its last term, also while or after a process waited on it, and also when that process was killed
-in the middle of a wait. Present; `weida_tests` "a replier its process left without drop is
-released", which observes the release as the requester's `no_reply`: libweida's replier drop
-leaves the path registered on its listener (the Rust `Replier` has no `Drop` that unregisters
-it), so a second `listener_replier/2` on the same path is `already_registered` after any drop.
+in the middle of a wait (the contract of [crates/beam/shared](../../crates/beam/shared/README.md),
+"Handles and the garbage collector"). Present; `weida_tests` "a replier its process left without
+drop is released", which observes the release as the requester's `no_reply`: libweida's replier
+drop leaves the path registered on its listener (the Rust `Replier` has no `Drop` that
+unregisters it), so a second `listener_replier/2` on the same path is `already_registered` after
+any drop.
 
 ## 3. Errors
 

@@ -136,9 +136,12 @@ Every application is one Hex package of its own name, published by the `publish-
 - **Checks before anything is published.** `weida_hex` builds each tarball over hex_core,
   refuses one without a description, without a license or with a license that is no SPDX
   identifier, or over hex.pm's 16 MiB, unpacks it again and compares its metadata and every file,
-  and lists the metadata and every file with its size. `publish.sh` then installs every tarball as
-  Hex does: unpacked into a fresh directory, its weida dependencies those unpacked tarballs,
-  compiled without `WEIDA_LIB_DIR`, and its `smoke.exs` run, both parts, with a reduced `PATH`.
+  and lists the metadata and every file with its size. The largest is `weida_native_full`'s, its
+  two `libweida_full`: 14.13 MiB at `0.1.0-alpha.18-dev` (the dry runs of pipelines #792 and
+  #794), so `libweida_full` has under 2 MiB left to grow before that package no longer fits.
+  `publish.sh` then installs every tarball as Hex does: unpacked into a fresh directory, its weida
+  dependencies those unpacked tarballs, compiled without `WEIDA_LIB_DIR`, and its `smoke.exs`
+  run, both parts, with a reduced `PATH`.
 - **Dry run.** A manual run of `publish-hex` (`run_jobs`) does all of that and publishes nothing;
   the tarballs are its output (`hex/`). `publish.sh dry-run <out-dir> <input-dir>` runs it here
   from any `<input-dir>/beam/<app>/priv/<platform>/`.
@@ -244,6 +247,22 @@ failed or whose process died takes its queue along. An attachment naming its own
 owner is a cycle the collector never frees. weida's `weida_waiting_tests` runs them over its
 NIF.
 
+## Handles and the garbage collector
+
+A handle is a NIF resource term. `drop/1` or a consuming function releases it at once; a handle
+the caller never releases is released by the BEAM's garbage collector once no live code in any
+process refers to it any more. The resource's destructor then drops the C handle: a socket
+closes, a connection ends, what it has not sent yet is gone, and the handles attached to it go
+with it (Attachments, above). The selection the VM keeps for a waiting process holds no
+reference of its own, so an idle handle is collected. Erlang's liveness is exact: a variable the
+code does not use again is no reference, also while the function that bound it still runs. So
+a caller holds a handle as long as it needs what the handle does (uses it later, keeps it in a
+process's state or a table, or sends it on), or ends it with `drop/1`. That is the contract of
+the other languages' packages too: the JVM packages' phantom-reference reaper (`weida-cleaner`
+of `weida-jvm-core`) and the finalizers of the npm packages' handle objects drop what was
+never released. The applications' tests keep the handles they need until the test ends
+(`weida_nng`'s `held/1`, `weida_zmq_helpers:socket/2`).
+
 ## The combination
 
 `combine.sh` (the nightly and a release tag, after every application's checks) copies every
@@ -251,13 +270,15 @@ application as rebar3 built it into one fresh `lib/` and runs each
 `combination/<app>_combination.erl` in a node of its own with `ERL_LIBS` holding them all, one
 scheduler (`+S 1:1`, so a thread-local record a NIF call leaves is the one the next call on that
 node reads), and `PATH` reduced. weida's program checks weida opens `weida_native_full`'s
-`library_path()`, makes an in-process round trip, has the second consumer (`weida_consumer`,
-standing in for a protocol application's NIF until phase B) open the same path and read the
-error record a failing call of weida left there (a second instance would hold none), and that
-the node maps exactly one weida library (`/proc/self/maps` on Linux, dyld's image list on
-macOS). weida_native_full's checks its library reports the version for weida and every protocol.
-**A protocol application joins by adding its own `combination/<app>_combination.erl`**, whose
-NIF works beside weida's over the one library.
+`library_path()`, makes an in-process round trip, has a second consumer of the file
+(`weida_consumer`) open the same path and read the error record a failing call of weida left
+there (a second instance would hold none), and that the node maps exactly one weida library
+(`/proc/self/maps` on Linux, dyld's image list on macOS). Each protocol application's program
+runs its NIF beside weida's over the one library: both report `weida_native_full`'s
+`library_path()`, weida's round trip runs while a call of the protocol waits on its descriptor,
+`weida_consumer` reads the record a failing call of the protocol left, and the node maps one
+weida library. weida_native_full's checks its library reports the version for weida and every
+protocol. **An application joins by adding its own `combination/<app>_combination.erl`.**
 
 ## Decisions
 
