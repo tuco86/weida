@@ -1,0 +1,16 @@
+%% The version is the workspace version (crates/beam/shared/README.md,
+%% "Versions"); stage.sh writes it into a package. weida_native_full is
+%% optional: present at weida_http's version, its libweida_full is the
+%% library weida_http opens (weida_core_loader).
+{application, weida_http, [
+    {description,
+        "HTTP/1.1, HTTP/2 and HTTP/3 for Erlang and Elixir: a NIF over libweida_http, the C ABI of weida's HTTP client and server"},
+    {vsn, {cmd, "sh ../shared/version.sh"}},
+    {registered, []},
+    {applications, [kernel, stdlib, public_key, weida_core, weida_native_full]},
+    {optional_applications, [weida_native_full]},
+    {env, []},
+    {modules, []},
+    {licenses, ["MIT", "Apache-2.0"]},
+    {links, [{"Source", "https://github.com/tuco86/weida"}]}
+]}.
