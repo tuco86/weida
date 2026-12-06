@@ -1,7 +1,7 @@
 // Command weida-smoke makes one Req/Rep round trip over QUIC on localhost
-// with a pinned key and prints "go smoke: ok libweida <version>". The CI
-// builds it against the static libweida and runs it with no libweida
-// beside it.
+// with a pinned key and prints "go smoke: ok libweida_full <version>". The
+// CI builds it against the static libweida_full.a and runs it with no weida
+// library beside it.
 package main
 
 import (
@@ -19,7 +19,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "go smoke:", err)
 		os.Exit(1)
 	}
-	fmt.Println("go smoke: ok libweida", weida.Version())
+	fmt.Println("go smoke: ok libweida_full", weida.Version())
 }
 
 func run() error {
