@@ -476,13 +476,24 @@ fn a_repliers_descriptor_follows_its_queue() {
     let req = requester(rt, trust);
     ok(connect(req, "weida+inproc://abi-readiness/ready"));
     let pending = request(req, b"knock");
-    weida_testkit::poll_until("the replier's descriptor", WAIT, || readable(fd, 20));
-
+    // R11: the try after a wake may still answer EAGAIN once, the wake
+    // having turned out stale, and the descriptor stays down until there is
+    // news; so a caller polls again rather than taking the first try's word.
+    let mut stale = false;
+    let rc = loop {
+        weida_testkit::poll_until("the replier's descriptor", WAIT, || readable(fd, 20));
+        // SAFETY: a live replier and a writable out-parameter.
+        match unsafe { weida_replier_accept(rep, 0, &mut q) } {
+            rc if rc == -WEIDA_EAGAIN && !stale => stale = true,
+            rc => break rc,
+        }
+    };
+    ok(rc);
     // SAFETY: a live replier and a writable out-parameter.
-    unsafe {
-        ok(weida_replier_accept(rep, 0, &mut q));
-        assert_eq!(weida_replier_accept(rep, 0, &mut q), -WEIDA_EAGAIN);
-    }
+    assert_eq!(
+        unsafe { weida_replier_accept(rep, 0, &mut q) },
+        -WEIDA_EAGAIN
+    );
     assert!(
         !readable(fd, 0),
         "an EAGAIN leaves the descriptor unreadable"
