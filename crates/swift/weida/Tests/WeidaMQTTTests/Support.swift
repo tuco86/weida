@@ -1,10 +1,8 @@
 import Foundation
 import Testing
+import WeidaTestSupport
 
 @testable import WeidaMQTT
-
-/// Whether the integration tier runs (`WEIDA_INTEGRATION=1`).
-let integration = ProcessInfo.processInfo.environment["WEIDA_INTEGRATION"] == "1"
 
 /// The MQTTError `body` throws; records an issue when it throws none or
 /// another error.
@@ -21,14 +19,6 @@ func mqttError<T>(
         Issue.record("\(error) is not an MQTTError", sourceLocation: sourceLocation)
     }
     return nil
-}
-
-/// Waits until `condition` holds, checking every 10 ms. No bound: the CI
-/// job's budget is the hang guard.
-func until(_ condition: () -> Bool) async throws {
-    while !condition() {
-        try await Task.sleep(for: .milliseconds(10))
-    }
 }
 
 /// The broker the interop tests run against: rumqttd 0.20.0 on

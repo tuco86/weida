@@ -2,12 +2,11 @@
 // loopback socket (the Python package's tests/integration/peer.py). No broker
 // could be made to misbehave on cue for what the tests that use it are about
 // (a TLS handshake, the AUTH rounds, a publish never acknowledged), so the
-// peer reads a packet at a time and answers what the test's script says. It
-// listens with Network.framework, which also speaks TLS for the TLS tests.
+// peer reads a packet at a time and answers what the test's script says,
+// over WeidaTestSupport's listener, which also speaks TLS for the TLS tests.
 
 import Foundation
-import Network
-import Testing
+import WeidaTestSupport
 
 /// The packet types the scripts use.
 enum Packet {
@@ -110,11 +109,6 @@ private let propertyKinds: [UInt8: String] = [
     0x25: "byte", 0x26: "pair", 0x27: "u32", 0x28: "byte", 0x29: "byte", 0x2A: "byte",
 ]
 
-/// What a peer could not read: the script stops, and its test fails.
-struct PeerFailure: Error, CustomStringConvertible {
-    let description: String
-}
-
 /// Reads a packet body front to back.
 struct Reader {
     let bytes: [UInt8]
@@ -212,69 +206,31 @@ func authOf(_ body: [UInt8]) throws -> (reason: Int, properties: [UInt8: [Value]
 }
 
 /// One accepted connection, read a packet at a time.
-final class Link: @unchecked Sendable {
-    let connection: NWConnection
-    private var buffer: [UInt8] = []
+typealias Link = PeerConnection
 
-    init(_ connection: NWConnection) {
-        self.connection = connection
-    }
-
-    /// Bytes as they arrive; nil once the client went away.
-    private func receive() async -> [UInt8]? {
-        await withCheckedContinuation { continuation in
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, complete, error in
-                if let data, !data.isEmpty {
-                    continuation.resume(returning: Array(data))
-                } else if complete || error != nil {
-                    continuation.resume(returning: nil)
-                } else {
-                    continuation.resume(returning: [])
-                }
-            }
-        }
-    }
-
-    /// Fills the buffer to `count` bytes; false once the client went away.
-    private func fill(_ count: Int) async -> Bool {
-        while buffer.count < count {
-            guard let more = await receive() else {
-                return false
-            }
-            buffer += more
-        }
-        return true
-    }
-
-    private func take(_ count: Int) -> [UInt8] {
-        defer { buffer.removeFirst(count) }
-        return Array(buffer.prefix(count))
-    }
-
+extension PeerConnection {
     /// The next packet's type, flags and body; nil once the client went
     /// away.
     func read() async -> (kind: UInt8, flags: UInt8, body: [UInt8])? {
-        guard await fill(1) else {
+        guard let first = await read(1)?.first else {
             return nil
         }
-        let first = take(1)[0]
         var length = 0
         var shift = 0
         while true {
-            guard await fill(1) else {
+            guard let b = await read(1)?.first else {
                 return nil
             }
-            let b = Int(take(1)[0])
-            length |= (b & 0x7F) << shift
+            length |= Int(b & 0x7F) << shift
             if b & 0x80 == 0 {
                 break
             }
             shift += 7
         }
-        guard await fill(length) else {
+        guard let body = await read(length) else {
             return nil
         }
-        return (first >> 4, first & 0x0F, take(length))
+        return (first >> 4, first & 0x0F, body)
     }
 
     /// The next packet's body, which must be of `kind`: the script stops,
@@ -288,104 +244,9 @@ final class Link: @unchecked Sendable {
         }
         return body
     }
-
-    func send(_ bytes: [UInt8]) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            connection.send(content: Data(bytes), completion: .contentProcessed { error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            })
-        }
-    }
-
-    /// Reads and ignores everything until the client goes.
-    func drain() async {
-        while await read() != nil {}
-    }
 }
 
-/// A listener on a free loopback port that runs its script on each
-/// connection it accepts, in a task of its own. A test closes it at its end
-/// (`close()`); a test that expects its scripts to run through calls `ok()`.
-final class Peer: @unchecked Sendable {
-    private static let queue = DispatchQueue(label: "weida.mqtt.peer")
-
-    let address: String
-    private let listener: NWListener
-    private let lock = NSLock()
-    private var running = 0
-    private var failures: [String] = []
-    private var connections: [NWConnection] = []
-
-    private init(listener: NWListener, port: NWEndpoint.Port) {
-        self.listener = listener
-        address = "127.0.0.1:\(port.rawValue)"
-    }
-
-    /// Starts a peer; `tls`, when not nil, makes it speak TLS.
-    static func start(
-        tls: NWProtocolTLS.Options? = nil,
-        _ script: @escaping @Sendable (Link) async throws -> Void
-    ) async throws -> Peer {
-        let parameters = tls.map { NWParameters(tls: $0, tcp: NWProtocolTCP.Options()) } ?? .tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        let listener = try NWListener(using: parameters)
-        let accepted = Accepted()
-        listener.newConnectionHandler = { accepted.peer?.accept($0, script) }
-        let port: NWEndpoint.Port = try await withCheckedThrowingContinuation { continuation in
-            let once = Once()
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    once.run { continuation.resume(returning: listener.port ?? .any) }
-                case .failed(let error):
-                    once.run { continuation.resume(throwing: error) }
-                default:
-                    break
-                }
-            }
-            listener.start(queue: queue)
-        }
-        let peer = Peer(listener: listener, port: port)
-        accepted.peer = peer
-        return peer
-    }
-
-    private func accept(_ connection: NWConnection, _ script: @escaping @Sendable (Link) async throws -> Void) {
-        lock.withLock {
-            running += 1
-            connections.append(connection)
-        }
-        connection.start(queue: Peer.queue)
-        Task {
-            do {
-                try await script(Link(connection))
-            } catch {
-                lock.withLock { failures.append("\(error)") }
-            }
-            connection.cancel()
-            lock.withLock { running -= 1 }
-        }
-    }
-
-    /// Waits until every script ran to its end (the client went away) and
-    /// records what one threw.
-    func ok(sourceLocation: SourceLocation = #_sourceLocation) async throws {
-        try await until { lock.withLock { running == 0 } }
-        for failure in lock.withLock({ failures }) {
-            Issue.record("the scripted peer: \(failure)", sourceLocation: sourceLocation)
-        }
-    }
-
-    /// Stops listening and ends every connection.
-    func close() {
-        listener.cancel()
-        lock.withLock { connections }.forEach { $0.cancel() }
-    }
-
+extension Peer {
     /// A peer that answers the CONNECT with a CONNACK and then reads and
     /// ignores everything: it never acknowledges a publish.
     static func plain() async throws -> Peer {
@@ -393,34 +254,6 @@ final class Peer: @unchecked Sendable {
             _ = try await link.must(Packet.connect)
             try await link.send(connack())
             await link.drain()
-        }
-    }
-}
-
-/// The peer a listener's handler hands connections to, set once the
-/// listener is ready (no connection arrives before its port is known).
-private final class Accepted: @unchecked Sendable {
-    private let lock = NSLock()
-    private weak var held: Peer?
-
-    var peer: Peer? {
-        get { lock.withLock { held } }
-        set { lock.withLock { held = newValue } }
-    }
-}
-
-/// Runs a closure once.
-final class Once: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
-
-    func run(_ body: () -> Void) {
-        let first = lock.withLock {
-            defer { done = true }
-            return !done
-        }
-        if first {
-            body()
         }
     }
 }
