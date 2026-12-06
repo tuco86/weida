@@ -23,4 +23,9 @@ _Static_assert(WEIDA_MQTT_EAGAIN == ABI_EAGAIN && WEIDA_MQTT_EINTR == ABI_EINTR 
                    WEIDA_MQTT_EPANIC == ABI_EPANIC,
                "libweida_mqtt's own codes are the shared ABI codes");
 
+/* The client TLS terms of the connect options (tls.h). */
+#define TLS_VERIFY_PEER WEIDA_MQTT_TLS_VERIFY_PEER
+#define TLS_VERIFY_NONE WEIDA_MQTT_TLS_VERIFY_NONE
+#include "tls.h"
+
 #endif

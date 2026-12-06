@@ -392,17 +392,21 @@ client_connect_full(Context, Address, Options, Session, Authenticator, Timeout) 
             connect_served(Context, Address, Connect, Limits, Session, To, Deadline)
     end.
 
-%% A connect whose authentication queue To serves. The queue belongs to the
-%% connect op while it runs (attach/2), so a connect that fails, times out
-%% or whose process dies takes it along, and then to the client, so a
-%% dropped or collected client ends it and its serving.
+%% A connect whose authentication queue To serves (weida_core:serve/6: a
+%% guard process forwards each request to To and, should To exit, notes its
+%% exit reason on the queue and refuses). The queue belongs to the connect
+%% op while it runs (attach/2), so a connect that fails, times out or whose
+%% process dies takes it along, and then to the client, so a dropped or
+%% collected client ends it and its serving.
 connect_served(Context, Address, Connect, Limits, Session, To, Deadline) ->
     case ?NIF:auth_queue_new(?BOUND_MS) of
         {ok, Queue} ->
             case ?NIF:client_connect_full(Context, Address, Connect, Limits, Session, Queue) of
                 {ok, Op} = Started ->
                     ok = ?NIF:attach(Op, Queue),
-                    serve(Queue, To),
+                    ok = weida_core:serve(
+                        ?NIF, Queue, fun() -> auth_request(Queue) end, To, weida_mqtt_auth, fun refuse/1
+                    ),
                     Wait = fun(O) ->
                         case ?NIF:client_connect_op_wait(O) of
                             {ok, {Client, _Events}} = Connected ->
@@ -437,47 +441,6 @@ authenticator(Other) ->
     % The process that waits for the connect cannot answer its requests.
     erlang:error(badarg, [Other]).
 
-%% Serves Queue's requests as messages to To, from a process of its own
-%% (the guard) that the pump of weida_core:deliver/5 delivers to and that
-%% forwards each request, until the queue ends and the end is forwarded
-%% too. It holds the latest request (an exchange asks one at a time), so a
-%% To that exits holding it does not drop it: the guard notes the exit
-%% reason on the queue first, for the failure it causes, then refuses that
-%% request and every later one.
-serve(Queue, To) ->
-    spawn(fun() -> guard(Queue, To) end),
-    ok.
-
-guard(Queue, To) ->
-    Monitor = monitor(process, To),
-    {ok, _Pump} = weida_core:deliver(?NIF, Queue, fun() -> auth_request(Queue) end, self(), weida_mqtt_auth),
-    forward(Queue, To, Monitor, undefined).
-
-forward(Queue, To, Monitor, Held) ->
-    receive
-        {weida_mqtt_auth, Queue, {ok, Request}} = Asked ->
-            To ! Asked,
-            forward(Queue, To, Monitor, Request);
-        {weida_mqtt_auth, Queue, _End} = Ended ->
-            To ! Ended,
-            ok;
-        {'DOWN', Monitor, process, To, Reason} ->
-            _ = ?NIF:attach(Queue, {cause, Reason}),
-            refuse(Held),
-            refuse_all(Queue)
-    end.
-
-refuse_all(Queue) ->
-    receive
-        {weida_mqtt_auth, Queue, {ok, Request}} ->
-            refuse(Request),
-            refuse_all(Queue);
-        {weida_mqtt_auth, Queue, _End} ->
-            ok
-    end.
-
-refuse(undefined) ->
-    ok;
 refuse(Request) ->
     _ = ?NIF:auth_request_refuse(Request),
     ?NIF:drop(Request).
@@ -490,9 +453,9 @@ auth_request(Queue) ->
 
 %% Error, with the exit reason of the authenticator that refused it.
 with_cause(Error, Queue) ->
-    case ?NIF:attached(Queue) of
-        {ok, {cause, Reason}} -> Error#{cause => Reason};
-        _ -> Error
+    case weida_core:cause(?NIF, Queue) of
+        {ok, Reason} -> Error#{cause => Reason};
+        none -> Error
     end.
 
 %% ---- the client ----
@@ -900,7 +863,7 @@ connect_options(Options) ->
     erlang:error(badarg, [Options]).
 
 connect_option(will, Will) -> will(Will);
-connect_option(tls, Tls) -> tls(Tls);
+connect_option(tls, Tls) -> weida_core_tls:terms(Tls);
 connect_option(Key, Ms) when
     Key =:= keep_alive_ms;
     Key =:= session_expiry_ms;
@@ -991,57 +954,6 @@ checked(Map) ->
         end,
         Map
     ).
-
-%% TLS terms as the NIF takes them: `ca` a list of {pem, Bytes} and
-%% {path, File}, `identity` {ChainPem, KeyPem}.
-tls(Tls) ->
-    T = known(Tls, [ca, identity, server_name, verify]),
-    maps:map(
-        fun
-            (ca, Anchors) when is_list(Anchors) -> [anchor(A) || A <- Anchors];
-            (ca, Anchor) -> [anchor(Anchor)];
-            (identity, Identity) -> identity(Identity);
-            (verify, Verify) when is_boolean(Verify) -> Verify;
-            (server_name, Name) -> Name;
-            (Key, Value) -> erlang:error(badarg, [{Key, Value}])
-        end,
-        T
-    ).
-
-anchor(Pem) when is_binary(Pem) -> {pem, Pem};
-anchor({cacertfile, Path}) -> {path, Path};
-anchor({cacerts, [_ | _] = Ders}) -> {pem, cert_pem(Ders)};
-anchor(Other) -> erlang:error(badarg, [Other]).
-
-identity({Chain, Key}) ->
-    {Chain, Key};
-identity(#{cert := Cert, key := Key} = Identity) when map_size(Identity) =:= 2 ->
-    {cert_pem(Cert), key_pem(Key)};
-identity(Identity) when is_list(Identity) ->
-    identity(maps:from_list(Identity));
-identity(Other) ->
-    erlang:error(badarg, [Other]).
-
-%% ssl's `cert` (a DER or a chain of them, leaf first) as PEM.
-cert_pem(Der) when is_binary(Der) ->
-    cert_pem([Der]);
-cert_pem(Ders) when is_list(Ders), Ders =/= [] ->
-    case lists:all(fun is_binary/1, Ders) of
-        true -> public_key:pem_encode([{'Certificate', D, not_encrypted} || D <- Ders]);
-        false -> erlang:error(badarg, [Ders])
-    end;
-cert_pem(Other) ->
-    erlang:error(badarg, [Other]).
-
-%% ssl's `key` ({Type, Der}) as PEM in its own encoding: libweida_mqtt reads
-%% PKCS#1, SEC1 and PKCS#8.
-key_pem({Type, Der}) when
-    (Type =:= 'RSAPrivateKey' orelse Type =:= 'ECPrivateKey' orelse Type =:= 'PrivateKeyInfo'),
-    is_binary(Der)
-->
-    public_key:pem_encode([{Type, Der, not_encrypted}]);
-key_pem(Other) ->
-    erlang:error(badarg, [Other]).
 
 %% ---- errors and waiting ----
 

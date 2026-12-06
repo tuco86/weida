@@ -2,10 +2,10 @@
 %% "Versions"); stage.sh writes it into a package.
 {application, weida_core, [
     {description,
-        "What the weida applications for Erlang and Elixir share: waiting on the C ABI and the loader rule"},
+        "What the weida applications for Erlang and Elixir share: waiting on the C ABI, request queues, TLS terms and the loader rule"},
     {vsn, {cmd, "sh ../shared/version.sh"}},
     {registered, []},
-    {applications, [kernel, stdlib]},
+    {applications, [kernel, stdlib, public_key]},
     {env, []},
     {modules, []},
     {licenses, ["MIT", "Apache-2.0"]},

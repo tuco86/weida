@@ -1,8 +1,8 @@
 %% The unit tier of weida_core: the loader rule's decision and names, and
-%% the waits, takes and deliveries over a stand-in NIF (weida_core_fake): no
-%% C, no descriptors, no clock. What the shared C side does under the same
-%% calls (the FIFO of waiters, keep/2 waking a take) is tested over a real
-%% NIF in weida's weida_waiting_tests.
+%% the waits, takes, deliveries and served request queues over a stand-in
+%% NIF (weida_core_fake): no C, no descriptors, no clock. What the shared C
+%% side does under the same calls (the FIFO of waiters, keep/2 waking a
+%% take) is tested over a real NIF in weida's weida_waiting_tests.
 -module(weida_core_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -27,7 +27,11 @@ weida_core_test_() ->
         {"a delivery sends every item and then the end", fun delivered/0},
         {"a result taken in the instant of a stop goes back to the next take", fun stopped/0},
         {"a delivery waiting is stopped and sends nothing more", fun stopped_waiting/0},
-        {"a delivery ends when its receiver exits", fun receiver_exits/0}
+        {"a delivery ends when its receiver exits", fun receiver_exits/0},
+        {"a served queue's requests reach the answering process, then its end", fun served/0},
+        {"an answering process that exits refuses what it held and what comes, its exit the cause",
+            fun answerer_exits/0},
+        {"an answering process gone before the first request refuses it", fun answerer_gone/0}
     ]).
 
 full_at_same_version() ->
@@ -198,6 +202,51 @@ receiver_exits() ->
     weida_testing:until_dead(Pump),
     ?assertEqual(0, ?F:waiters(H)).
 
+served() ->
+    H = ?F:new(),
+    Self = self(),
+    Requests = counter([{ok, r1}, again, {ok, r2}, eof]),
+    ok = weida_core:serve(?F, H, Requests, Self, asked, fun(R) -> Self ! {refused, R} end),
+    ?assertEqual({ok, r1}, receive_tagged(asked, H)),
+    until_waiter(H),
+    ok = ?F:fire(H),
+    ?assertEqual({ok, r2}, receive_tagged(asked, H)),
+    ?assertEqual(eof, receive_tagged(asked, H)),
+    ?assertEqual(none, weida_core:cause(?F, H)),
+    receive
+        {refused, R} -> erlang:error({refused_while_served, R})
+    after 0 -> ok
+    end.
+
+answerer_exits() ->
+    H = ?F:new(),
+    Self = self(),
+    Requests = counter([{ok, r1}, again, {ok, r2}, eof]),
+    Answerer = spawn(fun() ->
+        receive
+            {asked, H, {ok, r1}} -> exit(locked)
+        end
+    end),
+    ok = weida_core:serve(?F, H, Requests, Answerer, asked, fun(R) -> Self ! {refused, R} end),
+    ?assertEqual(r1, receive_refused()),
+    % The cause is noted before the refusal it explains.
+    ?assertEqual({ok, locked}, weida_core:cause(?F, H)),
+    until_waiter(H),
+    ok = ?F:fire(H),
+    ?assertEqual(r2, receive_refused()),
+    % Dropped, the queue keeps no cause.
+    ok = ?F:drop(H),
+    ?assertEqual(none, weida_core:cause(?F, H)).
+
+answerer_gone() ->
+    H = ?F:new(),
+    Self = self(),
+    Gone = spawn(fun() -> ok end),
+    weida_testing:until_dead(Gone),
+    ok = weida_core:serve(?F, H, counter([{ok, r1}, eof]), Gone, asked, fun(R) -> Self ! {refused, R} end),
+    ?assertEqual(r1, receive_refused()),
+    ?assertEqual({ok, noproc}, weida_core:cause(?F, H)).
+
 %% ---- helpers ----
 
 %% An attempt answering Answers one after another.
@@ -211,8 +260,16 @@ counter(Answers) ->
     end.
 
 receive_item(H) ->
+    receive_tagged(item, H).
+
+receive_tagged(Tag, H) ->
     receive
-        {item, H, Result} -> Result
+        {Tag, H, Result} -> Result
+    end.
+
+receive_refused() ->
+    receive
+        {refused, R} -> R
     end.
 
 %% Until a process waits on H: it selected, so a fire/1 or a keep reaches it.

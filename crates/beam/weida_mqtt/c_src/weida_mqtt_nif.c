@@ -71,8 +71,7 @@ const size_t GLUE_NCODES = sizeof GLUE_CODES / sizeof GLUE_CODES[0];
     X(wildcard_subscription_available) X(subscription_identifiers_available) \
     X(shared_subscription_available) X(server_keep_alive_us) X(session_expiry_interval_us) \
     X(assigned_client_identifier) X(response_information) X(server_reference) \
-    X(reason_string) X(send_packet_ceiling) X(name) X(ca) X(identity) X(server_name) \
-    X(verify) X(pem) X(path) X(error)
+    X(reason_string) X(send_packet_ceiling) X(name) X(error)
 #define DECLARE_ATOM(a) static ERL_NIF_TERM AT_##a;
 ATOMS(DECLARE_ATOM)
 
@@ -344,7 +343,6 @@ static ERL_NIF_TERM server_limits_value(ErlNifEnv *env, weida_mqtt_server_limits
              : OPTIONS_BADARG;
 
 static int build_will(ErlNifEnv *env, ERL_NIF_TERM map, weida_mqtt_will **out);
-static int build_tls(ErlNifEnv *env, ERL_NIF_TERM map, weida_mqtt_tls_client **out);
 
 /* A Will map, built, set and dropped. */
 #define OPTION_WILL(setter, ...) \
@@ -353,15 +351,6 @@ static int build_tls(ErlNifEnv *env, ERL_NIF_TERM map, weida_mqtt_tls_client **o
     if (rc == 0) { \
         rc = option_rc(setter(target, w_)); \
         weida_mqtt_will_drop(w_); \
-    }
-
-/* A TLS map, built, set and dropped. */
-#define OPTION_TLS(setter, ...) \
-    weida_mqtt_tls_client *t_ = NULL; \
-    rc = build_tls(env, v_, &t_); \
-    if (rc == 0) { \
-        rc = option_rc(setter(target, t_)); \
-        weida_mqtt_tls_client_drop(t_); \
     }
 
 #define LIMITS(X) \
@@ -402,7 +391,7 @@ APPLY_OPTIONS(apply_will, weida_mqtt_will, WILL)
     X(TEXT, authentication_method, weida_mqtt_connect_options_set_authentication_method) \
     X(BYTES, authentication_data, weida_mqtt_connect_options_set_authentication_data) \
     X(WILL, will, weida_mqtt_connect_options_set_will) \
-    X(TLS, tls, weida_mqtt_connect_options_set_tls) \
+    X(TLS_CLIENT, tls, weida_mqtt_connect_options_set_tls) \
     X(PAIRS, user_properties, weida_mqtt_connect_options_add_user_property) \
     X(U64, connect_timeout_ms, weida_mqtt_connect_options_set_connect_timeout_ms) \
     X(I64, ping_timeout_ms, weida_mqtt_connect_options_set_ping_timeout_ms) \
@@ -465,83 +454,6 @@ static int build_will(ErlNifEnv *env, ERL_NIF_TERM map, weida_mqtt_will **out) {
         return rc;
     }
     *out = w;
-    return 0;
-}
-
-/* One trust anchor: {pem, Bytes} or {path, File}. */
-static int add_anchor(ErlNifEnv *env, const weida_mqtt_tls_client *b, ERL_NIF_TERM t) {
-    const ERL_NIF_TERM *pair;
-    int n = 0;
-    if (!enif_get_tuple(env, t, &n, &pair) || n != 2)
-        return OPTIONS_BADARG;
-    if (enif_is_identical(pair[0], AT_pem)) {
-        ErlNifBinary pem;
-        if (!get_bytes(env, pair[1], &pem))
-            return OPTIONS_BADARG;
-        return option_rc(weida_mqtt_tls_client_add_anchors_pem(b, pem.data, pem.size));
-    }
-    if (enif_is_identical(pair[0], AT_path)) {
-        char *path = NULL;
-        if (!get_text(env, pair[1], &path))
-            return OPTIONS_BADARG;
-        int rc = option_rc(weida_mqtt_tls_client_add_anchors_path(b, path));
-        enif_free(path);
-        return rc;
-    }
-    return OPTIONS_BADARG;
-}
-
-/* #{ca => [Anchor], identity => {ChainPem, KeyPem}, server_name => Text,
- * verify => Boolean}, every key optional. */
-static int build_tls(ErlNifEnv *env, ERL_NIF_TERM map, weida_mqtt_tls_client **out) {
-    weida_mqtt_tls_client *b = NULL;
-    ERL_NIF_TERM v, head, list;
-    *out = NULL;
-    if (!enif_is_map(env, map))
-        return OPTIONS_BADARG;
-    int rc = weida_mqtt_tls_client_new(&b);
-    if (rc < 0)
-        return rc;
-    rc = 0;
-    if (enif_get_map_value(env, map, AT_ca, &list)) {
-        if (!enif_is_list(env, list))
-            rc = OPTIONS_BADARG;
-        while (rc == 0 && enif_get_list_cell(env, list, &head, &list))
-            rc = add_anchor(env, b, head);
-    }
-    if (rc == 0 && enif_get_map_value(env, map, AT_identity, &v)) {
-        const ERL_NIF_TERM *pair;
-        int n = 0;
-        ErlNifBinary chain, key;
-        if (!enif_get_tuple(env, v, &n, &pair) || n != 2 || !get_bytes(env, pair[0], &chain) ||
-            !get_bytes(env, pair[1], &key))
-            rc = OPTIONS_BADARG;
-        else
-            rc = option_rc(
-                weida_mqtt_tls_client_set_identity_pem(b, chain.data, chain.size, key.data, key.size));
-    }
-    if (rc == 0 && enif_get_map_value(env, map, AT_server_name, &v)) {
-        char *name = NULL;
-        if (!get_text(env, v, &name)) {
-            rc = OPTIONS_BADARG;
-        } else {
-            rc = option_rc(weida_mqtt_tls_client_set_server_name(b, name));
-            enif_free(name);
-        }
-    }
-    if (rc == 0 && enif_get_map_value(env, map, AT_verify, &v)) {
-        int verify = 1;
-        if (!get_bool(env, v, &verify))
-            rc = OPTIONS_BADARG;
-        else
-            rc = option_rc(weida_mqtt_tls_client_set_verify(
-                b, verify ? WEIDA_MQTT_TLS_VERIFY_PEER : WEIDA_MQTT_TLS_VERIFY_NONE));
-    }
-    if (rc != 0) {
-        weida_mqtt_tls_client_drop(b);
-        return rc;
-    }
-    *out = b;
     return 0;
 }
 

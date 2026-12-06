@@ -1,15 +1,19 @@
 %% A stand-in for a NIF module of crates/beam, for weida_core's tests: the
 %% shared functions weida_core calls (select/3, select_cancel/2, keep/2,
-%% take_kept/1, drop/1) over handles that are processes of their own, no
-%% descriptors, no C. fire/1 plays a descriptor turning readable.
+%% take_kept/1, drop/1, attach/2, attached/1) over handles that are
+%% processes of their own, no descriptors, no C. fire/1 plays a descriptor
+%% turning readable.
 -module(weida_core_fake).
 
 -export([new/0, fire/1, kept/1, waiters/1, dropped/1]).
--export([select/3, select_cancel/2, keep/2, take_kept/1, drop/1]).
+-export([select/3, select_cancel/2, keep/2, take_kept/1, drop/1, attach/2, attached/1]).
 
 %% A handle: {fake, Pid} of the process holding its state.
 new() ->
-    {fake, spawn_link(fun() -> loop(#{kept => [], waiters => [], dropped => false}) end)}.
+    {fake,
+        spawn_link(fun() ->
+            loop(#{kept => [], waiters => [], dropped => false, attached => none})
+        end)}.
 
 %% The descriptor turns readable: every waiter is notified.
 fire(H) -> call(H, fire).
@@ -27,6 +31,8 @@ select_cancel(H, Ref) -> call(H, {select_cancel, Ref}).
 keep(H, Result) -> call(H, {keep, Result}).
 take_kept(H) -> call(H, take_kept).
 drop(H) -> call(H, drop).
+attach(H, Term) -> call(H, {attach, Term}).
+attached(H) -> call(H, attached).
 
 call({fake, Pid} = H, Request) ->
     Ref = make_ref(),
@@ -72,4 +78,10 @@ handle(_H, dropped, #{dropped := Dropped} = S) ->
     {Dropped, S};
 handle(_H, drop, #{waiters := Ws} = S) ->
     [Pid ! {weida_closed, Ref} || {Pid, Ref, _} <- Ws],
-    {ok, S#{dropped := true, waiters := [], kept := []}}.
+    {ok, S#{dropped := true, waiters := [], kept := [], attached := none}};
+handle(_H, {attach, _}, #{dropped := true} = S) ->
+    {{error, #{code => closed, message => <<"closed">>}}, S};
+handle(_H, {attach, Term}, S) ->
+    {ok, S#{attached := {ok, Term}}};
+handle(_H, attached, #{attached := Attached} = S) ->
+    {Attached, S}.
