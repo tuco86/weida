@@ -155,12 +155,14 @@ receive that gives up loses nothing (weida-mqtt-jvm's `Events`).
 jar on one class path in a fresh directory and runs each package's
 `combination/Combination.java` there. weida-jvm's checks weida opens weida-native-full's
 `libraryPath()`, makes a round trip over an in-process bus, and proves a second consumer of that
-path shares the one instance: until the protocol packages exist, the JDK's foreign function API
-opens the same file and reads, on the same thread, the error record a failing call of weida left
-there (a second instance would hold none); the process maps exactly one weida library. **A
-protocol package joins by adding its own `combination/Combination.java`**: its JNI library and
-weida's open the one `libweida_full` (both `libraryPath()`s equal `NativeFull.libraryPath()`),
-work over it at once, and the process maps one weida library.
+path shares the one instance: the JDK's foreign function API opens the same file and reads, on
+the same thread, the error record a failing call of weida left there (a second instance would
+hold none); the process maps exactly one weida library. **Each protocol package has its own
+`combination/Combination.java`**: its JNI library and weida's open the one `libweida_full` (both
+`libraryPath()`s equal `NativeFull.libraryPath()`) and work over it at once (weida's round trip
+runs while the package's own operation waits on its descriptor), the foreign function API reads
+the error record a failing call of the protocol library left on the same thread, and the process
+maps one weida library. A new protocol package joins by adding its own.
 
 ## Publishing
 

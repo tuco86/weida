@@ -42,10 +42,9 @@ import net.doodleshnookie.weida.nativefull.NativeFull;
  * through its loader stub, and reads on this thread the thread-local error
  * record a failing call of weida just left there (docs/c/README.md R9: a
  * failing call stores it, success does not clear it), which a second
- * instance of the library would not hold. Until the protocol packages exist
- * (WP-50 phase B), the foreign function API stands in for that second JNI
- * library; each protocol package's combination/Combination.java proves the
- * same with its own. Last, the process maps exactly one weida library besides
+ * instance of the library would not hold. Each protocol package's
+ * combination/Combination.java proves the same with its own JNI library
+ * beside weida's. Last, the process maps exactly one weida library besides
  * the JNI libraries, libweida_full: /proc/self/maps on Linux, dyld's image
  * list on macOS.
  *
