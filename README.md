@@ -112,7 +112,7 @@ anything is built ([decisions/0026](docs/decisions/0026-the-guide-and-the-c8b-qu
 | [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | phase tracker, development loop, agent rules, verified results, decisions, known debt |
 | [docs/STATUS.md](docs/STATUS.md) | where the project stands, layer by layer |
 | [docs/libraries/zmq.md](docs/libraries/zmq.md) | the ZeroMQ feature-parity table against libzmq 4.3.5, row by row, with [docs/libraries/README.md](docs/libraries/README.md) as the parity-document index |
-| [Master Architecture and Implementation Plan — QUIC-native Messaging Framework.md](Master%20Architecture%20and%20Implementation%20Plan%20%E2%80%94%20QUIC-native%20Messaging%20Framework.md) | the normative architectural source of truth for the whole project |
+| [Master Architecture and Implementation Plan - QUIC-native Messaging Framework.md](Master%20Architecture%20and%20Implementation%20Plan%20-%20QUIC-native%20Messaging%20Framework.md) | the normative architectural source of truth for the whole project |
 
 ## Crates
 
