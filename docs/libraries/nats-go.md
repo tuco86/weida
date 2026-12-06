@@ -296,8 +296,8 @@ bytes and of its immutability, which a struct literal makes a tautology (the ter
 
 | Row | Verdict |
 | --- | --- |
-| The package links `libweida_full.a` with the module's system libraries ([weida-go.md](weida-go.md) §5); a binary that imports `weida`, `mqtt` and `nats` links the archive once (on darwin the linker warns that `-lweida_full` and the system libraries are named more than once, once per package, and takes each member once) | present; `cmd/weida-combination` imports all three: `check.sh` checks it needs no weida shared library and defines `weida_version` once, and runs it, `go combination: ok libweida_full <version> (mqtt, nats, weida)` |
-| One archive serves weida, mqtt and nats: `nats.Version()` is `weida.Version()` | present; the combination |
+| The package links `libweida_full.a` with the module's system libraries ([weida-go.md](weida-go.md) §5); a binary that imports `weida` and protocol packages links the archive once (on darwin the linker warns that `-lweida_full` and the system libraries are named more than once, once per package, and takes each member once) | present; `cmd/weida-combination` imports every package: `check.sh` checks it needs no weida shared library and defines `weida_version` once, and runs it, `go combination: ok libweida_full <version> (http, mqtt, nats, weida)` at this branch's merge of `main` |
+| One archive serves weida and every protocol: `nats.Version()` is `weida.Version()` | present; the combination |
 | The combination's nats part needs no peer: options validated by the library, the matcher, a refusal's record read through the same archive, a signer's queue, and connects refused before they start | present; `cmd/weida-combination/nats.go` |
 | The CI: `go-linux-amd64` and `go-linux-arm64` find the package by `./...` (no job names it), vet it with and without the `integration` tag, run its unit tier on a push and both tiers on the nightly and a release tag | present; `crates/go/weida/check.sh` |
 | macOS | present on arm64 by hand: `develop.sh`, both tiers; no job runs it there (README §5 answer 7 of the plans) |
