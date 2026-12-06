@@ -358,11 +358,12 @@ Taken under the run policy (§4.5 rule 6) while WP-50 was built:
    its result. That result goes to the attempt's `Wait.Attempt.unclaimed(result, error)`
    (`weida-jvm-core`), which closes a handle by default and which every receive overrides to keep
    what it took for the next receive: a delivery, a message, a chunk, an exchange, an event, an
-   AMQP outcome for the next `settled`. Reason: a try that gives up leaves the library's take in
-   flight (R3a), and an item the take produced in that instant would otherwise be dropped with
-   nobody to read it. Python keeps such an item in a buffer; a JavaScript try returns its item to
-   the same synchronous call, so there is no such instant
-   ([libraries/mqtt-js.md](../libraries/mqtt-js.md)).
+   AMQP outcome for the next `settled`. No descriptor turns readable for an item kept so, so the
+   core then runs every other wait of that handle again, and a receive already waiting gets it.
+   Reason: a try that gives up leaves the library's take in flight (R3a), and an item the take
+   produced in that instant would otherwise be dropped with nobody to read it. Python keeps such
+   an item in a buffer; a JavaScript try returns its item to the same synchronous call, so there
+   is no such instant ([libraries/mqtt-js.md](../libraries/mqtt-js.md)).
 9. **Each JVM package runs its own waiter thread**, `<name>-waiter`, also when several open the
    one `libweida_full`. Reason: as §4.8 item 5, each waiter polls with its own library's
    `<prefix>_poll`, and every name of the shared C sources is hidden, so the JNI libraries share
