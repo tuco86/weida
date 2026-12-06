@@ -64,6 +64,20 @@ import WeidaCore
     #expect(bytes(nil, 3).isEmpty)
 }
 
+@Test func emptyBytesAreNotNone() throws {
+    // R7: optional bytes are NULL with length 0 for none and a non-NULL
+    // pointer with length 0 for an empty value, both ways.
+    #expect(withBytes(Data()) { pointer, count in pointer != nil && count == 0 })
+    #expect(withBytes(Data([1, 2, 3])[3...]) { pointer, count in pointer != nil && count == 0 })
+    #expect(withOptionalBytes(Data()) { pointer, count in pointer != nil && count == 0 })
+    #expect(withOptionalBytes(nil) { pointer, count in pointer == nil && count == 0 })
+    #expect(withOptionalBytes(Data("abc".utf8)) { pointer, count in bytes(pointer, count) } == Data("abc".utf8))
+    #expect(optionalBytes(nil, 0) == nil)
+    var byte: UInt8 = 7
+    #expect(optionalBytes(&byte, 0) == Data())
+    #expect(optionalBytes(&byte, 1) == Data([7]))
+}
+
 @Test func ownedBytesAndListsAreCopiedOut() throws {
     var message: OpaquePointer?
     try withBytes(Data("hello".utf8)) { data, count in

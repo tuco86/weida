@@ -111,12 +111,32 @@ package func bytes(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> Data {
     return Data(bytes: pointer, count: length)
 }
 
+/// Copies optional bytes a handle lends (R7: NULL when absent, a non-NULL
+/// pointer with length 0 for an empty value): nil for NULL, so an empty
+/// value stays empty and not absent.
+package func optionalBytes(_ pointer: UnsafePointer<UInt8>?, _ length: Int) -> Data? {
+    pointer.map { bytes($0, length) }
+}
+
 /// Runs `body` with `data`'s bytes and count for a C call that only reads
-/// them for that call (R7: bytes in).
+/// them for that call (R7: bytes in). An empty `data` is a non-NULL pointer
+/// with count 0, which R7 tells from NULL, none.
 package func withBytes<T>(_ data: Data, _ body: (UnsafePointer<UInt8>?, Int) throws -> T) rethrows -> T {
     try data.withUnsafeBytes { raw in
-        try body(raw.bindMemory(to: UInt8.self).baseAddress, raw.count)
+        if let base = raw.bindMemory(to: UInt8.self).baseAddress {
+            return try body(base, raw.count)
+        }
+        return try withUnsafePointer(to: UInt8(0)) { try body($0, 0) }
     }
+}
+
+/// `withBytes` for optional bytes in: NULL and 0 for nil (R7: none), as
+/// `withBytes` for a value, an empty one included.
+package func withOptionalBytes<T>(_ data: Data?, _ body: (UnsafePointer<UInt8>?, Int) throws -> T) rethrows -> T {
+    guard let data else {
+        return try body(nil, 0)
+    }
+    return try withBytes(data, body)
 }
 
 /// The `count` items `at(i)` returns, in order: a list handle read whole

@@ -16,7 +16,7 @@ user's side; this file is the contract a target follows.
 | `Queue.swift` | `RequestQueue`: `requests()`, `fail`, `cause`; `ServingStopped` (public) |
 | `TLS.swift` | `TLSClient` and `TLSIdentity` (public), `TLSClientFunctions`, `Library.withTLSClient`, `identityPEM`, `anchorsPEM` |
 | `KeyMaterial.swift` | `pemEncode`, `Library.pemCertificates`, `certificate`, `pkcs8PEM` (decision 0047) |
-| `Values.swift` | `Library.withCString`, `withOptionalCString`, `withCStrings`, `withFilePath`, `millis`, `optionalMillis`; `micros`, `string`, `bytes`, `withBytes`, `list`, `present`, `takeString`, `takeBytes` |
+| `Values.swift` | `Library.withCString`, `withOptionalCString`, `withCStrings`, `withFilePath`, `millis`, `optionalMillis`; `micros`, `string`, `bytes`, `optionalBytes`, `withBytes`, `withOptionalBytes`, `list`, `present`, `takeString`, `takeBytes` |
 
 ## A target
 
@@ -53,8 +53,10 @@ error from the thread's record), `failure(code:message:)` (an error of the Swift
 - **`timeout_ms = 0` everywhere** but a `_set_` function: no Swift task blocks in C. A getter
   that returns a value (an enum, a count, -1 for none) is called directly.
 - **Strings and bytes in** go through `Lib.withCString(s, argument: "a topic")` (a NUL is
-  EINVAL naming the argument), `withOptionalCString`, `withCStrings`, `withFilePath`, and
-  `withBytes`; out, through `string(p, n)` and `bytes(p, n)`, copied at once.
+  EINVAL naming the argument), `withOptionalCString`, `withCStrings`, `withFilePath`,
+  `withBytes` and `withOptionalBytes`; out, through `string(p, n)`, `bytes(p, n)` and
+  `optionalBytes(p, n)`, copied at once. Optional bytes keep R7's distinction both ways: nil is
+  NULL, an empty `Data` a non-NULL pointer with length 0.
 
 ## Handles
 
@@ -160,7 +162,8 @@ function, and the helper for each:
 | a string argument the caller named | every library's strings in: the EINVAL of a NUL in it names the argument | `withCString(_:argument:_:)` |
 | a path in | mqtt, amqp, nats, http `tls_client_add_anchors_path`; weida's identity and anchor files | `withFilePath` (a file `URL`) |
 | a duration in (`_ms`, -1 none) and out (`_us`) | every library's timeouts, intervals and expiries | `millis` (rounded to the nearest millisecond; a negative duration is EINVAL naming the argument), `optionalMillis`, `micros` |
-| a string or bytes a handle lends | `const char *x(h, size_t *len_out)`, `const uint8_t *`: every library; nng's message pointers are valid until the message changes | `string`, `bytes` (copied at once) |
+| a string or bytes a handle lends | `const char *x(h, size_t *len_out)`, `const uint8_t *`: every library; nng's message pointers are valid until the message changes | `string`, `bytes`, `optionalBytes` where NULL is absent and empty is empty (R7; copied at once) |
+| optional bytes in | NULL for none, a non-NULL pointer with length 0 for empty (R7): mqtt's correlation data, password and authentication data, and the like in every library | `withOptionalBytes`; `withBytes` never passes NULL |
 | string and bytes out-parameters | zmq `option_honoured_binding` (`const char **`), `subscription_read_message_form`, `zap_request_plain_credentials` (`const uint8_t **`) | `string`, `bytes`, read after the call |
 | an owned text or bytes handle | mqtt `text`, http `text`, amqp `bytes` (`_data`, `_drop`) | `takeString`, `takeBytes` |
 | a list handle | zmq `byte_list`, http `field_list`, nng `pipe_infos`, `pipe_info` alt names, weida's peer chain | `list` |
