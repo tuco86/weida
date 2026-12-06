@@ -804,10 +804,17 @@ fn descriptors_follow_their_handles_in_one_poll_set() {
     ok(push::dial(push, &bound));
 
     let (mut recv_fd, mut send_fd) = (-1i64, -1i64);
-    let mut op = null_mut();
+    let (mut op, mut m) = (null_mut(), null_mut());
     // SAFETY: live handles and writable out-parameters throughout.
     unsafe {
         ok(weida_nng_pull_socket_recv_fd(pull, &mut recv_fd));
+        // The descriptor is raised when first asked for, so the first try may
+        // find nothing (R11). Nothing was sent yet: this try finds nothing
+        // and starts the take that the arrival wakes.
+        assert_eq!(
+            weida_nng_pull_socket_recv(pull, 0, &mut m),
+            -WEIDA_NNG_EAGAIN
+        );
         ok(weida_nng_push_socket_send(push, b"x".as_ptr(), 1, &mut op));
         ok(weida_nng_push_socket_send_op_fd(op, &mut send_fd));
         let mut items = [
@@ -822,19 +829,28 @@ fn descriptors_follow_their_handles_in_one_poll_set() {
                 revents: 0,
             },
         ];
-        // The send finishes and the message arrives: both become readable.
-        let mut ready = 0;
-        weida_testkit::poll_until("both descriptors", WAIT, || {
+        // The send finishes and the message arrives: both descriptors turn
+        // readable. A readable receive descriptor is tried, and that try may
+        // still give up after a wake that turned out stale (R11).
+        let (mut sent, mut taken) = (false, -WEIDA_NNG_EAGAIN);
+        weida_testkit::poll_until("the send and the message", WAIT, || {
             for item in &mut items {
                 item.revents = 0;
             }
-            ready = weida_nng_poll(items.as_mut_ptr(), items.len(), 50);
-            ready == 2
+            let ready = weida_nng_poll(items.as_mut_ptr(), items.len(), 50);
+            assert!(ready >= 0, "poll failed with {ready}: {}", last_message());
+            if taken != 0 && items[0].revents == WEIDA_NNG_POLLIN {
+                taken = weida_nng_pull_socket_recv(pull, 0, &mut m);
+                assert!(
+                    taken == 0 || taken == -WEIDA_NNG_EAGAIN,
+                    "failed with {taken}: {}",
+                    last_message()
+                );
+            }
+            sent |= items[1].revents == WEIDA_NNG_POLLIN;
+            sent && taken == 0
         });
-        assert!(items.iter().all(|item| item.revents == WEIDA_NNG_POLLIN));
         ok(weida_nng_push_socket_send_op_wait(op, 0));
-        let mut m = null_mut();
-        ok(weida_nng_pull_socket_recv(pull, 0, &mut m));
         assert_eq!(body_of(m), b"x");
         weida_nng_push_socket_send_op_drop(op);
     }
