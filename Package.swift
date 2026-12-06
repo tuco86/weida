@@ -1,10 +1,11 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 // weida for Swift (docs/libraries/weida-swift.md): one package at the
 // repository root, its sources under crates/swift/weida. Every target links
 // the C module CWeida, an XCFramework of the static libweida_full.a that
 // crates/swift/weida/build-xcframework.sh builds into build/; WeidaCore is
 // what the Swift targets share (its README.md is the contract a target
-// follows).
+// follows). Swift 6.2 is the oldest compiler that knows `SendableMetatype`,
+// which WeidaCore's `Library` refines.
 
 import PackageDescription
 
