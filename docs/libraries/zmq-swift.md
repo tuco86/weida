@@ -337,7 +337,7 @@ dispatch queue onto the cooperative pool. The target is about twice Go's figure,
 
 | Row | Verdict |
 | --- | --- |
-| The target links `libweida_full.a` through `CWeida`, as every target does; a program that imports `Weida`, `WeidaMQTT` and `WeidaZMQ` links the archive once | present; `WeidaCombination` imports them all: `check.sh` checks it defines `weida_version` once and links no weida dynamic library, and runs it, printing `zmq <version>` beside `weida <version>` |
+| The target links `libweida_full.a` through `CWeida`, as every target does; a program that imports `Weida`, `WeidaZMQ` and the other protocol targets links the archive once | present; `WeidaCombination` imports every target: `check.sh` checks it defines `weida_version` once and links no weida dynamic library, and runs it, printing `zmq <version>` beside `weida <version>` |
 | One archive serves weida and zmq: `WeidaZMQ.version` is `Weida.version` | present; `theLibraryIsTheVersionWeidaReports`, the combination |
 | The combination's zmq part needs no peer: a context, a REQ/REP round trip over `inproc://`, the option table and the record of a refusal read through the same archive | present; `Sources/WeidaCombination/ZMQPart.swift` |
 | One line in `Package.swift`'s `protocols` makes the product, the target, the test target and the combination's dependency; the CI job finds all of it with no edit | present; `.zeughaus-ci/swift-darwin-arm64.sh` unchanged |
