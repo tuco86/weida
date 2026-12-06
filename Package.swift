@@ -11,6 +11,27 @@ import PackageDescription
 
 let root = "crates/swift/weida"
 
+/// The XCFramework of a release, as SwiftPM fetches it for a package that
+/// depends on a version: `crates/swift/weida/release.sh prepare` writes it
+/// into the release commit and `release.sh dev` sets it back to nil in the
+/// `-dev` bump (AGENTS.md, "Version cycle"). With nil, and with
+/// `WEIDA_SWIFT_LOCAL=1` in the environment (check.sh, develop.sh and the CI
+/// set it), CWeida is the XCFramework this checkout built
+/// (build-xcframework.sh); otherwise, as for a dependency SwiftPM checked out
+/// at a release tag, it is the release's asset, which SwiftPM checks against
+/// the checksum. The switch is the environment, not whether the build exists,
+/// because SwiftPM caches a manifest's result by its text and environment and
+/// would not see the build appear. release.sh rewrites the line below, which
+/// stays one line.
+let release: (url: String, checksum: String)? = nil
+
+let cweida: Target =
+    if let release, Context.environment["WEIDA_SWIFT_LOCAL"] != "1" {
+        .binaryTarget(name: "CWeida", url: release.url, checksum: release.checksum)
+    } else {
+        .binaryTarget(name: "CWeida", path: "\(root)/build/CWeida.xcframework")
+    }
+
 /// The protocol targets, one name per protocol library of libweida_full.a.
 /// A name `<P>` here is the product and target `Weida<P>` over WeidaCore,
 /// its sources in `Sources/Weida<P>/`, its tests (target `Weida<P>Tests`)
@@ -54,7 +75,7 @@ let package = Package(
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [.library(name: "Weida", targets: ["Weida"])] + protocolProducts,
     targets: [
-        .binaryTarget(name: "CWeida", path: "\(root)/build/CWeida.xcframework"),
+        cweida,
         // The system libraries libweida_full.a needs, as `cargo rustc -p
         // weida-full-c --lib --crate-type staticlib -- --print
         // native-static-libs` names them for every Apple target (`-liconv

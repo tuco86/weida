@@ -10,6 +10,8 @@
 #
 #   build-xcframework.sh               every slice
 #   build-xcframework.sh --macos-only  the aarch64-apple-darwin slice only
+#   build-xcframework.sh --zip <file>  every slice, and the release asset:
+#                                      CWeida.xcframework zipped into <file>
 #
 # The headers are crates/weida-full-c/include/'s copies, checked against each
 # C crate's own (its header.sh --verify) before they are used; weida_easy.h,
@@ -20,6 +22,15 @@
 # which Package.swift's linker settings mirror. Needs Xcode (xcodebuild, the
 # iOS SDKs ring's C code compiles against) and runs from anywhere; the cargo
 # target directory is CARGO_TARGET_DIR or the workspace's target/.
+#
+# The same sources and toolchains give the same bytes in any checkout and in
+# the CI, which the release relies on (`release.sh prepare` pins the zip's
+# checksum in Package.swift, and the publish-swift job uploads only a zip it
+# built with that checksum): the archives carry no path of this machine (the
+# cargo home and the toolchain's library sources are remapped; the workspace's
+# own sources are relative already), the slices of Info.plist are sorted
+# (xcodebuild lists them in a changing order), and the zip has fixed times
+# and modes in path order (xcframework.py).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -33,10 +44,15 @@ include="$root/crates/weida-full-c/include"
 native_libs="-liconv -lSystem -lc -lm"
 
 macos_only=false
+zip=
 case "${1:-}" in
     "") ;;
     --macos-only) macos_only=true ;;
-    *) echo "usage: $0 [--macos-only]" >&2; exit 2 ;;
+    --zip)
+        [ $# = 2 ] || { echo "usage: $0 --zip <file>" >&2; exit 2; }
+        zip=$2
+        ;;
+    *) echo "usage: $0 [--macos-only | --zip <file>]" >&2; exit 2 ;;
 esac
 
 if $macos_only; then
@@ -55,13 +71,26 @@ rustup target add $targets
 export MACOSX_DEPLOYMENT_TARGET=13.0
 export IPHONEOS_DEPLOYMENT_TARGET=16.0
 
+# The paths rustc would write into the archives (panic locations of the
+# dependencies' and of std's generic code), remapped to fixed ones. With
+# --target, these flags reach the target's crates only, not build scripts
+# and proc macros, whose host artifacts the workspace's other builds share.
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+sysroot=$(cd "$root" && rustc --print sysroot)
+commit=$(cd "$root" && rustc -vV | sed -n 's/^commit-hash: //p')
+CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s' \
+    "--remap-path-prefix=$cargo_home=/cargo" \
+    "--remap-path-prefix=$sysroot/lib/rustlib/src/rust=/rustc/$commit")
+export CARGO_ENCODED_RUSTFLAGS
+
 log=$(mktemp)
 trap 'rm -f "$log" "$log.status"' EXIT
 for t in $targets; do
     # cargo replays the note of a fresh build, so it is there every time.
-    { (cd "$root" && cargo rustc --color never --release --locked -p weida-full-c --lib \
-        --crate-type staticlib --target "$t" -- --print native-static-libs) 2>&1
-        echo $? >"$log.status"; } | tee "$log"
+    { status=0
+        (cd "$root" && cargo rustc --color never --release --locked -p weida-full-c --lib \
+            --crate-type staticlib --target "$t" -- --print native-static-libs) 2>&1 || status=$?
+        echo "$status" >"$log.status"; } | tee "$log"
     [ "$(cat "$log.status")" = 0 ] || exit 1
     printed=$(sed -n 's/^note: native-static-libs: //p' "$log")
     if [ "$printed" != "$native_libs" ]; then
@@ -110,4 +139,10 @@ else
         -library "$build/lib/ios-simulator/libweida_full.a" -headers "$build/headers" \
         -output "$build/CWeida.xcframework"
 fi
+python3 "$here/xcframework.py" normalize "$build/CWeida.xcframework"
 echo "built $build/CWeida.xcframework"
+if [ -n "$zip" ]; then
+    rm -f "$zip"
+    python3 "$here/xcframework.py" zip "$build" CWeida.xcframework "$zip"
+    echo "zipped it into $zip"
+fi
