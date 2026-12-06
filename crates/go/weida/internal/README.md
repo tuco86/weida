@@ -15,6 +15,8 @@ is the user's side; this file is the contract a package follows.
 | `tls.go` | `TLSClient`, `TLSClientFuncs`, `Library.BuildTLSClient`, `AnchorsPEM`, `IdentityPEM` |
 | `values.go` | `CString`, `CStringArg`, `OptCString`, `CStrings`, `Free`, `FreeAll`, `BytesIn`, `String`, `OptString`, `Bytes`, `List`, `Millis`, `OptMillis`, `Micros` |
 | `gen/` | the generator of `../include/` (below) |
+| `archive/` | the archives a release carries: `Asset`, `Tag`, `ParseSums`, `Pinned` (its `SHA256SUMS`, empty but on the commit a module tag names), `ModuleVersion`, `Fetch`, `LinkFile`; `cmd/weida-fetch` runs it ([weida-go.md](../../../../docs/libraries/weida-go.md), "Packaging") |
+| `release/` | the publish-go job's tool (`pack`, `proxy`, `forge`), run by `publish.sh` beside `go.mod`; never part of a program built with the module |
 | `testkit/` | test helpers: `Must`, `Must2`, `Async`, `Await`, `Result`, `UntilParked`, `Authority` |
 | `../include/` | what the C compiler sees: copies of `weida.h` and every `weida_<p>.h`, each library's generated `weida[_<p>]_go.h`, and the hand-written `weida_go_core.h` |
 
