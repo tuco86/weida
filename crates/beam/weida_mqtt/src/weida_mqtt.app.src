@@ -7,7 +7,7 @@
         "MQTT 5 for Erlang and Elixir: a NIF over libweida_mqtt, the C ABI of weida's MQTT 5.0 client"},
     {vsn, {cmd, "sh ../shared/version.sh"}},
     {registered, []},
-    {applications, [kernel, stdlib, public_key, weida_core, weida_native_full]},
+    {applications, [kernel, stdlib, weida_core, weida_native_full]},
     {optional_applications, [weida_native_full]},
     {env, []},
     {modules, []},

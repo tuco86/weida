@@ -2,13 +2,15 @@
 
 The sources and scripts every Erlang/OTP application of the workspace shares. Not an
 application itself; the Erlang infrastructure the applications share is the application
-`weida_core` (`crates/beam/weida_core`: `weida_core` waits, `weida_core_loader` the loader rule).
+`weida_core` (`crates/beam/weida_core`: `weida_core` waits and serves request queues,
+`weida_core_tls` the client TLS terms, `weida_core_loader` the loader rule).
 
 | File | What |
 | --- | --- |
 | `c_src/shared.h` | the headers every NIF includes first, the declarations of `c_src/*.c`, what a package's `glue.h` and glue provide, and the shapes of the C functions as macros (`OP_WAIT0`, `OP_WAIT_HANDLE`, `TEXT_GETTER`, `CTOR0`, `FROM1`, `CONSUME1`, `FROM_TEXT`, `FROM2`, `ACT1`, `ACT2`, `ACT_TEXT`, `ACT_BYTES`, `APPLY_OPTIONS`) |
 | `c_src/shared.c` | the NIF's load callback (`shared_load`, `SHARED_INIT`), the functions every NIF module has (`version/0`, `strerror/1`, `library_path/0`, `load_error/0`), the error term (`error_tuple`, `fail`, `closed`, `code_term`) and the value conversions |
 | `c_src/waiting.c` | the handle resource (`ok_handle`, `new_handle`, `handle_arg`, `lock_live`, `lock_all`, `take_ptr`), `drop/1`, a handle's attachment (`attach/2`, `attached/1`), and waiting: `select/3`, `select_cancel/2`, `keep/2`, `take_kept/1` |
+| `c_src/tls.h`, `c_src/tls.c` | a library's client TLS terms built from the map `weida_core_tls:terms/1` returns (`tls_client_build`, the options kind `OPTION_TLS_CLIENT`), for a package whose `glue.h` includes `tls.h` (A NIF's C side, below) |
 | `tools/kinds.escript` | the generator of a NIF's kind tables (below) |
 | `tools/package_config.escript` | a package's `rebar.config`: the application's own, its weida dependencies pinned to the package's version, no test profile (`stage.sh`) |
 | `tools.sh` | what the scripts share: the workspace version, the application list in check order, the platform, the NIF compile's host flags |
@@ -186,8 +188,18 @@ The survey of the six protocol headers (WP-60) found these shapes, each with its
 | a map of options filled into a C value by its setters (connect options, socket options, message properties) | `APPLY_OPTIONS` over an X-macro list; unknown keys are `badarg` |
 | a try or an op wait with timeout 0 | `fail` (`again` for -EAGAIN), the shape macros, and `weida_core:wait/4`, `take/4`, `op/4` |
 | the error record | `error_tuple`, `glue_record` |
-| a request queue (mqtt AUTH, nats nonce signing, nng pipe events) | `weida_core:deliver/5`: each request a message to a process, which answers it |
+| a request queue a process answers (mqtt AUTH, nats nonce signing, nng pipe events) | `weida_core:serve/6`: a guard process takes each request (`deliver/5`), sends it to the answering process and, should that process exit, notes its exit reason on the queue (`weida_core:cause/2` reads it for the failure) before it refuses the request it held and every later one with the binding's refusal; `weida_core:deliver/5` alone for a queue nothing must answer |
+| client TLS terms (`<lib>_tls_client_*`: mqtt, amqp, nats, http) | `weida_core_tls:terms/1` checks and normalizes the caller's map (and its pieces: `anchors/1`, `identity/1`, `cert_pem/1`, `key_pem/1`), `tls_client_build` builds the terms from it, `OPTION_TLS_CLIENT` sets them as an option (below) |
 | a handle that lives and dies with another (mqtt's authentication queue with its connect op, then its client), and what the binding keeps with a handle | the NIF's `attach/2` and `attached/1` (Attachments, below) |
+
+**Client TLS terms.** A package whose library has the core's client TLS builder includes `tls.h`
+at the end of its `glue.h`, after `LIB_PREFIX`, with `TLS_VERIFY_PEER` and `TLS_VERIFY_NONE`
+defined to its library's constants. The function names default to `LIB(_tls_client_*)` (`_new`,
+`_add_anchors_pem`, `_add_anchors_path`, `_set_identity_pem`, `_set_server_name`, `_set_verify`,
+`_drop`), each overridable by its macro (`TLS_CLIENT_NEW`, ...) for a library that names them
+otherwise; `TLS_CLIENT_WITHOUT_SERVER_NAME` for one whose terms have no server-name setter
+(libweida_http), where a `server_name` key is `badarg`. What else a library does with TLS
+(amqp's mode, http's server terms) stays in its glue.
 
 **Call the library in a statement of its own, check its status, then read what it wrote**: `int
 rc = f(h->ptr, &out); if (rc < 0) return fail(env, rc); return ok_handle(env, K_x, out);`. In one

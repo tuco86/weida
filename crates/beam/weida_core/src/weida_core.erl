@@ -7,7 +7,7 @@
 %% Every function here takes the NIF module of the handle (`weida_nif`,
 %% `weida_mqtt_nif`): the functions every NIF of crates/beam has
 %% (crates/beam/shared/c_src/shared.h, SHARED_FUNCS) are its select/3,
-%% select_cancel/2, keep/2, take_kept/1 and drop/1.
+%% select_cancel/2, keep/2, take_kept/1, drop/1, attach/2 and attached/1.
 %%
 %% No NIF call blocks a scheduler: a NIF only tries, with timeout 0, and
 %% answers `again` when it would block. An Attempt is such a call, a fun
@@ -23,10 +23,13 @@
 %% instead, and nothing a library produced is dropped because a wait ended.
 %% A result a process took but cannot hand on goes back to the handle
 %% (give_back/3) for the next take (take/4), which is woken for it although
-%% no descriptor turns readable: what deliver/5 uses when it stops.
+%% no descriptor turns readable: what deliver/5 uses when it stops. A
+%% library's request queue, which a process answers, is served with
+%% serve/6.
 -module(weida_core).
 
 -export([wait/4, take/4, op/4, give_back/3, deliver/5, stop/1, deadline/1, remaining/1]).
+-export([serve/6, cause/2]).
 
 -export_type([handle/0, error/0, failure/0, wait_failure/0, attempt/0, deadline/0]).
 
@@ -241,3 +244,72 @@ pump_watch(#pump{nif = Nif, h = H, to = To, monitor = Monitor} = P) ->
 send(#pump{to = To, tag = Tag, h = H}, Result) ->
     To ! {Tag, H, Result},
     ok.
+
+%% ---- serving a request queue ----
+
+-record(guard, {nif, queue, to, monitor, tag, refuse}).
+
+%% Serves Queue, a library's request queue that a process answers (mqtt's
+%% AUTH, nats's nonce signing, nng's pipe events), to To: a process of its
+%% own, the guard, takes each request with Attempt (as deliver/5 does) and
+%% sends To {Tag, Queue, {ok, Request}}, and at the end of the queue (such
+%% as {error, #{code := closed}} once it was dropped) {Tag, Queue, End}, after
+%% which it ends. To answers each request with the library's functions,
+%% from any process.
+%%
+%% The guard monitors To and holds the latest request it sent (an exchange
+%% that asks one request at a time, mqtt's or nats's, has at most that one
+%% unanswered). When To exits, the guard first makes {cause, Reason} the
+%% queue's attachment (cause/2 reads it, for the failure the refusal causes),
+%% then calls Refuse with the request it held and with every later one,
+%% until the queue ends: Refuse is the library's refusal (a refuse and a
+%% drop; nng's verdict that rejects the pipe). A request To held besides the
+%% latest is released with To, which a library treats as unanswered. The
+%% queue's attachment is the guard's: a binding attaches nothing else to it.
+-spec serve(module(), handle(), attempt(), pid(), term(), fun((handle()) -> term())) -> ok.
+serve(Nif, Queue, Attempt, To, Tag, Refuse) when is_pid(To), is_function(Refuse, 1) ->
+    spawn(fun() ->
+        Monitor = monitor(process, To),
+        {ok, _Pump} = deliver(Nif, Queue, Attempt, self(), Tag),
+        forward(
+            #guard{nif = Nif, queue = Queue, to = To, monitor = Monitor, tag = Tag, refuse = Refuse},
+            none
+        )
+    end),
+    ok.
+
+%% The exit reason of the process that served Queue (serve/6) and exited:
+%% {ok, Reason}, or `none` while it lives, after it ended normally with the
+%% queue, and once Queue was dropped.
+-spec cause(module(), handle()) -> {ok, term()} | none.
+cause(Nif, Queue) ->
+    case Nif:attached(Queue) of
+        {ok, {cause, Reason}} -> {ok, Reason};
+        _ -> none
+    end.
+
+forward(#guard{queue = Queue, to = To, monitor = Monitor, tag = Tag} = G, Held) ->
+    receive
+        {Tag, Queue, {ok, Request}} = Asked ->
+            To ! Asked,
+            forward(G, {held, Request});
+        {Tag, Queue, _End} = Ended ->
+            To ! Ended,
+            ok;
+        {'DOWN', Monitor, process, To, Reason} ->
+            _ = (G#guard.nif):attach(Queue, {cause, Reason}),
+            case Held of
+                {held, Request} -> (G#guard.refuse)(Request);
+                none -> ok
+            end,
+            refuse_all(G)
+    end.
+
+refuse_all(#guard{queue = Queue, tag = Tag, refuse = Refuse} = G) ->
+    receive
+        {Tag, Queue, {ok, Request}} ->
+            Refuse(Request),
+            refuse_all(G);
+        {Tag, Queue, _End} ->
+            ok
+    end.
