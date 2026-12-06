@@ -514,7 +514,8 @@ class InteropTest {
     void aCancelledReceiveGivesTheDeliveryBack() throws Exception {
         // A receive cancelled while the delivery is on its way loses nothing:
         // the take stays in flight in the library, and an event taken in the
-        // instant of the cancel is kept, so the next receive gets it.
+        // instant of the cancel is kept, so the next receive gets it, also
+        // one that already waits.
         String id = Broker.clientId();
         String topic = "w3jvm/restore/" + id;
         try (Context context = new Context(); Connection sub = context.connect(Broker.ADDRESS,
@@ -523,7 +524,13 @@ class InteropTest {
             CompletableFuture<Delivery> waiting = sub.events().receiveAsync();
             try (Connection pub = context.connect(Broker.ADDRESS, ConnectOptions.builder(id + "-pub").build(), WAIT,
                     UNIT)) {
-                pub.client().publish(new Message(topic, bytes("kept-for-the-next-receive")), WAIT, UNIT);
+                // At QoS 1, as every other delivery here: the PUBACK says the
+                // broker holds the message. A QoS 0 one may be dropped
+                // (rumqttd 0.20.0 drops a fresh connection's when a stale
+                // disconnect of its recycled connection id arrives), and the
+                // receive would wait for nothing.
+                pub.client().publish(Message.builder(topic, bytes("kept-for-the-next-receive")).qos(1).build(), WAIT,
+                        UNIT);
                 pub.client().disconnect(WAIT, UNIT);
             }
             boolean cancelled = waiting.cancel(false);
