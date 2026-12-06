@@ -520,9 +520,21 @@ crates/
     js/weida-amqp/             →  weida-amqp (npm)  its npm package for AMQP, over libweida_amqp
     js/weida-nats/             →  weida-nats (npm)  its npm package for NATS, over libweida_nats
     js/weida-http/             →  weida-http (npm)  its npm package for HTTP, over libweida_http
-    jvm/weida-jvm/             →  net.doodleshnookie.weida
-                                                    weida for the JVM and Android, JNI over
+    jvm/shared/                →  (no package)      the JNI C helpers, the kind-table generator,
+                                                    the build, Android and Maven scripts and
+                                                    the package contract the JVM packages share
+    jvm/weida-jvm-core/        →  weida-jvm-core    the Java infrastructure every JVM package
+                                                    depends on: handles, waits, the waiter,
+                                                    the exception base, the loader; no natives
+    jvm/weida-native-full/     →  weida-native-full libweida_full as a Maven package, no JNI
+                                                    library
+    jvm/weida-jvm/             →  weida-jvm         weida for the JVM and Android, JNI over
                                                     libweida; not a Cargo member
+    jvm/weida-nng-jvm/         →  weida-nng-jvm     its Maven package for SP, JNI over libweida_nng
+    jvm/weida-mqtt-jvm/        →  weida-mqtt-jvm    its Maven package for MQTT, over libweida_mqtt
+    jvm/weida-amqp-jvm/        →  weida-amqp-jvm    its Maven package for AMQP, over libweida_amqp
+    jvm/weida-nats-jvm/        →  weida-nats-jvm    its Maven package for NATS, over libweida_nats
+    jvm/weida-http-jvm/        →  weida-http-jvm    its Maven package for HTTP, over libweida_http
     beam/weida/                →  weida (OTP)       weida for Erlang/Elixir, a NIF over
                                                     libweida; not a Cargo member
     go/weida/                  →  weida (Go)        weida for Go, cgo over a static
@@ -538,9 +550,9 @@ each foreign protocol keeps its codec, standalone library and bindings together.
 is complete against [libraries/zmq.md](libraries/zmq.md), and `weida-nng` exists beside it
 ([libraries/nng.md](libraries/nng.md)). Directories are named for the **protocol family**
 rather than for a role in a weida deployment, so the directory list answers “does this
-repository ship a ZeroMQ implementation?” The npm packages are the exception: they live in
-`crates/js/`, beside the shared sources whose package contract the CI finds every package by,
-so no CI job names a package.
+repository ship a ZeroMQ implementation?” The npm and Maven packages are the exception: they
+live in `crates/js/` and `crates/jvm/`, each beside the shared sources whose package contract
+the CI finds every package by, so no CI job names a package.
 
 `weida-zmtp` depends on **nothing at all** — not even `weida-core`. That is deliberate and
 stronger than the dependency rule below: code checked byte-for-byte against a foreign

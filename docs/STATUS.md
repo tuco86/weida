@@ -147,7 +147,11 @@ Python package, cffi over its C library, with an asyncio and a synchronous surfa
 `weida[<p>]` extras install the protocol modules on the one full library. Each also has an npm
 package of the library's name, a Node-API addon over the same C library with one asynchronous
 surface; installed beside `weida-native-full` of its version, it opens `libweida_full`, the one
-`weida` opens, and `weida/<p>` re-exports it.
+`weida` opens, and `weida/<p>` re-exports it. MQTT, AMQP, NATS, NNG and HTTP also have a JVM
+package, `weida-<p>-jvm`: a JNI library over the same C library with a `CompletableFuture` and a
+blocking twin per waiting method, a jar for the desktop JVM and an AAR for Android; with the
+Maven package `weida-native-full` of its version on the class path it opens `libweida_full`,
+the one `weida-jvm` opens.
 
 weida's own Python package is cffi over `libweida`, synchronous and asyncio, and reaches what
 the C ABI maps so far: the runtime, TLS values and streamed Req/Rep. One wheel per platform
@@ -160,9 +164,13 @@ library at run time through a generated loader stub, so the same addon runs on `
 `libweida_full`. The CI runs every npm package's tests under Node and its smoke under Node, Bun
 and Deno on linux-amd64, linux-arm64, darwin-arm64 and windows-amd64. weida's
 JVM package is one JNI library in C over `libweida`, shared by the desktop JVM and Android,
-with a Java API of `CompletableFuture`s and blocking twins and one waiter thread; the CI runs
-its JUnit tests on both Linux architectures, cross-builds the JNI library for the four Android
-ABIs and compiles the Java sources against Android API 24, without running them on Android.
+with a Java API of `CompletableFuture`s and blocking twins and one waiter thread, on the
+infrastructure every JVM package shares, `weida-jvm-core`; it opens its library at run time
+through the loader stub, as the npm packages do, and its jar carries its natives. The CI runs
+every JVM package's JUnit tests on both Linux architectures, cross-builds each one's C library
+and JNI library for the four Android ABIs and compiles its Java sources against Android API 24,
+without running them on Android, and `publish-maven` makes a jar and an AAR of each, as a dry
+run until the owner's Maven Central account exists.
 weida for Erlang and Elixir is one NIF in C over `libweida` with an Erlang module, `:weida`
 from Elixir, whose waiting functions take a timeout and wait in `receive`: no NIF call blocks
 a scheduler, and `enif_select` puts the readiness descriptor into the VM's own poller; the CI
@@ -177,8 +185,8 @@ in C. The CI runs its unit tests on darwin-arm64 and, on the nightly and tags, i
 and the iOS link, without running on an iOS device or simulator. Each language but Swift has
 a CI image on both Linux
 architectures, whose job compiles and runs the C smoke program against the `libweida` the
-`c-abi-linux-*` job of that architecture built, and `android-libweida` cross-builds `libweida`
-for the four Android ABIs on the nightly and tags.
+`c-abi-linux-*` job of that architecture built, and `android-libweida` cross-builds every JVM
+package's libraries for the four Android ABIs on the nightly and tags.
 
 ## 3. The measurements that decided something
 
@@ -245,7 +253,9 @@ reversible ([decisions/README.md](decisions/README.md)), and each wants a yes or
 - [0018](decisions/0018-minimal-broker.md): what the minimal L2 broker is.
 - [0019](decisions/0019-jvm-binding.md): how a JVM binding reaches these libraries; its
   `weida-jvm-core` foundation is superseded by [0046](decisions/0046-how-each-language-binds-libweida.md),
-  which binds `libweida` through JNI.
+  which binds `libweida` through JNI. The `weida-jvm-core` that exists is another thing under
+  the name: the Java infrastructure the JVM packages share
+  ([0049](decisions/0049-protocol-libraries-in-every-language.md) §4.9).
 - [0020](decisions/0020-cluster-and-discovery.md): a cluster is a set of nodes the client may
   know about.
 - [0021](decisions/0021-consensus-openraft.md): consensus is a dependency, not a subsystem.

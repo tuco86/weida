@@ -27,7 +27,7 @@ across phases. A phase is `done`, `partial` (its row says what is missing) or `n
 | 7 | Broker clustering | not started | Nothing is built. `weida-raft` is the consensus transport it will use. |
 | 8 | Web binding | not started | Nothing is built. |
 | 9 | Standalone foreign-protocol libraries | partial | All six libraries with codecs, fuzzing and interop; the NATS interop is written and not run. |
-| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android, Erlang/Elixir, Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
+| 10 | Language bindings | partial | Python for `weida` (cffi over `libweida`, CPython, 3.14t and PyPy) and the six protocol libraries (cffi over `libweida_<p>` and `libweida_full`); JavaScript for `weida` and the six protocol libraries (Node-API addons that open `libweida`, `libweida_<p>` or `libweida_full` at run time through the loader stubs); the JVM and Android for `weida` and the MQTT, AMQP, NATS, NNG and HTTP libraries (JNI libraries that open their C library the same way, jars carrying their natives and an AAR each); Erlang/Elixir, Go and Swift each have a package over `libweida` ([0046](decisions/0046-how-each-language-binds-libweida.md)), and no other language has one. |
 | 11 | CLI and administration | partial | The `weida` binary with `serve`, `request`, `send` and `sub`; no broker or cluster inspection. |
 | 12 | Documentation/site/stabilization | partial | [GUIDE.md](GUIDE.md) and the website, which lives in its own repository ([0033](decisions/0033-the-website-moves-out.md)). |
 
@@ -442,16 +442,32 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   every package.
 - weida for the JVM and Android (`crates/jvm/weida-jvm`) is one JNI library written in C
   against `weida.h`, shared by the desktop JVM and Android, with a Java API in
-  `net.doodleshnookie.weida` on top ([libraries/weida-jvm.md](libraries/weida-jvm.md)). Every
-  native call tries with `timeout_ms = 0`; on `AGAIN` the handle's descriptor goes to one
-  daemon waiter thread per process, which runs `weida_poll` and retries the call there,
-  completing the `CompletableFuture` through the common pool. Every waiting method has a
-  blocking twin with a timeout; cancelling the future drops the op. Calls hold a lease on their
-  handle, so a concurrent `close()` defers the C drop until they returned, and a phantom
-  reference drops what was never closed. The `jvm-linux-*` jobs build the JNI library and the
-  jar against the handed-on `libweida` and run the JUnit tests, on the nightly and tags also the
-  QUIC tests and the smoke from a fresh directory; `android-libweida` cross-builds the JNI
-  library for the four ABIs and compiles the Java sources against API 24's `android.jar`.
+  `net.doodleshnookie.weida` on top ([libraries/weida-jvm.md](libraries/weida-jvm.md)). It
+  links no library: it includes the loader stub `weida_dyn.h` and opens, before its first call,
+  `libweida_full` of the Maven package `weida-native-full` when that is on the class path at the
+  same version, else the `libweida` its jar carries as `native/<platform>/`, extracted with a
+  sha256 check into a versioned cache directory only its owner can write; on Android it opens
+  the library by file name from the APK. Every native call tries with `timeout_ms = 0`; on
+  `AGAIN` the handle's descriptor goes to the library's daemon waiter thread, which runs
+  `weida_poll` and retries the call there, completing the `CompletableFuture` through the
+  common pool. Every waiting method has a blocking twin with a timeout; cancelling the future
+  drops the op. Calls hold a lease on their handle, so a concurrent `close()` defers the C drop
+  until they returned, and a phantom reference drops what was never closed. That
+  infrastructure (handles, waits, the waiter, the exception base `NativeException`, the loader,
+  PEM) is the package `weida-jvm-core`, and the protocol libraries have JVM packages of the same
+  shape over it, `weida-mqtt-jvm`, `weida-amqp-jvm`, `weida-nats-jvm`, `weida-nng-jvm` and
+  `weida-http-jvm` (`crates/jvm/weida-<p>-jvm`, Java packages `net.doodleshnookie.weida.<p>`):
+  each a JNI library over its `libweida_<p>` with its own waiter thread, the Python package's
+  API in Java idiom and one exception class whose `kind()` is the Python class name. Every
+  package keeps the package contract of `crates/jvm/shared` (the JNI C helpers, the handle-kind
+  tables generated from its `src/main/kinds.txt`, the build and the test helpers), by which the
+  CI finds it, so no job names a package: the `jvm-linux-*` jobs build every package against the
+  libraries `c-abi-linux-*` handed on and run its unit tests, on the nightly and tags also its
+  `io` tests, its jar alone in a fresh directory with its smoke, and the combination of every
+  package on one `libweida_full`; `android-libweida` cross-builds every package's library and
+  JNI library for the four ABIs, checks that no JNI library names a weida library, and compiles
+  every package's Java sources against API 24's `android.jar`; `publish-maven` publishes every
+  package as a jar with the natives of both Linux architectures and as an AAR.
 - weida for Erlang and Elixir (`crates/beam/weida`) is an OTP application built with rebar3:
   a NIF written in C against `weida.h` and the module `weida` on top, `:weida` from Elixir
   ([libraries/weida-beam.md](libraries/weida-beam.md)). Every NIF call tries with
@@ -498,9 +514,9 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
 
 **Not built:** the rest of weida in the C ABI (0045 §5), and a binding for any language but
 Python, JavaScript, the JVM, Erlang/Elixir, Go and Swift
-([0046](decisions/0046-how-each-language-binds-libweida.md)); `android-libweida` cross-builds
-`libweida` for arm64-v8a, armeabi-v7a, x86_64 and x86 with the NDK, API 24 and up. weida for
-the JVM is not run on an Android device or emulator, and has no AAR or Maven Central artifact.
+([0046](decisions/0046-how-each-language-binds-libweida.md)). The JVM packages are not run on
+an Android device or emulator nor by any macOS or Windows job, and are not on Maven Central
+until the owner's Central Portal account exists: `publish-maven` runs as a dry run.
 weida for Go is not run on macOS, and no tag of this repository names its module. weida for
 Swift is built and linked for iOS but not run on a device or simulator, and its XCFramework is
 not published.
