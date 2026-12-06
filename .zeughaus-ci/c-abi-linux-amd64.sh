@@ -12,8 +12,8 @@
 # release tag, which also run every C smoke, the loader stubs' C test, the
 # export check of libweida_full and the wheel's smoke in a fresh virtualenv).
 # Hands libweida, the six libweida_<p>, libweida_full (dynamic),
-# libweida_full.a and libweida.a, every header and the wheel on to the amd64
-# language jobs (build.sh, c_abi).
+# libweida_full.a, every header and the wheel on to the amd64 language jobs
+# (build.sh, c_abi).
 set -eu
 . "$CI_WORKSPACE/.zeughaus-ci/build.sh"
 cargo_env

@@ -1,22 +1,39 @@
-# weida for Swift (`crates/swift/weida`, against the C ABI `libweida`) — feature parity
+# weida for Swift (`Package.swift`, `crates/swift/weida`, against the C ABI `libweida`) — feature parity
 
 ## 1. What a row means
 
-The package is one Swift package with the module `Weida` over the C module `CWeida`, an
-XCFramework of static `libweida.a` that `build-xcframework.sh` builds
-([decisions/0046](../decisions/0046-how-each-language-binds-libweida.md)). Its API mirrors the C
-ABI: one class per handle, one method per function with the `weida_<type>_` prefix dropped and
-the rest in Swift's spelling, and `async throws` on every method that waits. Its reference is
-therefore [weida-c.md](weida-c.md): every row present there is present here unless a row below
-says otherwise, and every row absent there is absent here for the same reason. This document
-lists what the Swift surface adds or changes. Verdicts are **present** (with the test),
-**refused** (with the reason) or **absent** (with the reason); there is no "partial".
+The package is one Swift package, `Package.swift` at the repository root, with the module `Weida`
+over the C module `CWeida`, an XCFramework of the static `libweida_full.a` that
+`build-xcframework.sh` builds ([decisions/0046](../decisions/0046-how-each-language-binds-libweida.md)).
+Its API mirrors the C ABI: one class per handle, one method per function with the `weida_<type>_`
+prefix dropped and the rest in Swift's spelling, and `async throws` on every method that waits.
+Its reference is therefore [weida-c.md](weida-c.md): every row present there is present here
+unless a row below says otherwise, and every row absent there is absent here for the same
+reason. This document lists what the Swift surface adds or changes. Verdicts are **present**
+(with the test), **refused** (with the reason) or **absent** (with the reason); there is no
+"partial".
 
-The tests are swift-testing suites in `Tests/WeidaTests/`: `UnitTests.swift` (the unit tier:
-in-process transport only), `IdentityTests.swift` (the unit tier: key material in and out of an
-identity, no file or socket) and `IntegrationTests.swift` (the integration tier, run with
-`WEIDA_INTEGRATION=1`: QUIC on localhost, and identity and anchor files). Measured with Swift
-6.4 and Xcode 26.6 on macOS 26.6 on darwin-arm64 (the `swift-darwin-arm64` job on atik).
+The package's layout: the products `Weida` and one per protocol library, `Weida<P>` (MQTT,
+NATS, AMQP, NNG, ZMQ, HTTP; `<p>-swift.md` each, as they arrive: each is one line in
+`Package.swift`'s `protocols` list); the binary target `CWeida`; the target `WeidaCore`, the
+infrastructure they all share with `package` access (handles, waiting, errors, request queues,
+TLS terms, values; its `README.md` is the contract a target follows, with the survey of the
+protocol headers); the executable `WeidaCombination`, one program over every target. The
+sources are under `crates/swift/weida/` (`Sources/<target>/`, `Tests/<target>Tests/`) with
+`build-xcframework.sh`, `check.sh` (the CI's check) and `develop.sh` (the same on a
+workstation). SwiftPM at the root reads only the target directories `Package.swift` names; a
+plain `swift build` there writes `.build/` at the root, and `check.sh` builds into the cargo
+target directory's `swift/` instead.
+
+The tests are swift-testing suites. `Tests/WeidaTests/`: `UnitTests.swift` (the unit tier:
+in-process transport only), `IdentityTests.swift` (the unit tier: key material in and out of
+an identity, no file or socket) and `IntegrationTests.swift` (the integration tier, run with
+`WEIDA_INTEGRATION=1`: QUIC on localhost, and identity and anchor files). `Tests/WeidaCoreTests/`:
+`CoreTests.swift` (the unit tier: values, handles that never reach C, TLS terms built with
+libweida_mqtt's and libweida_http's builders in memory) and `WaitTests.swift` (the integration
+tier: waits, takes, results given back, cancellation, accesses and request queues over a pipe).
+Measured with Swift 6.4.2 and Xcode 27.2 on macOS 27.2 on darwin-arm64 (`develop.sh` on atik,
+and the `swift-darwin-arm64` job).
 
 ## 2. Types
 
@@ -55,7 +72,8 @@ Every handle class has `close()`, which releases its handle at once; one never c
 when its last reference goes. A call holds the handle's lock for its C call only; `close()` and
 the consuming methods take the lock too, so no call starts after the C drop returned (R5), and a
 closed or consumed object answers every call with `.closed` without calling C. Closing a handle
-ends the waits suspended on it, in any task, with `.closed`. Present;
+ends the waits suspended on it, in any task, with `.closed`. The handle is WeidaCore's `Handle`,
+shared by every target of the package. Present;
 `closingAReplierEndsAPendingAcceptWithClosed`, `aCallOnAClosedHandleIsClosed`.
 
 ## 3. Errors
@@ -73,10 +91,10 @@ argument with a NUL in it is `.inval`, where C would see it cut short. Present;
 
 | Behaviour | Verdict |
 | --- | --- |
-| No call blocks in C: every C call passes `timeout_ms = 0`, and a try or op wait that would block returns `EAGAIN` to the Swift side | present by construction (`Handle.swift`, `wait`) |
+| No call blocks in C: every C call passes `timeout_ms = 0`, and a try or op wait that would block returns `EAGAIN` to the Swift side | present by construction (WeidaCore's `Wait.swift`, shared by every target) |
 | The waiting task suspends in a `CheckedContinuation` on a one-shot `DispatchSource` read source over a duplicate of the handle's readiness descriptor (`F_DUPFD_CLOEXEC`), whose event handler cancels the source and resumes the task, which retries the call; the source's cancel handler closes the duplicate, so no source ever watches a descriptor libweida closed | present; `twoTasksAcceptingOnOneReplierBothGetARequest` and `closingAReplierEndsAPendingAcceptWithClosed` wait until their tasks are suspended on the handle |
 | Every suspension watches a duplicate of its own, so two tasks waiting on one handle both wake on news, and the one that finds nothing suspends again | present; `twoTasksAcceptingOnOneReplierBothGetARequest` |
-| Cancelling the task ends a wait with `CancellationError`, and an op is dropped, which cancels it; the runtime stays usable. A timeout is the caller's (a task group or a `Task` it cancels) | present; `aCancelledRequestEndsAndTheRuntimeStillShutsDown` |
+| Cancelling the task ends a wait after one last attempt: what that attempt yields is returned, so a reply or a request that arrived in that instant is not lost, and otherwise the wait throws `CancellationError`; an op is then dropped, which cancels it, and the runtime stays usable. A timeout is the caller's (a task group or a `Task` it cancels) | present; `aCancelledRequestEndsAndTheRuntimeStillShutsDown`, and WeidaCore's `aCancelledWaitReturnsWhatItsLastAttemptFinds`, `aCancelledWaitThatFindsNothingThrowsCancellation` |
 | Closing a handle cancels the sources of every wait suspended on it and resumes them with `.closed`, before the C drop | present; `closingAReplierEndsAPendingAcceptWithClosed` |
 | Signals and `EINTR`: no thread waits in C, so `.intr` never reaches a caller | present by construction |
 
@@ -84,13 +102,38 @@ argument with a NUL in it is `.inval`, where C would see it cut short. Present;
 
 | Row | Verdict |
 | --- | --- |
-| `CWeida.xcframework`: static `libweida.a` for macOS (arm64 and x86_64, joined with `lipo`), iOS devices (arm64) and the iOS simulator (arm64 and x86_64), each slice with `weida.h` and the module map; `build-xcframework.sh` builds each slice with `cargo rustc -p weida-c --lib --crate-type staticlib --target <t>` (not one of the manifest's crate types: as one it failed the Windows debug links on `weida.pdb`) | present; the `swift-darwin-arm64` job builds every slice on the nightly and tags, the macOS arm64 slice alone on a push |
-| The native libraries the static library needs (Security, CoreFoundation, iconv) are `linkerSettings` in `Package.swift`, read with `--print native-static-libs` | present; macOS links and runs |
+| `CWeida.xcframework`: the static `libweida_full.a`, weida and every protocol library in one archive, for macOS (arm64 and x86_64, joined with `lipo`), iOS devices (arm64) and the iOS simulator (arm64 and x86_64); `build-xcframework.sh` builds each slice with `cargo rustc -p weida-full-c --lib --crate-type staticlib --target <t>` (not one of the manifest's crate types: a third one failed the Windows debug links on the PDB) | present; the `swift-darwin-arm64` job builds every slice on the nightly and tags, the macOS arm64 slice alone on a push |
+| Every target links that one archive (README §2 rule 4 of the plans: two Rust archives in one binary collide on Rust's own symbols and on the machinery), and the linker leaves out the protocols a program does not use; what it costs is below | present; measured on iOS and macOS, 2026-12-06 |
+| The module map, `module CWeida { umbrella header "CWeida.h"; link "weida_full"; export * }`: the umbrella header includes `weida.h` and every `weida_<p>.h`, one copy of each in every slice, copied from `crates/weida-full-c/include/` once its `header.sh --verify` found every copy identical to its C crate's header (`weida_easy.h`, a C convenience layer, stays out) | present; `build-xcframework.sh`, every job run |
+| The system libraries the archive needs: `--print native-static-libs` names `-liconv -lSystem -lc -lm` for every Apple target, and `Package.swift` links iconv (WeidaCore's `linkerSettings`; libSystem, libc and libm are linked anyway); `build-xcframework.sh` fails when a slice names another list. The archive needs no framework: Security, CryptoKit and Foundation come with the Swift code that imports them | present; macOS links and runs, iOS links |
+| `Package.swift` at the repository root: one package for every product, its sources under `crates/swift/weida/` by `path:`; SwiftPM reads the target directories it names and nothing else of the repository (`swift build` and `swift test` of the unit tier take seconds once built) | present |
+| The combination: `WeidaCombination` imports every target, runs each one's part in-process and requires every library to report weida's version; `check.sh` checks that it defines `weida_version` and links no weida dynamic library, and runs it on every tier | present; `check.sh` |
+| Swift 6.2 (Xcode 26) and up, the Swift 6 language mode: `Package.swift` says `swift-tools-version: 6.2`, the oldest compiler that knows `SendableMetatype`, which WeidaCore's `Library` refines so that a library's type crosses tasks with the waits that name it | present; Swift 6.4.2 builds it |
 | macOS 13 and up | present; the tests run on darwin-arm64 |
-| iOS 16 and up, devices and the simulator | present for building and linking: the nightly and tags build the test bundle with `xcodebuild build-for-testing` for `generic/platform=iOS` and `generic/platform=iOS Simulator`, which links `libweida.a` into it; absent for running: no test runs on a device or a simulator |
+| iOS 16 and up, devices and the simulator | present for building and linking: the nightly and tags build the scheme `Weida-Package` (every target, test target and the combination) with `xcodebuild build-for-testing` for `generic/platform=iOS` and `generic/platform=iOS Simulator`, which links `libweida_full.a` into each test bundle; absent for running: no test runs on a device or a simulator |
 | The iOS slices build with nix 0.32 or later: libc 0.2.190 put `SYSPROTO_CONTROL` behind `target_os = "macos"`, and nix 0.30 and 0.31 name it in their `socket` feature for every Apple target (nix-rust/nix#2830) | present; the comment on `nix` in the workspace `Cargo.toml` says so |
-| The XCFramework is published (a release asset, a remote `binaryTarget`) | absent: it is built, not published; the package refers to `build/CWeida.xcframework` by path |
+| The XCFramework is published (a release asset, a remote `binaryTarget`) | absent: it is built, not published; `CWeida` is `build/CWeida.xcframework` by path |
 | Linux, Windows | absent: the package waits on `DispatchSource` read sources over POSIX descriptors and imports Security; no job builds it there |
+
+**The measurement** (WP-80 step 1): an app of weida alone (an executable importing `Weida`: an
+in-process request and its reply, an identity generated and its certificates read), built by
+Xcode 27.2 as a Release build (`xcodebuild build -configuration Release`, with
+`DEAD_CODE_STRIPPING=YES`, Xcode's default) over the package's `WeidaCore` and `Weida`, once
+against an XCFramework of `libweida.a` and once against one of `libweida_full.a`, the program
+unchanged:
+
+| Platform | with `libweida.a` | with `libweida_full.a` | difference |
+| --- | --- | --- | --- |
+| iOS devices, arm64 (`generic/platform=iOS`) | 6,664,320 B (6.36 MiB) | 6,888,896 B (6.57 MiB) | +224,576 B (0.21 MiB, 3.4 %) |
+| macOS, arm64 | 6,749,952 B (6.44 MiB) | 6,976,128 B (6.65 MiB) | +226,176 B (0.22 MiB, 3.4 %) |
+
+The Release executables carry no symbol table left to strip: `strip` leaves the iOS ones as they
+are and the macOS ones within 24 B. The archives themselves: `libweida.a` 47,963,128 B and
+`libweida_full.a` 75,296,448 B for aarch64-apple-ios, 48,175,160 B and 75,320,392 B for
+aarch64-apple-darwin. The default of the plans stands: every target links the one archive. The
+alternative (`Weida` over an XCFramework of `libweida.a`, the protocol targets over another of
+`libweida_full.a`, two binary targets that no program may link together) would save an app of
+weida alone about 0.21 MiB.
 
 ## 6. What is not mapped
 
@@ -163,9 +206,11 @@ The C ABI's *swarm* area is absent here: `weida_runtime_swarm`, `weida_swarm`,
 
 ## 7. Sources
 
-`crates/swift/weida/` (`Package.swift`, `build-xcframework.sh`, `Sources/Weida/` with
-`Errors.swift`, `Handle.swift`, `Runtime.swift`, `ReqRep.swift`, `KeyMaterial.swift`,
-`Tests/WeidaTests/`); `crates/weida-c/Cargo.toml`; `.zeughaus-ci/swift-darwin-arm64.sh`;
-[weida-c.md](weida-c.md); [docs/c/](../c/README.md);
-[decisions/0046](../decisions/0046-how-each-language-binds-libweida.md),
-[decisions/0047](../decisions/0047-key-material-in-the-language-packages.md).
+`Package.swift` at the repository root; `crates/swift/weida/` (`build-xcframework.sh`, `check.sh`,
+`develop.sh`, `Sources/WeidaCore/` with its `README.md`, `Sources/Weida/` with `Library.swift`,
+`Errors.swift`, `Runtime.swift`, `ReqRep.swift`, `Sources/WeidaCombination/`,
+`Tests/WeidaCoreTests/`, `Tests/WeidaTests/`); `crates/weida-full-c/` (`Cargo.toml`, `include/`,
+`header.sh`); `.zeughaus-ci/swift-darwin-arm64.sh`; [weida-c.md](weida-c.md);
+[docs/c/](../c/README.md); [decisions/0046](../decisions/0046-how-each-language-binds-libweida.md),
+[decisions/0047](../decisions/0047-key-material-in-the-language-packages.md),
+[decisions/0049](../decisions/0049-protocol-libraries-in-every-language.md).

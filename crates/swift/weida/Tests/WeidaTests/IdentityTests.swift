@@ -5,6 +5,7 @@ import CryptoKit
 import Foundation
 import Security
 import Testing
+import WeidaCore
 
 @testable import Weida
 
@@ -44,7 +45,7 @@ import Testing
     let pkcs1 = try #require(Data(base64Encoded: rsaPKCS1))
     let pkcs8 = try #require(Data(base64Encoded: rsaPKCS8))
     let key = try secKey(pkcs1, type: kSecAttrKeyTypeRSA)
-    let pem = String(decoding: try pkcs8PEM(key), as: UTF8.self)
+    let pem = String(decoding: try Lib.pkcs8PEM(key), as: UTF8.self)
     #expect(try block("PRIVATE KEY", in: pem) == pkcs8)
 }
 

@@ -11,6 +11,7 @@
 
 import CWeida
 import Foundation
+import WeidaCore
 
 /// The version of the linked libweida, e.g. "0.1.0-alpha.11-dev".
 public var version: String {
@@ -81,9 +82,7 @@ public final class Runtime: Sendable {
         var op: OpaquePointer?
         try handle.consume { try check(weida_runtime_shutdown($0, &op)) }
         defer { weida_runtime_shutdown_op_drop(op) }
-        _ = try await wait(owner: nil) { _ in
-            try descriptor { weida_runtime_shutdown_op_fd(op, $0) }
-        } attempt: {
+        _ = try await Lib.wait(owner: nil, fd: { _, fd in weida_runtime_shutdown_op_fd(op, fd) }) {
             try pending(weida_runtime_shutdown_op_wait(op, 0))
         }
     }
@@ -107,15 +106,13 @@ public final class Listener: Sendable {
     /// are copied.
     public func bindQUIC(_ addr: String, tls: ServerTLS) async throws -> Binding {
         var op: OpaquePointer?
-        try withCString(addr) { caddr in
+        try Lib.withCString(addr) { caddr in
             try handle.call { l in
                 try tls.handle.call { try check(weida_listener_bind_quic(l, caddr, $0, &op)) }
             }
         }
         defer { weida_listener_bind_quic_op_drop(op) }
-        let out: OpaquePointer = try await wait(owner: handle) { _ in
-            try descriptor { weida_listener_bind_quic_op_fd(op, $0) }
-        } attempt: {
+        let out: OpaquePointer = try await Lib.wait(owner: handle, fd: { _, fd in weida_listener_bind_quic_op_fd(op, fd) }) {
             var out: OpaquePointer?
             return try pending(weida_listener_bind_quic_op_wait(op, 0, &out)).map { _ in out! }
         }
@@ -126,7 +123,7 @@ public final class Listener: Sendable {
     /// reaches it at `weida+inproc://<bus>/<path>`.
     public func bindInproc(_ bus: String) throws -> LocalBinding {
         var out: OpaquePointer?
-        try withCString(bus) { cbus in
+        try Lib.withCString(bus) { cbus in
             try handle.call { try check(weida_listener_bind_inproc($0, cbus, &out)) }
         }
         return LocalBinding(out)
@@ -136,7 +133,7 @@ public final class Listener: Sendable {
     /// `.invalidEndpointPath` or `.alreadyRegistered`.
     public func replier(_ path: String) throws -> Replier {
         var out: OpaquePointer?
-        try withCString(path) { cpath in
+        try Lib.withCString(path) { cpath in
             try handle.call { try check(weida_listener_replier($0, cpath, &out)) }
         }
         return Replier(out)
@@ -210,7 +207,7 @@ public final class Trust: Sendable {
     /// `.invalidFingerprint`.
     @discardableResult
     public func addPin(_ fingerprint: String) throws -> Trust {
-        try withCString(fingerprint) { fp in
+        try Lib.withCString(fingerprint) { fp in
             try handle.call { try check(weida_trust_add_pin($0, fp)) }
         }
         return self
@@ -235,10 +232,7 @@ public final class Trust: Sendable {
     /// `addAnchor(_:)`. No certificate is `.inval`.
     @discardableResult
     public func addAnchor(_ certificates: [SecCertificate]) throws -> Trust {
-        if certificates.isEmpty {
-            throw WeidaError(.inval, "no anchor certificate")
-        }
-        return try addAnchor(pemEncode(certificates))
+        try addAnchor(Lib.anchorsPEM(certificates))
     }
 
     /// Adds the certificate authorities in the PEM file at `file`. The path
@@ -247,7 +241,7 @@ public final class Trust: Sendable {
     /// not a file URL is `.inval`.
     @discardableResult
     public func addAnchor(file: URL) throws -> Trust {
-        try withPath(file) { path in
+        try Lib.withFilePath(file) { path in
             try handle.call { try check(weida_trust_add_anchor_file($0, path)) }
         }
         return self
@@ -280,14 +274,9 @@ public final class Identity: Sendable {
     /// certificate as an anchor can then verify the host it dialled. No
     /// name is `generate()`.
     public static func generate(for names: [String]) throws -> Identity {
-        if names.contains(where: { $0.utf8.contains(0) }) {
-            throw WeidaError(.inval, "a name holds a NUL byte")
-        }
-        let cnames = names.map { strdup($0) }
-        defer { cnames.forEach { free($0) } }
         var out: OpaquePointer?
-        try cnames.map { UnsafePointer($0) }.withUnsafeBufferPointer {
-            try check(weida_identity_generate_for($0.baseAddress, $0.count, &out))
+        try Lib.withCStrings(names, argument: "a name") {
+            try check(weida_identity_generate_for($0, $1, &out))
         }
         return Identity(out)
     }
@@ -312,7 +301,7 @@ public final class Identity: Sendable {
     /// getters, a bind or a dial).
     public convenience init(pemFile: URL) throws {
         var out: OpaquePointer?
-        try withPath(pemFile) { try check(weida_identity_from_pem_file($0, &out)) }
+        try Lib.withFilePath(pemFile) { try check(weida_identity_from_pem_file($0, &out)) }
         self.init(out)
     }
 
@@ -321,8 +310,8 @@ public final class Identity: Sendable {
     /// first use.
     public convenience init(pemCertificateFile: URL, keyFile: URL) throws {
         var out: OpaquePointer?
-        try withPath(pemCertificateFile) { cert in
-            try withPath(keyFile) { key in
+        try Lib.withFilePath(pemCertificateFile) { cert in
+            try Lib.withFilePath(keyFile) { key in
                 try check(weida_identity_from_pem_files(cert, key, &out))
             }
         }
@@ -335,12 +324,9 @@ public final class Identity: Sendable {
     /// such as one in the Secure Enclave, is `.inval`: weida takes the
     /// key's bytes (docs/decisions/0047, case 2).
     public convenience init(certificates: [SecCertificate], privateKey: SecKey) throws {
-        if certificates.isEmpty {
-            throw WeidaError(.inval, "no certificate")
-        }
-        var key = try pkcs8PEM(privateKey)
-        defer { key.resetBytes(in: 0..<key.count) }
-        try self.init(pemCertificate: pemEncode(certificates), pemKey: key)
+        var pem = try Lib.identityPEM(.certificates(certificates, privateKey: privateKey))
+        defer { pem.key.resetBytes(in: 0..<pem.key.count) }
+        try self.init(pemCertificate: pem.chain, pemKey: pem.key)
     }
 
     /// The identity's public-key fingerprint, "sha256:" text; `.tls` when
@@ -373,7 +359,7 @@ public final class Identity: Sendable {
     /// The certificate chain, leaf first, parsed from `certificatePEM()`. A
     /// certificate that does not parse is `.tls`.
     public func certificates() throws -> [SecCertificate] {
-        try pemCertificates(certificatePEM())
+        try Lib.pemCertificates(certificatePEM())
     }
 
     /// Copies the PEM `get` writes into a Data and drops it, which wipes it.
@@ -450,18 +436,5 @@ public final class ServerTLS: Sendable {
     /// Releases the terms.
     public func close() {
         handle.close()
-    }
-}
-
-/// Runs `body` with the file system path of the file URL `url`.
-private func withPath<T>(_ url: URL, _ body: (UnsafePointer<CChar>) throws -> T) throws -> T {
-    guard url.isFileURL else {
-        throw WeidaError(.inval, "\(url) is not a file URL")
-    }
-    return try url.withUnsafeFileSystemRepresentation { path in
-        guard let path else {
-            throw WeidaError(.inval, "\(url) has no file system representation")
-        }
-        return try body(path)
     }
 }

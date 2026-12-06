@@ -136,11 +136,10 @@ native_build() {
     step cargo build --release --locked "$@"
 }
 
-# libweida_full.a, the only static archive Go and Swift need, and libweida.a
-# for as long as the Swift package links it.
+# libweida_full.a, the only static archive Go and Swift link (the Swift job
+# builds its own Apple slices).
 native_static() {
     step cargo rustc --release --locked -p weida-full-c --lib --crate-type staticlib
-    step cargo rustc --release --locked -p weida-c --lib --crate-type staticlib
 }
 
 # libweida_full.a as the Go module links and publishes it: the built archive
@@ -162,9 +161,8 @@ go_static() {
 # handed on in $CI_OUTPUT for the language jobs:
 #   lib/         every dynamic library (libweida, libweida_<p> for p in
 #                mqtt nats amqp nng zmq http, libweida_full)
-#   lib-static/  libweida_full.a and libweida.a (the names differ, so one -L
-#                serves, and a -L to lib/ cannot pick a static one);
-#                libweida_full.a without its LTO sections (go_static)
+#   lib-static/  libweida_full.a without its LTO sections (go_static), apart
+#                from lib/ so that a -L to lib/ cannot pick a static library
 #   include/     every header (weida.h, weida_easy.h, weida_<p>.h)
 #   wheels/      one wheel per Python distribution (python_dists)
 # The python-linux- jobs retag the wheel manylinux and install it, the js-,
@@ -199,7 +197,6 @@ c_abi() {
         cp "$CARGO_TARGET_DIR/release/lib$n.$ext" "$CI_OUTPUT/lib/"
     done
     go_static "$CARGO_TARGET_DIR/release/libweida_full.a" "$CI_OUTPUT/lib-static/libweida_full.a"
-    cp "$CARGO_TARGET_DIR/release/libweida.a" "$CI_OUTPUT/lib-static/"
     # libweida_full's include/ holds a verified copy of every header.
     cp crates/weida-full-c/include/*.h "$CI_OUTPUT/include/"
     echo "== hand-off in $CI_OUTPUT"
