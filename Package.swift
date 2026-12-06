@@ -41,7 +41,7 @@ let protocols: [String] = [
     "MQTT",
     // "NATS",
     // "AMQP",
-    // "NNG",
+    "NNG",
     // "ZMQ",
     // "HTTP",
 ]
