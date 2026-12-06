@@ -17,7 +17,9 @@ import Testing
 import WeidaTestSupport
 import WeidaZMQ
 
-@Suite(.enabled(if: integration && ProcessInfo.processInfo.environment["WEIDA_ZMQ_COST"] == "1"))
+/// One measurement at a time: swift-testing runs the cases of a test at
+/// once otherwise, and they would measure each other.
+@Suite(.serialized, .enabled(if: integration && ProcessInfo.processInfo.environment["WEIDA_ZMQ_COST"] == "1"))
 struct RoundTripCost {
     @Test(arguments: ["inproc", "tcp"], [0, 1024])
     func roundTrip(transport: String, size: Int) async throws {

@@ -11,7 +11,11 @@
 // command WEIDA_ZMQ_PYTHON names (words split on spaces), else `uv run
 // --offline --no-project --with pyzmq python`, which answers from uv's cache
 // only, so a run never downloads. Where neither imports zmq, every test here
-// is skipped, naming the command that makes one available.
+// is skipped, naming the command that makes one available. A subprocess is
+// macOS's (Foundation has no Process on iOS), so the file is compiled for
+// macOS only.
+
+#if os(macOS)
 
 import Foundation
 import Testing
@@ -420,3 +424,5 @@ struct InteropTests {
         try await peer.close()
     }
 }
+
+#endif
