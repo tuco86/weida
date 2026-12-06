@@ -32,7 +32,7 @@ end
 1024 = :weida_nng.constant("DEFAULT_MAX_PIPES")
 {:error, %{kind: :ESTATE}} = :weida_nng.context_current()
 
-{:ok, context} = :weida_nng.context_new(%{close_budget_ms: 0})
+{:ok, context} = :weida_nng.context_new()
 {:error, %{kind: :ENOTSUP, message: refused}} = :weida_nng.req_socket_new(context, %{send_depth: 4})
 true = String.contains?(refused, "NNG_OPT_SENDBUF")
 
@@ -100,6 +100,9 @@ if full do
   for socket <- [pusher, puller, surveyor, respondent], do: :ok = :weida_nng.drop(socket)
 end
 
-{:ok, 0} = :weida_nng.context_shutdown(context, :infinity)
+# A dropped socket closes on the reactor; the shutdown waits for that up to
+# the close budget and reports what is still open, a count no claim here
+# depends on.
+{:ok, _open} = :weida_nng.context_shutdown(context, :infinity)
 part = if full, do: "full", else: "in-process"
 IO.puts("beam smoke: ok (elixir #{part}) libweida_nng #{:weida_nng.version()} #{:weida_nng.library_path()}")

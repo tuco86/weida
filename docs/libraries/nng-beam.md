@@ -132,8 +132,9 @@ or listen's 'EPEERAUTH' carries `cause => Reason`. The end is
 socket was dropped (the queue is attached to the socket). One queue per socket: a second is
 'ESTATE'. Tests: `weida_nng_pipes_io_tests`.
 
-A handle no later code uses may be collected, and a collected socket is closed like a dropped
-one; the tests hold their sockets until they end (`test/weida_nng_io.erl`, `held/1`).
+A socket, like every handle, is dropped when the collector frees its last term
+([weida-beam.md](weida-beam.md) §2), the queue attached to it with it; the tests hold their
+handles until they end (`test/weida_nng_io.erl`, `held/1`).
 
 ## 6. Options
 
