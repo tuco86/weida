@@ -9,6 +9,7 @@ package internal
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -106,6 +107,51 @@ func TestClosingTheHandleEndsAParkedTakeWithClosed(t *testing.T) {
 	p.h.Close()
 	if _, err := testkit.Await(got); codeOf(err) != ECLOSED {
 		t.Errorf("a parked take after Close: %v", err)
+	}
+}
+
+func TestClosingTheHandleWhileAWaitAttemptsDoesNotDeadlock(t *testing.T) {
+	// Close holds the handle's write lock while it ends the parks; a wait
+	// woken in that instant is inside its attempt, holding its descriptor
+	// in raw.Read, on its way to the read lock. Close must not wait for
+	// that attempt (closing the descriptor waits for the I/O in flight on
+	// it) while it holds the lock.
+	p := newPipe(t)
+	entered, proceed := make(chan struct{}), make(chan struct{})
+	var attempts atomic.Int32
+	got := testkit.Async(func() (struct{}, error) {
+		return struct{}{}, testLib.Wait(t.Context(), &p.h,
+			func(out *int64, e *Record) int { return p.fd(nil, out, e) },
+			func(e *Record) int {
+				// The second attempt is the first inside the park.
+				if attempts.Add(1) == 2 {
+					close(entered)
+					<-proceed
+				}
+				return p.h.Call(func(ptr unsafe.Pointer) int {
+					_, rc := p.take(ptr, e)
+					return rc
+				})
+			})
+	})
+	<-entered
+	closed := testkit.Async(func() (struct{}, error) { return struct{}{}, p.h.Close() })
+	// Let the attempt go on once Close holds the write lock, or is done.
+	for {
+		if !p.h.mu.TryRLock() {
+			break
+		}
+		done := p.h.closed
+		p.h.mu.RUnlock()
+		if done {
+			break
+		}
+		runtime.Gosched()
+	}
+	close(proceed)
+	testkit.Must(testkit.Await(closed))(t)
+	if _, err := testkit.Await(got); codeOf(err) != ECLOSED {
+		t.Errorf("a wait whose handle closed while it attempted: %v", err)
 	}
 }
 
