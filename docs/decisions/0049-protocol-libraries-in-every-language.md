@@ -485,6 +485,142 @@ Taken under the run policy (§4.5 rule 6) while WP-60 was built:
     `weida_native_full`, two `libweida_full`, is 14.13 MiB
     ([crates/beam/shared/README.md](../../crates/beam/shared/README.md), "Publishing").
 
+### 4.11 What the Go wave decided
+
+Taken under the run policy (§4.5 rule 6) while WP-70 was built:
+
+1. **One module, one package per library, every package linking `libweida_full.a`.** The module
+   `git.doodleshnookie.net/tuco86/weida/crates/go/weida` holds the root package `weida` and the
+   packages `mqtt`, `amqp`, `nats`, `nng`, `zmq` and `http`; each package's cgo preamble names
+   `-lweida_full` and the platform's system libraries, and the linker takes each member of the
+   archive once however many of the packages a binary imports (`cmd/weida-combination` imports
+   all seven, and the CI checks it defines `weida_version` once). §4.2 rule 4 was kept after
+   measuring what it costs: a binary of weida alone (`cmd/weida-smoke`, stripped) grows by
+   0.21 MiB with `libweida_full.a` in place of `libweida.a` on linux-amd64, 0.19 MiB on
+   linux-arm64 and 0.28 MiB on darwin-arm64, 1.4 to 1.8 %
+   ([libraries/weida-go.md](../libraries/weida-go.md) §5). Reason: two Rust archives in one
+   binary collide (§4.2 rule 4), and the owner's answer 1 (§4.4) leaves Go no standalone
+   protocol package, so every package is glue over the one archive and they share one module,
+   one module tag and one set of release archives; the alternative, weida on `libweida.a` and a
+   build tag switching it to the full archive, which every protocol package would require,
+   would save a program of weida alone about 0.2 MiB.
+2. **The headers and their generated wrappers are inside the module.** `include/` holds a copy
+   of `weida.h` and of every `weida_<p>.h`, the `go_<name>` wrappers generated from each
+   (`weida_go.h`, `weida_<p>_go.h`: each calls its C function with `timeout_ms = 0`, then copies
+   the thread-local record of a failure in the same cgo call, every out-value read in a
+   statement after the call) and the hand-written `weida_go_core.h`. `go run ./internal/gen`
+   writes them from the C crates' headers, and `go run ./internal/gen -verify`, which the CI
+   runs, fails on a stale, missing or stray file. Reason: a fetched module sees only its own
+   tree, so headers outside it, as `../../weida-c/include` was before the wave, would not
+   build; a goroutine may move to another OS thread between two cgo calls, so the record is read
+   in the call that failed; and gcc on x86-64 evaluates an argument list in an order of its own
+   (the JavaScript wave's finding).
+3. **`internal/` is the one shared layer.** `crates/go/weida/internal` holds what the root and
+   every protocol package use, with its `README.md` as the package contract and the survey of
+   every protocol header's shapes: the handle (a read lock for each C call, the write lock for
+   `Close` and a consuming call, `runtime.AddCleanup` releasing a handle never closed, `Attach`,
+   `GiveBack`); the waits (`Library.Wait`, `Try`, `Take`: on `EAGAIN` a park in Go's netpoller on
+   a duplicate of the handle's descriptor, one per waiting goroutine, and after the context ends
+   one last attempt, whose result is returned when it succeeded); the request queues
+   (`Queue.Serve`, an `iter.Seq2` of requests the caller answers, `Fail` recording a refusal's
+   cause and `Cause` reading it back); `Library.Access` for a plain call that answers `EAGAIN`
+   while an op of the package holds the handle (`Handle.OpStarted`; zmq's sockets and amqp's
+   links, B-402 in [BACKLOG.md](../BACKLOG.md)); the client TLS terms with the PEM helpers; the
+   values crossing cgo; and `testkit` for the tests. Reason: §4.2 rule 3 for Go, one source of
+   each shared piece, built before the fan-out so that no protocol package wrote its own; a Go
+   `internal/` package is importable only inside its module, so none of it becomes public API,
+   and no protocol package imports the root package for it.
+4. **One surface: every waiting method takes a `context.Context` first and blocks its
+   goroutine.** No C call blocks; a wait parks in the netpoller, and no package runs a waiter
+   thread. When the context ends the method attempts once more and returns that attempt's result
+   when it succeeded, the context's error otherwise, and drops its op, so a receive that gives up
+   loses nothing: its take stays in flight in the library for the next one. Where the library
+   has a deadline of its own (a NATS request's window, libzmq's `ZMQ_RCVTIMEO`), it stays an
+   argument or an option beside the caller's context. Reason: a blocked goroutine is Go's
+   future, so one surface serves what Python splits into asyncio and `sync`; the netpoller
+   already watches descriptors, so the waiter thread of each JavaScript and JVM package (§4.8
+   item 5, §4.9 item 9) has no counterpart; and the context is Go's one cancellation idiom.
+5. **The library's callbacks are iterators of requests the caller answers.** MQTT's
+   authenticator, NATS's signers and NNG's pipe-event gate are a queue the caller ranges over
+   (`Requests(ctx)`, `Serve(ctx)`) in a goroutine of its own and passes to the connect or the
+   socket, so the queue is served while the operation that needs it waits; a request is answered
+   in the loop body or from another goroutine. A loop that breaks or returns holding an
+   unanswered request, panics, or whose context ends closes the queue, which refuses that request
+   and every later one, and the failure's `Cause` says why (`ErrAuthenticatorStopped`,
+   `ErrSignerPanicked`, the context's cause). Reason: a callback inside a wait would run on the
+   waiting goroutine; an iterator lets the answer come from a goroutine that blocks or
+   delegates, as BEAM's process does (§4.10 item 6), and a queue whose answering side is gone
+   must refuse rather than admit.
+6. **One `*Error` per package, `Kind` the Python class name.** A protocol package's failure is
+   an `*Error` with `Code` (the library's R9 code), `Kind` (the name of the Python package's
+   exception class for the failure), the library's message and the thread-local record's fields;
+   `errors.Is` matches it against one sentinel per code (`ErrClosed`, `ErrInval`, ...) and against
+   its `Kind`, so `errors.Is(err, http.KindReset)` is Python's `except Reset`. The root package
+   keeps [0046](0046-how-each-language-binds-libweida.md)'s `*Error` with its R9 code and the
+   sentinels. A caller's own wait giving up is not an `*Error`: the method returns the context's
+   error (`context.Canceled`, `context.DeadlineExceeded`) where Python raises `Timeout`. Reason:
+   §4.8 item 4 and §4.9 item 7 for Go, where errors are values matched with `errors.Is`; and
+   every Go API returns the context's own error when the context ends.
+7. **Options are structs whose zero value is the default.** Python's keyword arguments are the
+   fields of a struct (`ConnectOptions`, `SocketOptions`, `ClientOptions`, ...; ZeroMQ's socket
+   options are a map keyed by libzmq's names, as its option table is) whose zero value is the
+   library's default; a pointer or a negative value says what zero cannot where 0 is a value of
+   its own (`KeepAlive`, `RecvMaxSize`, an idle timeout), and `Validate()` and every constructor
+   build the options in the library and run its own validation before anything is dialled, so a
+   refusal is the library's, naming the option. Reason: a struct literal is Go's form of keyword
+   arguments, and it cannot run code at construction, where Python validates; the library's
+   validation keeps one judge of what is valid.
+8. **`Close` releases at once and ends the waits; a protocol's goodbye is a method of its own.**
+   `Close() error` on every handle type releases the handle without waiting on a peer and ends
+   every wait parked on it, in any goroutine, with `ErrClosed`, a wait on an operation started on
+   it included (a NATS request or lame duck notice on a closed connection); the orderly end is
+   `Shutdown(ctx)` for AMQP, NATS and the HTTP server, MQTT's `Disconnect` and NNG's
+   `CloseSocket` (`nng_close`), and a ZeroMQ socket's `Close` is `zmq_close`, ending a parked call
+   with `ErrNotSock`. Reason: as §4.9 item 6, a deferred `Close` must not block on a peer; on
+   B-403 the Go packages take the side of JavaScript and the JVM, and the item stays open for
+   Python and BEAM.
+9. **The archive's LLVM bitcode is stripped before it is handed on.** `build.sh`'s `go_static`
+   removes `.llvmbc`, `.llvmcmd`, the LTO sections and the embedded linker options from
+   `libweida_full.a` with the platform's GNU objcopy before the c-abi jobs hand it on in
+   `lib-static/`; the go jobs check the module against that archive, and a release ships it.
+   Reason: Go 1.27 refuses a `#cgo -L` directory inside the build (the consumer's module, the
+   module cache) that holds an archive with such sections (`checkLinkerFlags`), which is where
+   `weida-fetch` puts the archive; the objects of Rust's standard library carry LLVM bitcode,
+   which only LTO reads, and removing it takes 2.2 MiB from each Linux archive.
+10. **The release: archives as forge release assets, their checksums pinned in the module.** For
+    a `v<version>` tag, `publish-go` puts `libweida_full-linux-amd64.a.gz` and
+    `libweida_full-linux-arm64.a.gz` (gzip with no name or time in its header, so one archive
+    gives one asset) and `SHA256SUMS.txt` on the forge release of that tag and pushes the module
+    tag last. The Go module pins its release archives by the checksums in
+    `internal/archive/SHA256SUMS` on a commit the publish job makes on top of the release commit,
+    named only by the module tag `crates/go/weida/v<version>`: the archives are built after the
+    release commit, `main` carries only the release commit and the `-dev` bump, and Go's module
+    checks then verify the pin. Before uploading anything the job builds and runs a consumer with
+    no Rust against the pin commit served as a module proxy; a rerun never changes what a module
+    tag on the forge pins, and a manual run is the dry run. Reason: checksums kept only as a
+    release asset would come from the same server as the archives, where `go.sum` (and the
+    checksum database for a public module) verify the module's own content; and the archives,
+    105 and 107 MB, cannot be in the module: GitHub, where the repository's public copy lives,
+    takes no file over 100 MB.
+11. **`go generate` runs in the consumer's module.** A consumer puts
+    `//go:generate go run git.doodleshnookie.net/tuco86/weida/crates/go/weida/cmd/weida-fetch` in a
+    package of its own module; `go generate` then downloads the archive of the module version its
+    `go.mod` requires, checks it against the checksum that version pins before decompressing it,
+    and writes it beside that package with a cgo file whose `-L` makes every program importing
+    the package link it, so `go build` needs no Rust. Reason: Go never runs a `go:generate`
+    directive of a dependency and keeps its module cache read-only, so the archive cannot go
+    beside the module's own packages.
+12. **Archives for Linux only, and a private forge repository.** No job builds
+    `libweida_full.a` for macOS or Windows (§4.4 answer 7), so a release carries the two Linux
+    archives and `weida-fetch` says so on another platform; macOS builds from the workspace by
+    hand (`develop.sh`), and a Mach-O archive would also need its `__LLVM,__bitcode` removed, which
+    GNU objcopy cannot do and Xcode's `bitcode_strip` failed to do on the archive. The repository
+    `tuco86/weida` on the forge is private, the owner's decision, so the module and its archives
+    need credentials: `go get` git credentials for the forge and `GOPRIVATE`, `weida-fetch` a
+    token in `WEIDA_FETCH_TOKEN`. A public Go release takes a further owner decision: make the
+    forge repository public, or publish the module from GitHub, which changes its path
+    ([libraries/weida-go.md](../libraries/weida-go.md) §5).
+
 ## 5. Follow-ups
 
 The work packages of `plans/protocol-libraries/` (deleted when the work is done):
