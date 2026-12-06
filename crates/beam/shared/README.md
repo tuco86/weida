@@ -10,11 +10,14 @@ application itself; the Erlang infrastructure the applications share is the appl
 | `c_src/shared.c` | the NIF's load callback (`shared_load`, `SHARED_INIT`), the functions every NIF module has (`version/0`, `strerror/1`, `library_path/0`, `load_error/0`), the error term (`error_tuple`, `fail`, `closed`, `code_term`) and the value conversions |
 | `c_src/waiting.c` | the handle resource (`ok_handle`, `new_handle`, `handle_arg`, `lock_live`, `lock_all`, `take_ptr`), `drop/1`, and waiting: `select/3`, `select_cancel/2`, `keep/2`, `take_kept/1` |
 | `tools/kinds.escript` | the generator of a NIF's kind tables (below) |
+| `tools/package_config.escript` | a package's `rebar.config`: the application's own, its weida dependencies pinned to the package's version, no test profile (`stage.sh`) |
 | `tools.sh` | what the scripts share: the workspace version, the application list in check order, the platform, the NIF compile's host flags |
 | `build.sh` | the native part of an application: `priv/<platform>/`, built from `$WEIDA_LIB_DIR`, or the prebuilt one without it |
 | `prebuilt.sh` | the check an installed package runs instead of a build: `priv/<platform>/` is there; a package's `c_src/build.sh` |
 | `stage.sh` | an application as its package holds it (Prebuilt NIFs, below) |
 | `package.sh` | an application as its package, compiled without `WEIDA_LIB_DIR` in a fresh directory, with its smoke |
+| `publish.sh` | the Hex packages of every application: built, checked, listed, installed with their smokes, and published for a release (Publishing, below; `publish.sh <dry-run\|publish> <out-dir> <input-dir>...`, called by `.zeughaus-ci/publish-hex.sh`) |
+| `hex/` | `weida_hex`, `publish.sh`'s tool over hex_core (Hex's own library, pinned in `hex/rebar.lock`): builds and checks a package's tarball, unpacks it, asks hex.pm for a release, publishes; a rebar3 project of its own, never an application of the contract |
 | `check.sh` | the CI's check of every application by the contract below (`check.sh <default\|ci> <lib-dir> [<out-dir>]`, called by `beam_check` of `.zeughaus-ci/build.sh`) |
 | `combine.sh` | the combination: every application in one `lib/` directory, each application's `combination/<app>_combination.erl` |
 | `combination/` | the combination's second consumer of a library (`weida_consumer`, a NIF that opens a library by path as a stub does and reads its records, lists what the node maps, runs a program); built by `combine.sh`, never packaged |
@@ -58,9 +61,10 @@ for ..." at every multiple of the expected time; waits pass `infinity` or go thr
 
 **Handing on.** Each `beam-linux-*` job hands each application's natives on as
 `$CI_OUTPUT/beam/<app>/priv/<platform>/` (`linux-amd64`, `linux-arm64`): the NIF `<nif>.so` and
-its library `lib<library>.so`. A `publish-hex` job (phase C) reads both as
+its library `lib<library>.so`, stripped of their symbol tables (`beam_check` of
+`.zeughaus-ci/build.sh`; the dynamic symbols stay). The `publish-hex` job reads both as
 `$CI_INPUTS/beam-linux-<arch>/beam/<app>/priv/<platform>/`, puts them into one `priv/` per
-application, and stages and publishes each (`stage.sh`).
+application, and stages and publishes each (Publishing, below).
 
 **Versions.** Every application's version is the workspace version, computed when rebar3
 compiles it (`version.sh`), so no version is committed and a version commit touches only
@@ -102,10 +106,46 @@ An application's natives live in `priv/<platform>/` (`weida_core_loader:platform
 `linux-amd64`, `linux-arm64`, `darwin-arm64`), so one package carries every platform. `build.sh`
 builds them when `WEIDA_LIB_DIR` is set (development, the CI) and otherwise takes the prebuilt
 ones (`prebuilt.sh`), failing with the platforms the package carries when this one is missing.
-`stage.sh` writes the package: `src/` with the version written in, `include/`, `rebar.config`,
-`README.md`, `priv/` (links followed) and `prebuilt.sh` as `c_src/build.sh`, so an installed
-package needs no Rust and no C compiler. `package.sh` proves it per application on the ci tier.
-That staged layout is what the Hex packages carry (phase C).
+`stage.sh` writes the package: `src/` with the version written in, `include/`, `rebar.config`
+(`tools/package_config.escript`), `README.md`, `priv/` (links followed; or the `priv/` its third
+argument names) and `prebuilt.sh` as `c_src/build.sh`, so an installed package needs no Rust and
+no C compiler. `package.sh` proves it per application on the ci tier. That staged layout is what
+the Hex packages carry.
+
+## Publishing
+
+Every application is one Hex package of its own name, published by the `publish-hex` job
+(`.zeughaus-ci/publish-hex.sh`, channel `release`, after crates.io's `publish` and both
+`beam-linux-*` jobs) through `publish.sh`; no script names an application.
+
+- **Order** is the check order (`weida_core`, `weida_native_full`, the protocol applications by
+  name, `weida`), so a release that stops halfway leaves what it published installable.
+- **Natives.** A package with natives carries `priv/linux-amd64/` and `priv/linux-arm64/`, each
+  from the job that built it: no job hands on darwin-arm64 (macOS runs by hand only), so the
+  packages carry no macOS natives and an installed package on macOS fails `prebuilt.sh`, naming
+  the platforms it carries. `weida_core` has no natives.
+- **Metadata** comes from the staged `.app.src`: name, version (the workspace version),
+  description, licenses (`["MIT", "Apache-2.0"]`, Hex's list of SPDX identifiers for the
+  workspace's `MIT OR Apache-2.0`), links. The requirements are the applications of
+  `applications` that are applications of this directory, each at exactly the package's version
+  (the loader rule takes `weida_native_full` at exactly its own version only): `weida_core`
+  everywhere but in `weida_core`; `weida_native_full`, which `optional_applications` names,
+  optional. The package's `rebar.config` pins the same dependencies.
+- **Checks before anything is published.** `weida_hex` builds each tarball over hex_core,
+  refuses one without a description, without a license or with a license that is no SPDX
+  identifier, or over hex.pm's 16 MiB, unpacks it again and compares its metadata and every file,
+  and lists the metadata and every file with its size. `publish.sh` then installs every tarball as
+  Hex does: unpacked into a fresh directory, its weida dependencies those unpacked tarballs,
+  compiled without `WEIDA_LIB_DIR`, and its `smoke.exs` run, both parts, with a reduced `PATH`.
+- **Dry run.** A manual run of `publish-hex` (`run_jobs`) does all of that and publishes nothing;
+  the tarballs are its output (`hex/`). `publish.sh dry-run <out-dir> <input-dir>` runs it here
+  from any `<input-dir>/beam/<app>/priv/<platform>/`.
+- **Release.** For a `v*` tag matching the workspace version (never a `-dev` one) it publishes
+  each tarball hex.pm does not have at that version yet, so a rerun is safe, with the API key
+  `HEX_API_KEY`; without the secret the job fails, naming it. The key belongs to a hex.pm user
+  with the `api:write` permission; it lives in
+  `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and is granted to `tag v*` in the
+  CI's `ci.toml`. The first publish of a name makes that user its owner.
 
 ## Kind tables
 

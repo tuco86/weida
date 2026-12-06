@@ -449,11 +449,18 @@ jvm_check() {
 # application as its package in a fresh directory, then the combination of
 # all of them), so a new application needs no job edit. Each application's
 # priv/<platform>/ is handed on as $CI_OUTPUT/beam/<app>/priv/<platform>/,
-# which a publish job reads as $CI_INPUTS/<job>/beam/<app>/priv/<platform>/.
+# which publish-hex reads as $CI_INPUTS/<job>/beam/<app>/priv/<platform>/,
+# stripped of its symbol tables as Debian strips a shared library (the
+# dynamic symbols, which dlopen and the loader stubs use, stay): with them,
+# weida_native_full's libweida_full of both Linux platforms is over the
+# 16 MiB a Hex package may have. publish-hex installs the stripped
+# linux-amd64 natives and runs their smoke.
 beam_check() {
     step erl -noshell -eval 'io:format("~s~n",[erlang:system_info(otp_release)]),halt().'
     step elixir --version
     step rebar3 version
     step cc --version
     step crates/beam/shared/check.sh "$(tier)" "$1" "$CI_OUTPUT"
+    step find "$CI_OUTPUT/beam" -type f -name '*.so' -exec strip --strip-unneeded {} +
+    step du -ab "$CI_OUTPUT/beam"
 }

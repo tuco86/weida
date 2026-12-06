@@ -1,0 +1,11 @@
+%% The Hex packages of crates/beam (weida_hex.erl): publish-hex's tool, never
+%% published itself. It lives in crates/beam/shared/, so the application
+%% contract's discovery (crates/beam/*/src/*.app.src) does not find it.
+{application, weida_hex, [
+    {description, "Builds, checks and publishes the Hex packages of crates/beam"},
+    {vsn, "0.0.0"},
+    {registered, []},
+    {applications, [kernel, stdlib, inets, ssl, hex_core]},
+    {env, []},
+    {modules, []}
+]}.
