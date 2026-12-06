@@ -13,12 +13,14 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unsafe"
 
 	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
@@ -252,6 +254,41 @@ func TestValuesCrossAsCopies(t *testing.T) {
 	}
 	if got := List(3, func(i int) int { return i * i }); !slices.Equal(got, []int{0, 1, 4}) {
 		t.Errorf("List = %v", got)
+	}
+}
+
+func TestANamedStringNamesItsArgument(t *testing.T) {
+	if _, err := CStringArg[byte](testLib, "Topic", "a\x00b"); codeOf(err) != EINVAL || !strings.Contains(err.Error(), "Topic holds a NUL byte") {
+		t.Errorf("a NUL in a named string: %v", err)
+	}
+	p := testkit.Must(CStringArg[byte](testLib, "Topic", "a/b"))(t)
+	defer Free(p)
+	if got := String(p, 3); got != "a/b" {
+		t.Errorf("read back %q", got)
+	}
+}
+
+func TestDurationsCrossAsRoundedMilliseconds(t *testing.T) {
+	for d, want := range map[time.Duration]int64{
+		0: 0, 400 * time.Microsecond: 0, 600 * time.Microsecond: 1, 1500 * time.Millisecond: 1500,
+		math.MaxInt64: math.MaxInt64 / int64(time.Millisecond),
+	} {
+		if got := testkit.Must(Millis(testLib, "x", d))(t); got != want {
+			t.Errorf("%v: %d ms, want %d", d, got, want)
+		}
+	}
+	if _, err := Millis(testLib, "Delay", -time.Nanosecond); codeOf(err) != EINVAL || !strings.Contains(err.Error(), "Delay is negative") {
+		t.Errorf("a negative duration: %v", err)
+	}
+	if got := testkit.Must(OptMillis(testLib, "x", nil))(t); got != -1 {
+		t.Errorf("none: %d, want -1", got)
+	}
+	zero := time.Duration(0)
+	if got := testkit.Must(OptMillis(testLib, "x", &zero))(t); got != 0 {
+		t.Errorf("zero: %d, want 0", got)
+	}
+	if Micros(1500) != 1500*time.Microsecond || Micros(math.MaxUint64) != math.MaxInt64 {
+		t.Errorf("Micros: %v, %v", Micros(1500), Micros(math.MaxUint64))
 	}
 }
 
