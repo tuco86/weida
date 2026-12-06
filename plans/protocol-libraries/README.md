@@ -275,51 +275,62 @@ From the survey of 2026-12-05 (paths at that commit):
 
 ## 7. Run state and director notes
 
-**State (2026-12-06, after the BEAM wave).** The Python, JavaScript, JVM and Erlang/Elixir waves
-are complete. BEAM: WP-60 phases A (NIFs in C over the loader stubs, run-time loading by the
-loader rule, `weida_core`, `weida_native_full`, CI discovery by the application contract through
-`beam_check`, the combination `combine.sh`), B (`weida_mqtt`, `weida_nats`, `weida_amqp`,
-`weida_nng`, `weida_zmq`, `weida_http`) and C (`publish-hex`: a dry run of nine packages with
-linux-amd64 and linux-arm64 natives, which lists what a release would publish, until the Hex
-account exists) are merged into `main`. Shared changes found mid fan-out, each a standalone
-commit on `main`: handle attachments (`attach/2`, `attached/1`) and freeing a handle's kept
-results outside its mutex; the client TLS terms `weida_core_tls` with the C TLS client builder
-(`crates/beam/shared/c_src/tls.c`); the request-queue guard `weida_core:serve/6` with `cause/2`;
-`weida_core:deliver/5` classifying the end of a delivery whose select failed. The final
-forced-`ci` run of both beam jobs (#799) and the `publish-hex` dry run (#797) passed; the wave
-gate passed on `5a312e2` (clippy, nextest unit tier 2513 passed, `cargo doc`, the BEAM
-`check.sh default`; no Rust changed since `c7de6ee`, so no `libzmq-interop` clippy), and push
-pipeline #800 passed all 22 jobs. Kept from the JVM wave (gate `42ca487`, push #766): the lost
-wakeup in `weida-jvm-core`'s `Wait` is fixed, closing any socket of a running zmq proxy ends it
-with ENOTSOCK (Rust API: `Device::closer()`, `Closer::closed()`), and rumqttd 0.20.0 can drop a
-QoS 0 message when concurrent runs share it (B-401). Next: Go (WP-70), Swift (80), then the
-release (run policy 2). The todo list a director keeps: per wave, its WPs, then "docs pass,
-gate, push, green".
+**State (2026-12-06, after the Go wave).** The Python, JavaScript, JVM, Erlang/Elixir and Go waves
+are complete. Go: WP-70 phases A (`crates/go/weida/include/` with the headers and the generated
+`_go.h` wrappers, checked by `internal/gen -verify`; `internal/`, shared by every package: handles,
+waits in Go's netpoller, request queues with `Serve`, `Fail` and `Cause`, `Access` for a plain call
+on a handle an op holds, the TLS terms; `develop.sh` and `check.sh`; CI discovery by `./...`;
+`cmd/weida-combination`; measured: a weida-only binary grows 0.21 MiB on linux-amd64, 0.19 on
+linux-arm64 and 0.28 on darwin-arm64 with `libweida_full.a`, so rule 4 stays), B (the packages
+`mqtt`, `nats`, `amqp`, `nng`, `zmq`, `http`) and C (`publish-go`: the release assets
+`libweida_full-linux-{amd64,arm64}.a.gz`, 17.7 and 17.8 MiB, with `SHA256SUMS`; the module tag
+`crates/go/weida/v<version>` on a pin commit that holds `internal/archive/SHA256SUMS`;
+`cmd/weida-fetch`, run by `go generate` in the consumer's module; the archive's LLVM bitcode
+sections stripped before hand-off, because Go 1.27 refuses them; dry runs #879 at the default tier
+and #880 at the forced `ci` tier) are merged into `main`. Shared fixes found mid fan-out, each a
+standalone commit cherry-picked onto `main`: `internal.Queue.Fail` (0613ed0); zmq's own EAGAIN told
+apart from "not yet" (e1708ca); a handle's close no longer deadlocks with a waking park (d26f16f).
+A library bug, fixed by a separate fix worker: `weida_nats_headers_set_status` accepted 1000 to
+65535 (merge 4306800, B-405). The wave gate passed on `292bba1` (clippy, nextest unit tier 2516
+passed and 0 failed, `cargo doc`, the header verifications, Go `develop.sh default`, BEAM
+`check.sh default`) after the owner's five commits on `origin/main` were merged (B-404's Python
+drop race, the python-darwin descriptor limit, the nng poll test, the nats and mqtt GIL tests, the
+amqp event queue close); push pipeline #881 passed all 21 jobs. Kept from the BEAM wave (gate
+`5a312e2`, push #800): NIFs in C over the loader stubs, loaded at run time; its shared changes
+(handle attachments, the client TLS terms `weida_core_tls`, the request-queue guard
+`weida_core:serve/6`) are on `main`; `publish-hex` is a dry run of nine packages (#797) until the
+Hex account exists. Kept from the JVM wave (gate `42ca487`, push #766): the lost wakeup in
+`weida-jvm-core`'s `Wait` is fixed, closing any socket of a running zmq proxy ends it with ENOTSOCK
+(Rust API: `Device::closer()`, `Closer::closed()`), and rumqttd 0.20.0 can drop a QoS 0 message
+when concurrent runs share it (B-401). Next: Swift (WP-80), then the release (run policy 2). The
+todo list a director keeps: per wave, its WPs, then "docs pass, gate, push, green".
 
-**Where decisions are recorded.** Decision 0049; `docs/c/implementing.md` (the core, the
-reference crate, "What the other libraries found", "Candidates for the core": amqp and zmq
-`held.rs`, nng `gate.rs`); each `docs/c/<p>.md` "Decisions this mapping took"; each
+**Where decisions are recorded.** Decision 0049 (§4.11 for the Go wave); `docs/c/implementing.md`
+(the core, the reference crate, "What the other libraries found", "Candidates for the core": amqp
+and zmq `held.rs`, nng `gate.rs`); each `docs/c/<p>.md` "Decisions this mapping took"; each
 `docs/libraries/<p>-{c,py}.md`; `crates/py/shared/README.md` ("Reference package");
+`crates/go/weida/internal/README.md` (Go's shared layer and its survey of the protocol headers);
 `docs/libraries/weida-c.md` §11 (`libweida_full` sizes: the full `.so` is 19.73 MiB against
-`libweida`'s 10.48; a static weida-only program grows 0.21 MiB with `libweida_full.a`).
-Deviations worth knowing: `crates/weida-zz-full-link` exists only so its build script's macOS
-install name and MSVC PDB link arguments win in `libweida_full` (it relies on cargo leaking a
-dependency's cdylib link arguments, rust-lang/cargo#9562, which cargo warns may become an
-error); no crates.io renames were needed (0049 §4.6 stays empty); the protocol crates publish
-from the next release.
+`libweida`'s 10.48; a static weida-only program grows 0.21 MiB with `libweida_full.a`). Deviations
+worth knowing: `crates/weida-zz-full-link` exists only so its build script's macOS install name and
+MSVC PDB link arguments win in `libweida_full` (it relies on cargo leaking a dependency's cdylib
+link arguments, rust-lang/cargo#9562, which cargo warns may become an error); no crates.io renames
+were needed (0049 §4.6 stays empty); the protocol crates publish from the next release.
 
-**Open findings** (`docs/BACKLOG.md`): B-394 `weida-http` concurrent cold HTTP/2 requests fail
-with a Reset; B-395 `accept` on a never-bound, closed server times out; B-396 nng
-`TlsConfig::key_pem` is not wiped; B-397 nats-c accessors read stale while a take is in flight.
-B-398 weida-zmq `Context::shutdown` does not end waiting sends and receives with ETERM; B-399 a
-zmq-py GIL test fails under load; B-400 the interop peers are absent in the CI (WP-32), the
-beam image included. B-402 `weida-zmq-c` gives no release signal for a socket an op holds: the
-Python and JavaScript packages retry a plain call after 1 to 10 ms, the JVM and BEAM packages
-wait for the end of their own op that holds it, plus the short retry. B-403 a wait on an
-operation outlives its connection's drop in Python and BEAM but ends with `Closed` in
-JavaScript and the JVM; the bindings should agree on one behaviour. Not filed: `weida-zmq`'s
-optional `zmq` dependency is reported unused by cargo's `unused_dependencies` lint under
-`libzmq-interop`.
+**Open findings** (`docs/BACKLOG.md`): B-394 `weida-http` concurrent cold HTTP/2 requests fail with
+a Reset; B-395 `accept` on a never-bound, closed server times out (both reproduce from Go too);
+B-396 nng `TlsConfig::key_pem` is not wiped; B-397 nats-c accessors read stale while a take is in
+flight. B-398 weida-zmq `Context::shutdown` does not end waiting sends and receives with ETERM;
+B-399 a zmq-py GIL test fails under load; B-400 the interop peers are absent in the CI (WP-32), the
+beam and go images included. B-402 `weida-zmq-c` gives no release signal for a socket an op holds:
+the Python and JavaScript packages retry a plain call after 1 to 10 ms, the JVM, BEAM and Go
+packages wait for the end of their own op that holds it, plus the short retry. B-403 a wait on an
+operation outlives its connection's drop in Python and BEAM but ends with `Closed` in JavaScript
+and the JVM, and with `ErrClosed` in Go; the bindings should agree on one behaviour. B-404 (the
+owner's) a Python `drop()` racing a call's way into C frees the handle under it (SIGSEGV on
+free-threaded 3.14t). Done in the Go wave: B-405 `weida_nats_headers_set_status` took a status of
+1000 to 65535 (4306800). Not filed: `weida-zmq`'s optional `zmq` dependency is reported unused by
+cargo's `unused_dependencies` lint under `libzmq-interop`.
 
 **Release blockers to settle with the owner before the release** (vault index in
 `skill://infra`): the PyPI token `PYPI_TOKEN` is scoped to the project `weida` only, so
@@ -341,9 +352,16 @@ the `api:write` permission, stored as `HEX_API_KEY` in
 the CI's `ci.toml`. Risk: `weida_native_full`'s tarball, both Linux `libweida_full`, is 14.13 MiB
 of hex.pm's 16 MiB per package (dry runs #792 and #794; `crates/beam/shared/README.md`,
 "Publishing"), so `libweida_full` can grow by less than 2 MiB before that package stops fitting;
-the two ways out are per-platform packages or a smaller release profile for `libweida_full`. A
-forge token for release assets (Go archives, the Swift XCFramework) does not exist yet either.
-A publish job whose secrets are missing is tested as a dry run and fails at the release,
+the two ways out are per-platform packages or a smaller release profile for `libweida_full`. The Go
+release needs, for `publish-go` (`.zeughaus-ci/publish-go.sh`): a Forgejo token of the bot
+`zeughaus` with `write:repository`, stored as `FORGEJO_RELEASE_TOKEN` in
+`secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and granted `["tag v*"]` in `ci.toml`;
+none exists (`FORGEJO_NPM_TOKEN` is `write:package` only). It also needs an owner decision: the
+forge repository `tuco86/weida` is private (an anonymous request gets a 404), so the Go module and
+its release assets, and later Swift's remote binary target, need credentials; the routes are to
+make the forge repository public, or to publish from the GitHub copy (a module path change and a
+GitHub token; today the owner pushes the GitHub tags by hand). No darwin archives: no job builds
+them. A publish job whose secrets are missing is tested as a dry run and fails at the release,
 reported to the owner (run policy 3).
 
 **How the director ran the work** (keep doing this):
@@ -389,12 +407,19 @@ reported to the owner (run policy 3).
   made tests hang until they held their sockets (`crates/beam/shared/README.md`, "Handles and
   the garbage collector"). A cross-binding difference found by comparing all bindings is filed
   (B-403), not unified mid-wave.
+- Go wave lessons: phase C started in parallel with the phase B fan-out and found the
+  private-repository blocker and Go's refusal of LLVM bitcode early. Go's race detector and its
+  exact liveness found races in test harnesses and a deadlock in shared code (a close under the
+  write lock while a woken park held the descriptor), so a run with `-race` once per package
+  belongs in the acceptance. Two workers started their services (rumqttd) from worktree paths, and
+  those died with the worktree: shared services run from the main checkout's paths, under the ops
+  session.
 - After every merge: `cargo fmt --all --check` (it failed twice after clean merges). Cargo
   conflicts: keep both sides, `cargo update -w --offline`.
-- Owner preferences (latest, 2026-12-06): run every remaining wave and the release without
-  pausing, with one report at the end that names the missing registry secrets; reports in
-  English. The owner may push to `main` meanwhile (they did: a CURVE dependency move), so fetch
-  and merge `origin/main` before a push.
+- Owner preferences (latest, 2026-12-06): run every remaining wave and the release without pausing,
+  with one report at the end that names the missing registry secrets; reports in English. The owner
+  may push to `main` meanwhile (they did: a CURVE dependency move, and five commits before the Go
+  wave's push), so fetch and merge `origin/main` before a push.
 - Hosts: the director works on `atik` from now on (macOS arm64, Xcode 27.2; bun, deno, Temurin,
   Erlang/rebar3/Elixir, Go and the Android NDK installed for the language waves); the CI runners
   on tuco-pc may be used.
