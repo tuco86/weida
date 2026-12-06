@@ -158,7 +158,10 @@ in the code path it opens `libweida_full`, the one `weida` opens there. Each has
 too, `<p>` of the module `crates/go/weida`: cgo over the same C library inside
 `libweida_full.a`, which every package of the module links statically, so a binary carries one
 archive however many of the packages it imports, with its waiting methods taking a
-`context.Context` and parking the goroutine in Go's netpoller.
+`context.Context` and parking the goroutine in Go's netpoller. And each has a Swift target,
+`Weida<P>` of the package whose `Package.swift` is at the repository root: Swift over the same
+C library inside `libweida_full.a`, which every target links through the XCFramework `CWeida`,
+with `async throws` waiting methods that suspend the task on a `DispatchSource`.
 
 weida's own Python package is cffi over `libweida`, synchronous and asyncio, and reaches what
 the C ABI maps so far: the runtime, TLS values and streamed Req/Rep. One wheel per platform
@@ -191,17 +194,19 @@ readiness descriptor, so no call blocks in C; a program of weida alone grows by 
 0.28 MiB for the full archive in place of `libweida.a`. The CI runs every package's tests and a
 binary combining every package, which carries the archive inside it, on both Linux
 architectures, and `publish-go` puts the archives on the forge release with a module tag that
-pins their checksums, as a dry run until the forge token exists. weida for Swift is a Swift
-package over an XCFramework of the static
-`libweida` for macOS, iOS devices and the iOS simulator. Its `async` methods suspend the task
-on a one-shot `DispatchSource` over a duplicate of the readiness descriptor, so no call blocks
-in C. The CI runs its unit tests on darwin-arm64 and, on the nightly and tags, its QUIC tests
-and the iOS link, without running on an iOS device or simulator. Each language but Swift has
-a CI image on both Linux
-architectures, whose job compiles and runs the C smoke program against the `libweida` the
-`c-abi-linux-*` job of that architecture built (the go jobs against its `libweida_full`), and
-`android-libweida` cross-builds every JVM package's libraries for the four Android ABIs on the
-nightly and tags.
+pins their checksums, as a dry run until the forge token exists. weida for Swift is the target
+`Weida` of that package, over an XCFramework of the static `libweida_full.a` for macOS, iOS
+devices and the iOS simulator; an app of weida alone grows by 0.21 MiB on iOS and 0.22 MiB on
+macOS for the full archive in place of `libweida.a`. Its `async` methods suspend the task on a
+one-shot `DispatchSource` over a duplicate of the readiness descriptor, so no call blocks in C.
+The CI runs every target's unit tests and a program combining every target on darwin-arm64 and,
+on the nightly and tags, their integration tests and the iOS link, without running on an iOS
+device or simulator, and `publish-swift` builds the XCFramework as a release asset whose
+checksum the release commit's `Package.swift` pins, as a dry run until the forge token exists.
+Each language but Swift has a CI image on both Linux architectures, whose job compiles and runs
+the C smoke program against the `libweida` the `c-abi-linux-*` job of that architecture built
+(the go jobs against its `libweida_full`), and `android-libweida` cross-builds every JVM
+package's libraries for the four Android ABIs on the nightly and tags.
 
 ## 3. The measurements that decided something
 
