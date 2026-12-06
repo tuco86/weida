@@ -1,0 +1,21 @@
+# The C handle types the NIF hands out, without the weida_nats_ prefix
+# (crates/beam/shared/README.md, "Kind tables"). The values the NIF builds
+# for one call (connection options, TLS terms, a header block) are dropped
+# in that call, and the values it only reads (a message, its header block,
+# the replies of a scatter-gather, INFO, a state, a refusal) are copied out
+# and dropped in the call that made them: none is a kind.
+context
+nonce_queue
+nonce_request
+connection_connect_op
+connection
+connection_publish_op
+connection_subscribe_op
+connection_request_op
+connection_request_many_op
+connection_flush_op
+connection_close_op
+connection_lame_duck_notice_op
+connection_closed_op
+subscription
+refusals
