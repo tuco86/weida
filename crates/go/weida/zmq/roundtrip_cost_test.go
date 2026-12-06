@@ -9,9 +9,9 @@ package zmq
 // KiB, both sockets driven from one goroutine), as a benchmark reporting the
 // median round trip after 200 to warm up:
 //
-//	crates/go/weida/develop.sh -tags integration -run '^$' -bench RoundTrip -benchtime 2000x ./zmq/
+//	./check.sh go ../../../target/go-lib test -tags integration -run '^$' -bench RoundTrip -benchtime 2000x ./zmq/
 //
-// docs/libraries/zmq-go.md §9.1 records the figures.
+// docs/libraries/zmq-go.md §8.1 records the figures.
 
 import (
 	"fmt"

@@ -27,6 +27,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 // pythonCommand is the Python that runs the peer.
@@ -484,6 +486,30 @@ func TestCurveWithLibzmqAsTheServer(t *testing.T) {
 	source.connect(t, endpoint)
 	source.send(t, frames("curve from weida"))
 	if got := sink.recv(t); !got.Equal(frames("curve from weida")) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestARepOfThisPackageAnswersALibzmqReq(t *testing.T) {
+	// The Python package's "the asyncio surface also speaks to libzmq":
+	// here a receive of this package parked before libzmq's REQ connects,
+	// woken by what libzmq sends.
+	needPyzmq(t)
+	ctx := t.Context()
+	c := newContext(t, ContextOptions{"worker_threads": 2})
+	peer := startPyzmq(t)
+	server := keep(t, must(NewRepSocket(c, nil))(t))
+	endpoint := must(server.Bind(ctx, "tcp://127.0.0.1:0"))(t)
+	received := testkit.Async(func() (Multipart, error) { return server.Recv(ctx) })
+	testkit.UntilParked(t, "receiver.Recv", 1)
+	client := peer.socket(t, "REQ")
+	client.connect(t, endpoint)
+	client.send(t, frames("from libzmq"))
+	if got := must(testkit.Await(received))(t); !got.Equal(frames("from libzmq")) {
+		t.Errorf("%q", got)
+	}
+	must(server.Send(ctx, frames("from weida")))(t)
+	if got := client.recv(t); !got.Equal(frames("from weida")) {
 		t.Errorf("%q", got)
 	}
 }
