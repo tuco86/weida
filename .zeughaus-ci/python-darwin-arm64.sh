@@ -17,6 +17,12 @@ set -eu
 cargo_env
 uv_env
 
+# macOS starts a process with a soft limit of 256 descriptors (as in
+# check-darwin-arm64.sh), below what weida-http's integration tier holds: 200
+# requests in flight with both ends in one process, close to 800 descriptors
+# at once. Linux starts at 1024 or more.
+ulimit -n 10240 2>/dev/null || ulimit -n "$(ulimit -Hn)"
+
 native_build
 # The foreign peer of the amqp interop tests, where the integration tier runs;
 # they look for it in $CARGO_TARGET_DIR/release/examples.

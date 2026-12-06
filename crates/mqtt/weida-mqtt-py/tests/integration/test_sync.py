@@ -192,13 +192,14 @@ class TestDeadline:
 
 class TestThreads:
     def test_the_gil_is_released_while_blocked(self, broker, client_id):
-        """One thread waiting in `recv` must not stop another from running.
-
-        The assertion is a **count**: a second thread increments a counter
-        while the first is blocked, and a binding that held the GIL would leave
-        that counter at or near zero. The usual shape of a synchronous MQTT
+        """This thread runs while another is parked in `recv`: it publishes
+        what that `recv` waits for. A binding that held the GIL would keep
+        this thread from running again. The usual shape of a synchronous MQTT
         program is one thread consuming and one publishing, and it only works
         if this does.
+
+        Nothing here counts on how long a sleep takes: macOS stretches a sleep
+        manyfold on a busy host, so a rate is no proof either way.
         """
         context = sync.Context(worker_threads=2)
         topic = f"w3sync/{client_id}/gil"
@@ -206,29 +207,26 @@ class TestThreads:
             broker, weida_mqtt.ConnectOptions(f"{client_id}-gil-sub", keep_alive=30.0)
         )
         subscriber.subscribe([weida_mqtt.Subscription(topic, 1)])
-
-        spun = [0]
-        stop = threading.Event()
-
-        def spin():
-            while not stop.is_set():
-                spun[0] += 1
-                time.sleep(0.001)
-
-        spinner = threading.Thread(target=spin, daemon=True)
-        spinner.start()
-        try:
-            # Blocks for a third of a second with no message coming.
-            with pytest.raises(weida_mqtt.Timeout):
-                deliveries.recv(timeout=0.3)
-        finally:
-            stop.set()
-            waits.join(spinner, "the spinner to stop")
-
-        assert spun[0] > 10, (
-            f"the second thread ran {spun[0]} times while the first was blocked "
-            "in recv; a binding holding the GIL would have left it near zero"
+        publisher, _ = context.connect(
+            broker, weida_mqtt.ConnectOptions(f"{client_id}-gil-pub", keep_alive=30.0)
         )
+        waiting = threading.Event()
+        received = []
+
+        def receive():
+            waiting.set()
+            received.append(deliveries.recv().payload)
+
+        receiver = threading.Thread(target=receive, daemon=True)
+        receiver.start()
+        waits.wait_set(waiting, "the receiving thread to start")
+        # Long past the few bytecodes between `set` and the parked call.
+        time.sleep(0.05)
+        publisher.publish(weida_mqtt.Message(topic, b"from the other thread", qos=1))
+        waits.join(receiver, "the parked recv to return")
+        assert received == [b"from the other thread"]
+
+        publisher.disconnect()
         subscriber.disconnect()
 
     def test_one_thread_publishes_while_another_consumes(self, broker, client_id):

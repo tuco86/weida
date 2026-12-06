@@ -1982,11 +1982,13 @@ fn unattached(entry: &mut Entry, handle: u32, what: &str, out: &mut Outbox) -> O
 /// Tells a link that it is over, and wakes whatever is parked on it.
 ///
 /// The state first, so that what wakes finds the link gone; then the event,
-/// which closes the queue behind it, so that a handle reading events finds out
-/// rather than waiting on a queue nobody will push to again.
+/// which closes the queue in the same step, so that a handle reading events
+/// finds out rather than waiting on a queue nobody will push to again, and a
+/// handle that has read it finds the stream ended at once rather than a
+/// queue that stays open until the driver lets go of the entry.
 fn end_link(link: link::Entry, condition: Option<Condition>) {
     *link.shared.state.lock().expect("not poisoned") = LinkState::Detached(condition.clone());
-    link.events.push(LinkEvent::Detached(condition));
+    link.events.finish(LinkEvent::Detached(condition));
     link.shared.flow.notify_waiters();
 }
 
@@ -2020,7 +2022,7 @@ fn end_session(mut session: Entry, condition: Option<Condition>) {
     for link in session.links.drain() {
         end_link(link, condition.clone());
     }
-    session.events.push(SessionEvent::Ended(condition));
+    session.events.finish(SessionEvent::Ended(condition));
 }
 
 /// The specified refusal of an `attach` this client cannot honour: an

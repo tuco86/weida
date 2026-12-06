@@ -94,10 +94,22 @@ impl<T: Queued> Sender<T> {
     /// Dropped where the receiver has gone, which is the application saying
     /// it will never read it.
     pub(crate) fn push(&self, item: T) {
+        self.queue(item, false);
+    }
+
+    /// Queues `item` as the last one and closes the queue in the same step,
+    /// so that a reader who has taken it finds the stream ended behind it
+    /// rather than a queue that stays open until this sender is dropped.
+    pub(crate) fn finish(&self, item: T) {
+        self.queue(item, true);
+    }
+
+    fn queue(&self, item: T, last: bool) {
         let mut state = self.shared.state.lock().expect("not poisoned");
         if state.abandoned || state.closed {
             return;
         }
+        state.closed = last;
         let item = match state.items.back_mut() {
             Some(tail) => match tail.absorb(item) {
                 None => {
@@ -327,6 +339,22 @@ mod tests {
         drop(sender);
         assert_eq!(next(&mut receiver).await, Some(Item::Data(7)));
         assert_eq!(next(&mut receiver).await, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_last_item_ends_the_stream_while_the_sender_lives() {
+        let (sender, mut receiver) = channel::<Item>(BOUND);
+        sender.push(Item::Data(1));
+        sender.finish(Item::Data(2));
+        sender.push(Item::Data(3));
+        assert_eq!(next(&mut receiver).await, Some(Item::Data(1)));
+        assert_eq!(next(&mut receiver).await, Some(Item::Data(2)));
+        assert_eq!(
+            next(&mut receiver).await,
+            None,
+            "nothing after the last item, and no wait for the sender's drop"
+        );
+        drop(sender);
     }
 
     #[tokio::test(start_paused = true)]
