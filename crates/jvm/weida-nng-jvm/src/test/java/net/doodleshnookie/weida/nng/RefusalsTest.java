@@ -109,10 +109,19 @@ class RefusalsTest {
 
     @Test
     void nothingListeningIsARefusedConnection() throws Exception {
+        // As Python's test: the listener's context is shut down, and the
+        // dial comes from a second one. A socket's close promises only that
+        // it stops dialling and accepting and destroys its pipes
+        // (docs/c/nng.md, "Sockets", `_close`; weida_nng.h), not that the
+        // listening socket is closed when it returns, and Context.close()
+        // only releases the context; shutdown waits for its sockets to be
+        // dropped (docs/c/nng.md, "The context").
         String url;
-        try (Context ctx = new Context(); PullSocket listener = new PullSocket(ctx)) {
-            url = listener.listen("tcp://127.0.0.1:0", WAIT, UNIT);
-            listener.closeSocket();
+        try (Context ctx = new Context()) {
+            try (PullSocket listener = new PullSocket(ctx)) {
+                url = listener.listen("tcp://127.0.0.1:0", WAIT, UNIT);
+            }
+            assertEquals(0, ctx.shutdown(WAIT, UNIT), "the listener outlived the shutdown");
         }
         try (Context ctx = new Context(); PushSocket dialer = new PushSocket(ctx)) {
             Io.fails("ECONNREFUSED", () -> dialer.dial(url, WAIT, UNIT));
