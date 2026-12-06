@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 func TestEveryCodeMatchesItsSentinel(t *testing.T) {
@@ -357,53 +357,18 @@ func requestQuietly(ctx context.Context, r *Requester, body []byte) <-chan resul
 	})
 }
 
-type result[T any] struct {
-	value T
-	err   error
-}
+// The module's test helpers (internal/testkit) under this package's short
+// names.
 
-func async[T any](f func() (T, error)) <-chan result[T] {
-	c := make(chan result[T], 1)
-	go func() {
-		v, err := f()
-		c <- result[T]{v, err}
-	}()
-	return c
-}
+type result[T any] = testkit.Result[T]
 
-func await[T any](c <-chan result[T]) (T, error) {
-	r := <-c
-	return r.value, r.err
-}
+func async[T any](f func() (T, error)) <-chan result[T] { return testkit.Async(f) }
 
-// must fails the test on an error and returns the value otherwise:
-// must(f())(t).
-func must[T any](v T, err error) func(*testing.T) T {
-	return func(t *testing.T) T {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-}
+func await[T any](c <-chan result[T]) (T, error) { return testkit.Await(c) }
 
-// untilParked waits until n goroutines are parked in the netpoller inside
-// wait, called from the function named caller.
+func must[T any](v T, err error) func(*testing.T) T { return testkit.Must(v, err) }
+
 func untilParked(t *testing.T, caller string, n int) {
 	t.Helper()
-	buf := make([]byte, 1<<20)
-	for {
-		stacks := string(buf[:runtime.Stack(buf, true)])
-		parked := 0
-		for _, g := range strings.Split(stacks, "\n\n") {
-			if strings.Contains(g, "[IO wait") && strings.Contains(g, "/weida.wait(") && strings.Contains(g, caller) {
-				parked++
-			}
-		}
-		if parked >= n {
-			return
-		}
-		runtime.Gosched()
-	}
+	testkit.UntilParked(t, caller, n)
 }

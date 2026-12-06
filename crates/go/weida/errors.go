@@ -3,7 +3,7 @@ package weida
 // #include "weida_go.h"
 import "C"
 
-import "unsafe"
+import "git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
 
 // Code is a status code of the C ABI (docs/c/README.md R9), positive.
 type Code int
@@ -131,28 +131,16 @@ func sentinel(c Code) *Error {
 	return &Error{Code: c, Message: c.String(), Max: -1}
 }
 
-// check turns a status into an error, taking the record e holds when it is
-// the record of this failure.
-func check(rc C.int, e *C.weida_go_error) error {
-	if rc >= 0 {
-		return nil
-	}
-	code := Code(-rc)
-	err := &Error{Code: code, Max: -1}
-	if Code(e.code) == code {
-		err.LossCause = LossCause(e.loss_cause)
-		err.Max = int64(e.max)
-		err.OSCode = int(e.os_code)
-		if e.message != nil {
-			err.Message = C.GoString(e.message)
-			C.free(unsafe.Pointer(e.message))
-			e.message = nil
-		}
-		if e.fingerprint != nil {
-			err.Fingerprint = C.GoString(e.fingerprint)
-			C.free(unsafe.Pointer(e.fingerprint))
-			e.fingerprint = nil
-		}
+// failure is the error of a failure of libweida (lib's Error).
+func failure(f internal.Failure) error {
+	code := Code(f.Code)
+	err := &Error{
+		Code:        code,
+		Message:     f.Message,
+		LossCause:   LossCause(f.LossCause),
+		Fingerprint: f.Fingerprint,
+		Max:         f.Max,
+		OSCode:      f.OSCode,
 	}
 	if err.Message == "" {
 		err.Message = code.String()

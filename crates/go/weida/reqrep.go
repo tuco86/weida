@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"unsafe"
+
+	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
 )
 
 // Requester is the requesting half of Req/Rep: it dials repliers and sends
 // them requests.
-type Requester struct{ h handle }
+type Requester struct{ h internal.Handle }
 
 func dropRequester(p unsafe.Pointer) { C.weida_requester_drop((*C.weida_requester)(p)) }
 
@@ -21,23 +23,25 @@ func dropRequester(p unsafe.Pointer) { C.weida_requester_drop((*C.weida_requeste
 // weida+inproc://bus/echo. A peer whose key is not trusted is
 // ErrUntrusted. The runtime redials it when the connection is lost.
 func (r *Requester) Connect(ctx context.Context, url string) error {
-	curl, err := cString(url)
+	curl, err := internal.CString[C.char](lib, url)
 	if err != nil {
 		return err
 	}
-	defer freeString(curl)
+	defer internal.Free(curl)
 	var op *C.weida_requester_connect_op
-	var e C.weida_go_error
-	rc := r.h.call(func(p unsafe.Pointer) C.int {
-		return C.go_requester_connect((*C.weida_requester)(p), curl, &op, &e)
+	var e internal.Record
+	rc := r.h.Call(func(p unsafe.Pointer) int {
+		return int(C.go_requester_connect((*C.weida_requester)(p), curl, &op, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return err
 	}
 	defer C.weida_requester_connect_op_drop(op)
-	return wait(ctx, &r.h,
-		func(fd *C.int64_t, e *C.weida_go_error) C.int { return C.go_requester_connect_op_fd(op, fd, e) },
-		func(e *C.weida_go_error) C.int { return C.go_requester_connect_op_wait(op, e) })
+	return lib.Wait(ctx, &r.h,
+		func(fd *int64, e *internal.Record) int {
+			return int(C.go_requester_connect_op_fd(op, (*C.int64_t)(fd), rec(e)))
+		},
+		func(e *internal.Record) int { return int(C.go_requester_connect_op_wait(op, rec(e))) })
 }
 
 // Request sends body, which is copied, as one request and returns the reply
@@ -45,39 +49,42 @@ func (r *Requester) Connect(ctx context.Context, url string) error {
 // ErrNoReply.
 func (r *Requester) Request(ctx context.Context, body []byte) (*IncomingTransfer, error) {
 	var op *C.weida_requester_request_op
-	var e C.weida_go_error
-	rc := r.h.call(func(p unsafe.Pointer) C.int {
-		return C.go_requester_request((*C.weida_requester)(p), bytesIn(body), C.size_t(len(body)), &op, &e)
+	var e internal.Record
+	rc := r.h.Call(func(p unsafe.Pointer) int {
+		return int(C.go_requester_request((*C.weida_requester)(p), internal.BytesIn[C.uint8_t](body), C.size_t(len(body)), &op, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return nil, err
 	}
 	defer C.weida_requester_request_op_drop(op)
 	var out *C.weida_incoming_transfer
-	err := wait(ctx, &r.h,
-		func(fd *C.int64_t, e *C.weida_go_error) C.int { return C.go_requester_request_op_fd(op, fd, e) },
-		func(e *C.weida_go_error) C.int { return C.go_requester_request_op_wait(op, &out, e) })
+	err := lib.Wait(ctx, &r.h,
+		func(fd *int64, e *internal.Record) int {
+			return int(C.go_requester_request_op_fd(op, (*C.int64_t)(fd), rec(e)))
+		},
+		func(e *internal.Record) int { return int(C.go_requester_request_op_wait(op, &out, rec(e))) })
 	if err != nil {
 		return nil, err
 	}
 	t := &IncomingTransfer{}
-	return track(t, &t.h, unsafe.Pointer(out), dropIncomingTransfer), nil
+	return internal.Track(t, &t.h, unsafe.Pointer(out), dropIncomingTransfer), nil
 }
 
 // Close drops the requester's connections.
-func (r *Requester) Close() error { return r.h.close() }
+func (r *Requester) Close() error { return r.h.Close() }
 
 // Replier is the replying half of Req/Rep, serving one endpoint path.
-type Replier struct{ h handle }
+type Replier struct{ h internal.Handle }
 
 func dropReplier(p unsafe.Pointer) { C.weida_replier_drop((*C.weida_replier)(p)) }
 
 // Path is the endpoint path the replier serves; "" once it is closed.
 func (r *Replier) Path() string {
 	var s string
-	r.h.call(func(p unsafe.Pointer) C.int {
+	r.h.Call(func(p unsafe.Pointer) int {
 		var n C.size_t
-		s = goString(C.weida_replier_path((*C.weida_replier)(p), &n), n)
+		path := C.weida_replier_path((*C.weida_replier)(p), &n)
+		s = internal.String(path, n)
 		return 0
 	})
 	return s
@@ -87,28 +94,26 @@ func (r *Replier) Path() string {
 // goroutines may accept on one replier; a canceled Accept loses nothing.
 func (r *Replier) Accept(ctx context.Context) (*IncomingRequest, error) {
 	var out *C.weida_incoming_request
-	err := wait(ctx, &r.h,
-		func(fd *C.int64_t, e *C.weida_go_error) C.int {
-			return C.go_replier_fd((*C.weida_replier)(r.h.ptr), fd, e)
+	err := lib.Try(ctx, &r.h,
+		func(p unsafe.Pointer, fd *int64, e *internal.Record) int {
+			return int(C.go_replier_fd((*C.weida_replier)(p), (*C.int64_t)(fd), rec(e)))
 		},
-		func(e *C.weida_go_error) C.int {
-			return r.h.call(func(p unsafe.Pointer) C.int {
-				return C.go_replier_accept((*C.weida_replier)(p), &out, e)
-			})
+		func(p unsafe.Pointer, e *internal.Record) int {
+			return int(C.go_replier_accept((*C.weida_replier)(p), &out, rec(e)))
 		})
 	if err != nil {
 		return nil, err
 	}
 	q := &IncomingRequest{}
-	return track(q, &q.h, unsafe.Pointer(out), dropIncomingRequest), nil
+	return internal.Track(q, &q.h, unsafe.Pointer(out), dropIncomingRequest), nil
 }
 
 // Close releases the replier; a pending Accept returns ErrClosed.
-func (r *Replier) Close() error { return r.h.close() }
+func (r *Replier) Close() error { return r.h.Close() }
 
 // IncomingRequest is one accepted request: its body and the right to reply.
 // Closed without a reply, it answers the requester with ErrNoReply.
-type IncomingRequest struct{ h handle }
+type IncomingRequest struct{ h internal.Handle }
 
 func dropIncomingRequest(p unsafe.Pointer) {
 	C.weida_incoming_request_drop((*C.weida_incoming_request)(p))
@@ -117,9 +122,9 @@ func dropIncomingRequest(p unsafe.Pointer) {
 // Meta is the request's metadata.
 func (q *IncomingRequest) Meta() (IncomingMeta, error) {
 	var m *C.weida_incoming_meta
-	var e C.weida_go_error
-	rc := q.h.call(func(p unsafe.Pointer) C.int {
-		return C.go_incoming_request_meta((*C.weida_incoming_request)(p), &m, &e)
+	var e internal.Record
+	rc := q.h.Call(func(p unsafe.Pointer) int {
+		return int(C.go_incoming_request_meta((*C.weida_incoming_request)(p), &m, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return IncomingMeta{}, err
@@ -132,15 +137,15 @@ func (q *IncomingRequest) Meta() (IncomingMeta, error) {
 // call is ErrClosed.
 func (q *IncomingRequest) TakeBody() (*IncomingTransfer, error) {
 	var out *C.weida_incoming_transfer
-	var e C.weida_go_error
-	rc := q.h.call(func(p unsafe.Pointer) C.int {
-		return C.go_incoming_request_take_body((*C.weida_incoming_request)(p), &out, &e)
+	var e internal.Record
+	rc := q.h.Call(func(p unsafe.Pointer) int {
+		return int(C.go_incoming_request_take_body((*C.weida_incoming_request)(p), &out, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return nil, err
 	}
 	t := &IncomingTransfer{}
-	return track(t, &t.h, unsafe.Pointer(out), dropIncomingTransfer), nil
+	return internal.Track(t, &t.h, unsafe.Pointer(out), dropIncomingTransfer), nil
 }
 
 // Reply opens the reply stream with meta, or empty metadata when meta is
@@ -153,31 +158,33 @@ func (q *IncomingRequest) Reply(ctx context.Context, meta *TransferMeta) (*Outgo
 	}
 	defer C.weida_transfer_meta_drop(cmeta)
 	var op *C.weida_incoming_request_reply_op
-	var e C.weida_go_error
-	rc := q.h.consume(func(p unsafe.Pointer) C.int {
-		return C.go_incoming_request_reply((*C.weida_incoming_request)(p), cmeta, &op, &e)
+	var e internal.Record
+	rc := q.h.Consume(func(p unsafe.Pointer) int {
+		return int(C.go_incoming_request_reply((*C.weida_incoming_request)(p), cmeta, &op, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return nil, err
 	}
 	defer C.weida_incoming_request_reply_op_drop(op)
 	var out *C.weida_outgoing_transfer
-	err = wait(ctx, nil,
-		func(fd *C.int64_t, e *C.weida_go_error) C.int { return C.go_incoming_request_reply_op_fd(op, fd, e) },
-		func(e *C.weida_go_error) C.int { return C.go_incoming_request_reply_op_wait(op, &out, e) })
+	err = lib.Wait(ctx, nil,
+		func(fd *int64, e *internal.Record) int {
+			return int(C.go_incoming_request_reply_op_fd(op, (*C.int64_t)(fd), rec(e)))
+		},
+		func(e *internal.Record) int { return int(C.go_incoming_request_reply_op_wait(op, &out, rec(e))) })
 	if err != nil {
 		return nil, err
 	}
 	t := &OutgoingTransfer{}
-	return track(t, &t.h, unsafe.Pointer(out), dropOutgoingTransfer), nil
+	return internal.Track(t, &t.h, unsafe.Pointer(out), dropOutgoingTransfer), nil
 }
 
 // Close releases the request; one not replied to answers ErrNoReply.
-func (q *IncomingRequest) Close() error { return q.h.close() }
+func (q *IncomingRequest) Close() error { return q.h.Close() }
 
 // IncomingTransfer is an inbound payload, read like a socket or collected
 // whole. Closed unread, it refuses the payload with ErrRejected.
-type IncomingTransfer struct{ h handle }
+type IncomingTransfer struct{ h internal.Handle }
 
 func dropIncomingTransfer(p unsafe.Pointer) {
 	C.weida_incoming_transfer_drop((*C.weida_incoming_transfer)(p))
@@ -186,9 +193,9 @@ func dropIncomingTransfer(p unsafe.Pointer) {
 // Meta is the transfer's metadata.
 func (t *IncomingTransfer) Meta() (IncomingMeta, error) {
 	var m *C.weida_incoming_meta
-	var e C.weida_go_error
-	rc := t.h.call(func(p unsafe.Pointer) C.int {
-		return C.go_incoming_transfer_meta((*C.weida_incoming_transfer)(p), &m, &e)
+	var e internal.Record
+	rc := t.h.Call(func(p unsafe.Pointer) int {
+		return int(C.go_incoming_transfer_meta((*C.weida_incoming_transfer)(p), &m, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return IncomingMeta{}, err
@@ -209,14 +216,12 @@ func (t *IncomingTransfer) ReadContext(ctx context.Context, p []byte) (int, erro
 		return 0, nil
 	}
 	var n C.size_t
-	err := wait(ctx, &t.h,
-		func(fd *C.int64_t, e *C.weida_go_error) C.int {
-			return C.go_incoming_transfer_fd((*C.weida_incoming_transfer)(t.h.ptr), fd, e)
+	err := lib.Try(ctx, &t.h,
+		func(ptr unsafe.Pointer, fd *int64, e *internal.Record) int {
+			return int(C.go_incoming_transfer_fd((*C.weida_incoming_transfer)(ptr), (*C.int64_t)(fd), rec(e)))
 		},
-		func(e *C.weida_go_error) C.int {
-			return t.h.call(func(ptr unsafe.Pointer) C.int {
-				return C.go_incoming_transfer_read((*C.weida_incoming_transfer)(ptr), (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(p))), C.size_t(len(p)), &n, e)
-			})
+		func(ptr unsafe.Pointer, e *internal.Record) int {
+			return int(C.go_incoming_transfer_read((*C.weida_incoming_transfer)(ptr), internal.BytesIn[C.uint8_t](p), C.size_t(len(p)), &n, rec(e)))
 		})
 	if err != nil {
 		return 0, err
@@ -231,18 +236,20 @@ func (t *IncomingTransfer) ReadContext(ctx context.Context, p []byte) (int, erro
 // with ErrLimitExceeded. It consumes the transfer.
 func (t *IncomingTransfer) Collect(ctx context.Context, maxBytes uint64) (*Message, error) {
 	var op *C.weida_incoming_transfer_collect_op
-	var e C.weida_go_error
-	rc := t.h.consume(func(p unsafe.Pointer) C.int {
-		return C.go_incoming_transfer_collect((*C.weida_incoming_transfer)(p), C.uint64_t(maxBytes), &op, &e)
+	var e internal.Record
+	rc := t.h.Consume(func(p unsafe.Pointer) int {
+		return int(C.go_incoming_transfer_collect((*C.weida_incoming_transfer)(p), C.uint64_t(maxBytes), &op, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return nil, err
 	}
 	defer C.weida_incoming_transfer_collect_op_drop(op)
 	var msg *C.weida_msg
-	err := wait(ctx, nil,
-		func(fd *C.int64_t, e *C.weida_go_error) C.int { return C.go_incoming_transfer_collect_op_fd(op, fd, e) },
-		func(e *C.weida_go_error) C.int { return C.go_incoming_transfer_collect_op_wait(op, &msg, e) })
+	err := lib.Wait(ctx, nil,
+		func(fd *int64, e *internal.Record) int {
+			return int(C.go_incoming_transfer_collect_op_fd(op, (*C.int64_t)(fd), rec(e)))
+		},
+		func(e *internal.Record) int { return int(C.go_incoming_transfer_collect_op_wait(op, &msg, rec(e))) })
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +259,7 @@ func (t *IncomingTransfer) Collect(ctx context.Context, maxBytes uint64) (*Messa
 		copy(payload, unsafe.Slice((*byte)(unsafe.Pointer(C.weida_msg_data(msg))), len(payload)))
 	}
 	var m *C.weida_incoming_meta
-	if err := check(C.go_msg_meta(msg, &m, &e), &e); err != nil {
+	if err := check(C.go_msg_meta(msg, &m, rec(&e)), &e); err != nil {
 		return nil, err
 	}
 	defer C.weida_incoming_meta_drop(m)
@@ -261,12 +268,12 @@ func (t *IncomingTransfer) Collect(ctx context.Context, maxBytes uint64) (*Messa
 
 // Close releases the transfer; an unread payload is refused with
 // ErrRejected.
-func (t *IncomingTransfer) Close() error { return t.h.close() }
+func (t *IncomingTransfer) Close() error { return t.h.Close() }
 
 // OutgoingTransfer is an outbound payload, written like a socket and
 // finished with Finish. Closed unfinished, it resets the payload with
 // ErrCanceled.
-type OutgoingTransfer struct{ h handle }
+type OutgoingTransfer struct{ h internal.Handle }
 
 func dropOutgoingTransfer(p unsafe.Pointer) {
 	C.weida_outgoing_transfer_drop((*C.weida_outgoing_transfer)(p))
@@ -286,14 +293,12 @@ func (t *OutgoingTransfer) WriteContext(ctx context.Context, p []byte) (int, err
 	for written < len(p) {
 		rest := p[written:]
 		var n C.size_t
-		err := wait(ctx, &t.h,
-			func(fd *C.int64_t, e *C.weida_go_error) C.int {
-				return C.go_outgoing_transfer_fd((*C.weida_outgoing_transfer)(t.h.ptr), fd, e)
+		err := lib.Try(ctx, &t.h,
+			func(ptr unsafe.Pointer, fd *int64, e *internal.Record) int {
+				return int(C.go_outgoing_transfer_fd((*C.weida_outgoing_transfer)(ptr), (*C.int64_t)(fd), rec(e)))
 			},
-			func(e *C.weida_go_error) C.int {
-				return t.h.call(func(ptr unsafe.Pointer) C.int {
-					return C.go_outgoing_transfer_write((*C.weida_outgoing_transfer)(ptr), bytesIn(rest), C.size_t(len(rest)), &n, e)
-				})
+			func(ptr unsafe.Pointer, e *internal.Record) int {
+				return int(C.go_outgoing_transfer_write((*C.weida_outgoing_transfer)(ptr), internal.BytesIn[C.uint8_t](rest), C.size_t(len(rest)), &n, rec(e)))
 			})
 		if err != nil {
 			return written, err
@@ -307,23 +312,23 @@ func (t *OutgoingTransfer) WriteContext(ctx context.Context, p []byte) (int, err
 // the transfer. Fails only with ErrExpired.
 func (t *OutgoingTransfer) Finish() (*Delivery, error) {
 	var out *C.weida_delivery
-	var e C.weida_go_error
-	rc := t.h.consume(func(p unsafe.Pointer) C.int {
-		return C.go_outgoing_transfer_finish((*C.weida_outgoing_transfer)(p), &out, &e)
+	var e internal.Record
+	rc := t.h.Consume(func(p unsafe.Pointer) int {
+		return int(C.go_outgoing_transfer_finish((*C.weida_outgoing_transfer)(p), &out, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return nil, err
 	}
 	d := &Delivery{}
-	return track(d, &d.h, unsafe.Pointer(out), dropDelivery), nil
+	return internal.Track(d, &d.h, unsafe.Pointer(out), dropDelivery), nil
 }
 
 // Close releases the transfer; an unfinished payload is reset with
 // ErrCanceled.
-func (t *OutgoingTransfer) Close() error { return t.h.close() }
+func (t *OutgoingTransfer) Close() error { return t.h.Close() }
 
 // Delivery is the receipt of a finished outbound transfer.
-type Delivery struct{ h handle }
+type Delivery struct{ h internal.Handle }
 
 func dropDelivery(p unsafe.Pointer) { C.weida_delivery_drop((*C.weida_delivery)(p)) }
 
@@ -332,21 +337,23 @@ func dropDelivery(p unsafe.Pointer) { C.weida_delivery_drop((*C.weida_delivery)(
 // receipt.
 func (d *Delivery) Delivered(ctx context.Context) error {
 	var op *C.weida_delivery_delivered_op
-	var e C.weida_go_error
-	rc := d.h.consume(func(p unsafe.Pointer) C.int {
-		return C.go_delivery_delivered((*C.weida_delivery)(p), &op, &e)
+	var e internal.Record
+	rc := d.h.Consume(func(p unsafe.Pointer) int {
+		return int(C.go_delivery_delivered((*C.weida_delivery)(p), &op, rec(&e)))
 	})
 	if err := check(rc, &e); err != nil {
 		return err
 	}
 	defer C.weida_delivery_delivered_op_drop(op)
-	return wait(ctx, nil,
-		func(fd *C.int64_t, e *C.weida_go_error) C.int { return C.go_delivery_delivered_op_fd(op, fd, e) },
-		func(e *C.weida_go_error) C.int { return C.go_delivery_delivered_op_wait(op, e) })
+	return lib.Wait(ctx, nil,
+		func(fd *int64, e *internal.Record) int {
+			return int(C.go_delivery_delivered_op_fd(op, (*C.int64_t)(fd), rec(e)))
+		},
+		func(e *internal.Record) int { return int(C.go_delivery_delivered_op_wait(op, rec(e))) })
 }
 
 // Close releases the receipt without waiting on it.
-func (d *Delivery) Close() error { return d.h.close() }
+func (d *Delivery) Close() error { return d.h.Close() }
 
 // TransferMeta is the metadata an outgoing transfer carries in its header.
 type TransferMeta struct {
@@ -360,15 +367,15 @@ func (m *TransferMeta) open() (*C.weida_transfer_meta, error) {
 		return nil, nil
 	}
 	var out *C.weida_transfer_meta
-	var e C.weida_go_error
-	if err := check(C.go_transfer_meta_new(&out, &e), &e); err != nil {
+	var e internal.Record
+	if err := check(C.go_transfer_meta_new(&out, rec(&e)), &e); err != nil {
 		return nil, err
 	}
 	if m.ContentType != "" {
-		ct, err := cString(m.ContentType)
+		ct, err := internal.CString[C.char](lib, m.ContentType)
 		if err == nil {
-			err = check(C.go_transfer_meta_set_content_type(out, ct, &e), &e)
-			freeString(ct)
+			err = check(C.go_transfer_meta_set_content_type(out, ct, rec(&e)), &e)
+			internal.Free(ct)
 		}
 		if err != nil {
 			C.weida_transfer_meta_drop(out)
@@ -421,24 +428,17 @@ func (m IncomingMeta) PeerChain() ([]*x509.Certificate, error) {
 func copyMeta(m *C.weida_incoming_meta) IncomingMeta {
 	var meta IncomingMeta
 	var n C.size_t
-	str := func(s *C.char) *string {
-		if s == nil {
-			return nil
-		}
-		v := C.GoStringN(s, C.int(n))
-		return &v
-	}
+	str := func(s *C.char) *string { return internal.OptString(s, n) }
 	meta.Endpoint = str(C.weida_incoming_meta_endpoint(m, &n))
 	meta.ContentType = str(C.weida_incoming_meta_content_type(m, &n))
 	meta.Topic = str(C.weida_incoming_meta_topic(m, &n))
 	meta.PeerFingerprint = str(C.weida_incoming_meta_peer_fingerprint(m, &n))
 	if C.weida_incoming_meta_peer_chain_len(m, &n) == 1 {
-		meta.PeerChainDER = make([][]byte, 0, int(n))
-		for i := C.size_t(0); i < n; i++ {
+		meta.PeerChainDER = internal.List(n, func(i C.size_t) []byte {
 			var l C.size_t
 			der := C.weida_incoming_meta_peer_chain_cert(m, i, &l)
-			meta.PeerChainDER = append(meta.PeerChainDER, C.GoBytes(unsafe.Pointer(der), C.int(l)))
-		}
+			return internal.Bytes(der, l)
+		})
 	}
 	var u C.uint64_t
 	num := func(present C.int) *uint64 {
