@@ -11,7 +11,7 @@ is the user's side; this file is the contract a package follows.
 | `record.go` | `Record` (the C record of a failure), `Failure`, `Library` (`Check`, `Fail`, `Closed`, `Inval`), the ABI codes `EAGAIN` .. `EPANIC` |
 | `handle.go` | `Handle`: `Track`, `Call`, `CallAll`, `Consume`, `Close`, `Closed`, `Attach`, `GiveBack`, `OpStarted` |
 | `wait.go` | `Library.Wait` (ops), `Library.Try` (tries), `Take` (tries with give-back), `Library.Access` (plain calls an op holds), `Seq` (streams as iterators) |
-| `queue.go` | `Queue`, `NewQueue`, `Serve`, `Cause`: request queues |
+| `queue.go` | `Queue`, `NewQueue`, `Serve`, `Fail`, `Cause`: request queues |
 | `tls.go` | `TLSClient`, `TLSClientFuncs`, `Library.BuildTLSClient`, `AnchorsPEM`, `IdentityPEM` |
 | `values.go` | `CString`, `OptCString`, `CStrings`, `Free`, `FreeAll`, `BytesIn`, `String`, `OptString`, `Bytes`, `List` |
 | `gen/` | the generator of `../include/` (below) |
@@ -129,7 +129,11 @@ while the operation that needs the queue waits (a connect, a dial, a socket taki
 answering each request in the loop body or from another goroutine while the loop runs. When the
 loop goes away (ctx ends, a break, a return, a panic), the queue is closed (the library refuses
 what waits and everything later), the request handed last is refused unless answered, and
-`q.Cause()` says why, for the error the package returns from the operation the refusal failed.
+`q.Cause()` says why (ctx's `context.Cause`, `ErrStopped`, `ErrPanicked`), for the error the
+package returns from the operation the refusal failed. A request the caller refuses for a cause
+of its own (a signer that failed: Python's handler that raised) goes through `q.Fail(cause)`
+before the package refuses it, and `Cause` reports that cause; the first cause recorded wins.
+mqtt's `AuthRequest.Refuse(cause)` and the `Cause` of its connect's `*Error` are the reference.
 
 ## TLS
 

@@ -261,6 +261,46 @@ func TestAQueueWhoseContextEndsYieldsItsErrorOnce(t *testing.T) {
 	}
 }
 
+func TestARequestRefusedForACauseNamesItAndTheLoopsEndDoesNotReplaceIt(t *testing.T) {
+	p := newPipe(t)
+	q := newQueue(p)
+	p.put(t, 1)
+	locked := errors.New("the keyring is locked")
+	var held *request
+	for r, err := range q.Serve(t.Context()) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = r
+		q.Fail(locked)
+		r.refuse()
+		break
+	}
+	if held == nil || !held.refused || !p.h.Closed() || !errors.Is(q.Cause(), locked) {
+		t.Errorf("held %+v, queue closed %v, cause %v", held, p.h.Closed(), q.Cause())
+	}
+}
+
+func TestAContextCanceledWithACauseIsTheQueuesCause(t *testing.T) {
+	p := newPipe(t)
+	q := newQueue(p)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	served := testkit.Async(func() ([]error, error) {
+		var errs []error
+		for _, err := range q.Serve(ctx) {
+			errs = append(errs, err)
+		}
+		return errs, nil
+	})
+	testkit.UntilParked(t, "TestAContextCanceledWithACauseIsTheQueuesCause", 1)
+	gone := errors.New("the program is shutting down")
+	cancel(gone)
+	errs := testkit.Must(testkit.Await(served))(t)
+	if len(errs) != 1 || !errors.Is(errs[0], context.Canceled) || !errors.Is(q.Cause(), gone) {
+		t.Errorf("errors %v, cause %v", errs, q.Cause())
+	}
+}
+
 func TestAQueueIsServedByOneLoop(t *testing.T) {
 	p := newPipe(t)
 	q := newQueue(p)
