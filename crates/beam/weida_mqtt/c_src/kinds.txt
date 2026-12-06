@@ -1,0 +1,17 @@
+# The C handle types the NIF hands out, without the weida_mqtt_ prefix
+# (crates/beam/shared/README.md, "Kind tables"). The values the NIF builds
+# for one call (limits, a message, a Will, TLS terms, connect options, a
+# subscription) are dropped in that call and are no kind.
+context
+auth_queue
+auth_request
+client_connect_op
+client
+client_publish_op
+client_subscribe_op
+client_unsubscribe_op
+client_ping_op
+client_disconnect_op
+client_reauthenticate_op
+events
+session
