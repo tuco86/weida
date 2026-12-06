@@ -101,12 +101,21 @@ struct RefusalTests {
     }
 
     @Test func nothingListeningIsARefusedConnection() async throws {
+        // As Python's test: the listener's context is shut down, and the dial
+        // comes from a second one. A socket's close promises only that it
+        // stops dialling and accepting and destroys its pipes
+        // (docs/c/nng.md, "Sockets", `_close`; weida_nng.h), not that the
+        // listening socket is closed when it returns, so a dial on the same
+        // running context can still reach it under load. A shutdown waits
+        // for the context's sockets to be dropped (docs/c/nng.md, "The
+        // context").
+        let first = try Context()
+        let listener = try PullSocket(first)
+        let url = try await listener.listen("tcp://127.0.0.1:0")
+        listener.close()
+        #expect(try await first.shutdown() == 0)
         let context = try Context()
         defer { context.close() }
-        let listener = try PullSocket(context)
-        let url = try await listener.listen("tcp://127.0.0.1:0")
-        try listener.closeSocket()
-        listener.close()
         let dialer = try PushSocket(context)
         defer { dialer.close() }
         #expect(await nngError { try await dialer.dial(url) }?.kind == .connRefused)

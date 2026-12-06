@@ -12,7 +12,7 @@ user's side; this file is the contract a target follows.
 | --- | --- |
 | `Library.swift` | `Library` (a target's C library: its error, "not yet", its record), `ABI` (the codes every library shares), `check`, `pending`, `closed`, `inval` |
 | `Handle.swift` | `Handle<L>`: `call`, `callAll`, `consume`, `close`, `isClosed`, `waiting`, `attach`, `giveBack`, `opStarted` (`OpMark`); `Closable` |
-| `Wait.swift` | `Library.wait` (ops), `Handle.wait` (tries), `Handle.take` (tries with give-back), `Handle.access` (plain calls an op holds), `stream` (an `AsyncThrowingStream` over a take), `Readiness` |
+| `Wait.swift` | `Library.wait` (ops), `Handle.wait` (tries), `Handle.take` (tries with give-back), `Handle.access` (plain calls an op holds), `Handle.startOp` (an op counted with its start), `Handle.accessIdle` (a consuming call after the ops ended), `stream` (an `AsyncThrowingStream` over a take), `Readiness` |
 | `Queue.swift` | `RequestQueue`: `requests()`, `fail`, `cause`; `ServingStopped` (public) |
 | `TLS.swift` | `TLSClient` and `TLSIdentity` (public), `TLSClientFunctions`, `Library.withTLSClient`, `identityPEM`, `anchorsPEM` |
 | `KeyMaterial.swift` | `pemEncode`, `Library.pemCertificates`, `certificate`, `pkcs8PEM` (decision 0047) |
@@ -95,8 +95,13 @@ the connection it serves). The public `close()` of a class calls its handle's.
 - **A plain call an op holds** (zmq's socket accesses, amqp's link accessors: `-EAGAIN` while an
   op in flight holds the handle, no descriptor, B-402): `handle.access { p in try
   pending(...) }`. Mark each op the target starts on the handle with `let mark =
-  handle.opStarted()` and `defer { mark.end() }` where the op is waited on or dropped; `access`
-  waits for those, and for one it cannot see retries after 1 to 10 ms.
+  handle.opStarted()`, or start it with `handle.startOp { p in ... }`, which counts it in the
+  same hold of the lock, and `defer { mark.end() }` where the op is waited on or dropped;
+  `access` waits for those, and for one it cannot see retries after 1 to 10 ms. A call that
+  consumes the handle while such ops may run (zmq's split) is `handle.accessIdle`: the library
+  lets go of the handle before the op's own wait has taken its result, and consuming the handle
+  ends that wait, so it waits for the marks to end first; ops the caller keeps from starting
+  meanwhile must be started with `startOp`.
 - **"Not yet" is `-EAGAIN` without an errno name.** libweida_zmq's own EAGAIN (an expired
   `ZMQ_RCVTIMEO` or `ZMQ_SNDTIMEO`, a `ZMQ_DONTWAIT` call that found nothing, a lagging monitor)
   carries libzmq's errno name (`weida_zmq_last_error_errno()`), and is the failure it is: zmq's
@@ -155,7 +160,7 @@ function, and the helper for each:
 | a try handle with `_fd` | mqtt `events`, `auth_queue`; nats `subscription`, `refusals`, `nonce_queue`; zmq's receiving sockets (all but `pub` and `push`), their receiving halves (`dealer_recv`, `router_recv`, `pair_recv`, `xpub_recv`, `xsub_recv`) and `monitor`; http `server`, `body_reader`; weida's | `Handle.wait`, `Handle.take` |
 | a try handle with only `_recv_fd` | nng's sockets but `pub` and `push`, and its four contexts (`req_ctx`, `rep_ctx`, `surveyor_ctx`, `respondent_ctx`) | `Handle.wait`, `Handle.take`, with `fd: weida_nng_<t>_recv_fd` |
 | a try handle with only `_events_fd` | amqp `link` (`next_event`, `next_delivery`), `session` (`next_event`) | `Handle.take`, with `fd: weida_amqp_<t>_events_fd` for both takes |
-| a plain call that answers EAGAIN while an op holds the handle | zmq socket accesses (B-402), amqp link accessors | `Handle.access`, `Handle.opStarted` |
+| a plain call that answers EAGAIN while an op holds the handle | zmq socket accesses (B-402), amqp link accessors | `Handle.access`, `Handle.opStarted`, `Handle.startOp`; zmq's split `Handle.accessIdle` |
 | EAGAIN that is a failure | zmq: an errno name in the record (`ZMQ_RCVTIMEO`, `ZMQ_DONTWAIT`, a lagging monitor) | `Library.notYet` |
 | a request queue | mqtt `auth_queue` (`client_connect_with`, `_full`; asked again by `reauthenticate`), nats `nonce_queue` (`connection_connect`, `_tls`), nng `pipe_queue` (`<socket>_notify`; `ADD_POST` and `REM_POST` are told, not asked; `_dropped`) | `RequestQueue`, `Handle.attach` |
 | a callback that is no queue | zmq ZAP: a REP socket the application serves (`zap_request_decode`, `zap_reply_*`) | none: a socket |

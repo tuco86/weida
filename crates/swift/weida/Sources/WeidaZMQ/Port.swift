@@ -13,11 +13,13 @@
 //   a subscribe from another task goes first and is never starved behind a
 //   receive parked on the same socket.
 // - A send (and a bind) is an op that holds the socket while it waits. It is
-//   counted on the handle while it runs (`Handle.opStarted`), so a plain call
-//   that finds the socket held (`-WEIDA_ZMQ_EAGAIN` with no errno name; the
-//   C ABI signals nothing when it lets go, B-402) waits for the count to fall
-//   and calls again (`Handle.access`). A device and a monitor's `servePair`
-//   hold their sockets the same way and are counted too.
+//   counted on the handle from its start to its result (`Handle.startOp`),
+//   so a plain call that finds the socket held (`-WEIDA_ZMQ_EAGAIN` with no
+//   errno name; the C ABI signals nothing when it lets go, B-402) waits for
+//   the count to fall and calls again (`Handle.access`), and a split waits
+//   for it before it consumes the handle (`Handle.accessIdle`). A device and
+//   a monitor's `servePair` hold their sockets the same way and are counted
+//   too.
 // - `close()` is `zmq_close`, which takes no lock: a take or an op in flight
 //   ends with `ENOTSOCK`, and so does every later call.
 
@@ -191,26 +193,31 @@ public class ZMQPort: @unchecked Sendable, CustomStringConvertible {
     }
 
     /// Starts an op that holds the socket (a bind, a send), waiting for one in
-    /// flight that holds it already, and counts it on the handle until the
-    /// mark ends. A socket that `split` retired starts none.
+    /// flight that holds it already, and counts it on the handle in the same
+    /// hold of its lock (`Handle.startOp`) until the mark ends. A socket that
+    /// `split` retired starts none.
     func start(_ begin: (OpaquePointer, UnsafeMutablePointer<OpaquePointer?>) throws -> Int32) async throws -> (
         op: OpaquePointer, mark: OpMark
     ) {
-        let op: OpaquePointer = try await access { p in
-            switch currentState {
-            case .splitting, .split:
-                throw ZMQError.notSock(ZMQPort.splitMessage)
-            default:
-                break
+        do {
+            let (op, mark): (OpaquePointer, OpMark) = try await handle.startOp { p in
+                switch currentState {
+                case .splitting, .split:
+                    throw ZMQError.notSock(ZMQPort.splitMessage)
+                default:
+                    break
+                }
+                var out: OpaquePointer?
+                let status = try begin(p, &out)
+                guard try pending(status) != nil else {
+                    return nil
+                }
+                return out
             }
-            var out: OpaquePointer?
-            let status = try begin(p, &out)
-            guard try pending(status) != nil else {
-                return nil
-            }
-            return out
+            return (op, mark)
+        } catch {
+            throw answer(error)
         }
-        return (op, handle.opStarted())
     }
 
     /// Waits for an op this port started to end and drops it, then ends its
@@ -274,9 +281,10 @@ public class ZMQPort: @unchecked Sendable, CustomStringConvertible {
 
     /// Splits the socket into its two halves (R6: its handle is consumed).
     /// The socket is retired first, so that no op starts on it, then the ops
-    /// in flight that hold it end (the C split would wait for them inside
-    /// C), then it is split. A task cancelled before the split leaves the
-    /// socket as it was.
+    /// in flight end, each with its result taken (the C split would wait for
+    /// them inside C, and consuming the handle ends a wait still suspended
+    /// on it), then it is split. A task cancelled before the split leaves
+    /// the socket as it was.
     func splitHandles() async throws -> (OpaquePointer, OpaquePointer) {
         try lock.withLock {
             switch state {
@@ -289,10 +297,13 @@ public class ZMQPort: @unchecked Sendable, CustomStringConvertible {
             }
         }
         do {
-            // A plain access answers EAGAIN while an op holds the socket, so
-            // its success is the moment none does; none starts since.
+            // The ops this module started end first (`accessIdle`): the
+            // library lets go of the socket before a send's own wait has
+            // taken its result. Then a plain access answers EAGAIN while an
+            // op it cannot see (a device's) holds the socket, so its success
+            // is the moment none does; none starts since.
             let peerCount = kind.peerCount!
-            _ = try await handle.access { p in
+            _ = try await handle.accessIdle { p in
                 var n: UInt64 = 0
                 return try pending(peerCount(p, &n))
             }

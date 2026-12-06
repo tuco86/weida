@@ -139,6 +139,28 @@ struct SplitTests {
         #expect(try await recv.recv() == frames("back"))
     }
 
+    @Test func aSplitRightAfterTheLibraryLetGoWaitsForTheSendsResult() async throws {
+        // The library lets go of the socket before the send's own wait has
+        // taken its result; a split in between waits for that result instead
+        // of ending the wait (it used to throw ENOTSOCK from a send that had
+        // delivered its message).
+        let context = try Context()
+        let socket = try PairSocket(context)
+        _ = try await socket.bind("inproc://split-after-let-go")
+        let sent = Task { try await socket.send(frames("first")) }
+        try await untilHeld(socket)
+        let peer = try PairSocket(context)
+        defer { peer.close() }
+        try await peer.connect("inproc://split-after-let-go")
+        while try isHeld(socket) {
+            await Task.yield()
+        }
+        let (send, recv) = try await socket.split()
+        defer { send.close(); recv.close() }
+        try await sent.value
+        #expect(try await peer.recv() == frames("first"))
+    }
+
     @Test func aSplitWhoseTaskIsCancelledLeavesTheSocketAsItWas() async throws {
         let context = try Context()
         let socket = try PairSocket(context)
