@@ -11,7 +11,7 @@ use weida_c_core::{
 use weida_zmq_rs::{Monitor, MonitorEvent, Result, serve_pair};
 
 use crate::error::Zmq;
-use crate::held::{Held, Receives};
+use crate::held::{Held, Receives, Turn};
 use crate::message::weida_zmq_message;
 use crate::op::{Op, op_drop, op_fd};
 use crate::pair::weida_zmq_pair_socket;
@@ -168,10 +168,10 @@ pub unsafe extern "C" fn weida_zmq_monitor_serve_pair(
         let (m, pair) = unsafe { (borrow(m)?, borrow(pair)?) };
         let events = m.held.with(|monitor| monitor.resubscribe())?;
         pair.held.free()?;
-        let slot = Arc::clone(pair.held.slot());
+        let turn = Turn::take(pair.held.slot());
         let reactor = m.held.reactor().clone();
         let op = Op::start(reactor.exec(), async move {
-            let mut guard = slot.lock_owned().await;
+            let mut guard = turn.socket().await;
             let socket = guard.as_mut().ok_or_else(crate::held::retired)?;
             serve_pair(events, socket).await
         });

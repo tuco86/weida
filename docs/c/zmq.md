@@ -238,9 +238,12 @@ serialises", without changing the Rust library (`src/held.rs`):
   again after the cancellation, so a thread waiting on it starts a new take.
 - **A send is an op (R3b).** `_send(s, message, &op)` copies the message and starts the send on the
   reactor; the op's task owns the lock while the send waits for room (`ZMQ_SNDTIMEO` bounds it), and
-  dropping the op before it finished cancels the send: the message is not sent. `_try_send` is
-  `ZMQ_DONTWAIT`'s form, a plain function. A send that waited `ZMQ_SNDTIMEO` fails with the library's
-  own `EAGAIN`; the Rust per-call `send_timeout` is the op wait's `timeout_ms` (R4).
+  dropping the op before it finished cancels the send: the message is not sent. The op takes its
+  turn at the lock in `_send` itself, before the task runs, so the socket is the op's (or the op is
+  queued for it, behind the ops started before) from `_send`'s return; a device and `serve_pair`
+  take their sockets the same way. `_try_send` is `ZMQ_DONTWAIT`'s form, a plain function. A send
+  that waited `ZMQ_SNDTIMEO` fails with the library's own `EAGAIN`; the Rust per-call
+  `send_timeout` is the op wait's `timeout_ms` (R4).
 - **Everything else is a short synchronous access** that cancels a take that waits and tries the
   lock. **While an op in flight holds the socket the call answers `-WEIDA_ZMQ_EAGAIN`** (`errno`
   NULL): wait for the op or drop it, then call again. Nothing ever blocks on the lock except

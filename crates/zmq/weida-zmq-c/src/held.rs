@@ -15,7 +15,12 @@
 //!   wait), and it is what lets a thread that polls a socket with a timeout
 //!   still call `connect` or `subscribe` on it between two polls;
 //! - **a send** is an op (R3b): the task of the op owns the lock for the
-//!   time the send waits for room;
+//!   time the send waits for room. The op takes its [`Turn`] at the lock in
+//!   the thread that starts it, before the task is spawned, so the socket is
+//!   the op's (or the op is queued for it) from the call's return: a plain
+//!   call right after it answers `-EAGAIN`, and two ops started one after
+//!   the other take the socket in that order, not in the order the
+//!   reactor's workers happen to poll their tasks;
 //! - **everything else** is a short synchronous access: [`Held::with`]
 //!   cancels a waiting take and tries the lock, and answers
 //!   `-WEIDA_ZMQ_EAGAIN` when an op in flight holds the socket;
@@ -43,7 +48,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use weida_c_core::{EAGAIN, Reactor, Tried, fail_abi};
 use weida_zmq_rs::{Error, Multipart, Result, Sent};
 
@@ -53,6 +58,43 @@ use crate::op::Op;
 /// A socket (or one half of one) that may be taken out of its slot: by a
 /// split, which leaves the slot empty.
 pub(crate) type Slot<S> = Arc<AsyncMutex<Option<S>>>;
+
+/// An op's turn at a socket's lock, taken where the op is started (the lock
+/// when it is free, else a place in its queue behind the ops started
+/// before) and redeemed by the op's task. Dropping it, as an op aborted
+/// before its task ran does, gives the socket or the place up.
+pub(crate) enum Turn<S> {
+    Now(OwnedMutexGuard<Option<S>>),
+    Queued(Pin<Box<dyn Future<Output = OwnedMutexGuard<Option<S>>> + Send>>),
+}
+
+impl<S: Send + 'static> Turn<S> {
+    /// Takes the turn at `slot` now, in the calling thread.
+    pub(crate) fn take(slot: &Slot<S>) -> Turn<S> {
+        if let Ok(guard) = Arc::clone(slot).try_lock_owned() {
+            return Turn::Now(guard);
+        }
+        // The lock queues a waiter at its first poll, here; the op's task
+        // polls it on with its own waker, and finds there a lock handed to
+        // it before (which woke the no-op waker).
+        let mut queued = Box::pin(Arc::clone(slot).lock_owned());
+        match queued
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(guard) => Turn::Now(guard),
+            Poll::Pending => Turn::Queued(queued),
+        }
+    }
+
+    /// The socket's lock, once the turn came.
+    pub(crate) async fn socket(self) -> OwnedMutexGuard<Option<S>> {
+        match self {
+            Turn::Now(guard) => guard,
+            Turn::Queued(queued) => queued.await,
+        }
+    }
+}
 
 /// A socket type, or a monitor, that has something to receive.
 pub(crate) trait Receives: Send + 'static {
@@ -300,13 +342,13 @@ impl<S: Send + 'static, T> Held<S, T> {
 
 impl<S: Transmits, T> Held<S, T> {
     /// The op of a blocking send (R3b): its task owns the socket while the
-    /// send waits for room.
+    /// send waits for room, from the turn taken here.
     pub(crate) fn send_op(&self, message: Multipart) -> std::result::Result<Arc<Op<()>>, c_int> {
         let ticket = self.gate.ticket();
         self.free()?;
-        let slot = Arc::clone(&self.slot);
+        let turn = Turn::take(&self.slot);
         Ok(self.start(async move {
-            let mut guard = slot.lock_owned().await;
+            let mut guard = turn.socket().await;
             drop(ticket);
             guard.as_mut().ok_or_else(retired)?.transmit(message).await
         }))
@@ -314,16 +356,17 @@ impl<S: Transmits, T> Held<S, T> {
 }
 
 impl<S: Reports, T> Held<S, T> {
-    /// The op of a send that reports a drop.
+    /// The op of a send that reports a drop, holding the socket as
+    /// [`Held::send_op`] does.
     pub(crate) fn report_op(
         &self,
         message: Multipart,
     ) -> std::result::Result<Arc<Op<Sent>>, c_int> {
         let ticket = self.gate.ticket();
         self.free()?;
-        let slot = Arc::clone(&self.slot);
+        let turn = Turn::take(&self.slot);
         Ok(self.start(async move {
-            let mut guard = slot.lock_owned().await;
+            let mut guard = turn.socket().await;
             drop(ticket);
             guard.as_mut().ok_or_else(retired)?.report(message).await
         }))
@@ -452,17 +495,25 @@ mod tests {
     }
 
     #[test]
-    fn a_send_op_holds_the_socket_and_an_access_says_so_until_it_ends() {
+    fn a_send_op_holds_the_socket_from_its_start_and_an_access_says_so_until_it_ends() {
         let mut rig = rig();
-        let op = rig.held.send_op(frame("hello")).expect("started");
-        weida_testkit::poll_until("the send task takes the socket", WAIT, || {
-            rig.held.slot().try_lock().is_err()
+        // The reactor's one worker is kept busy, so the send's task has not
+        // run when the access comes: the op holds the socket from the call
+        // that started it, not from its task's first poll.
+        let (busy, started) = std::sync::mpsc::channel();
+        let (free, freed) = std::sync::mpsc::channel::<()>();
+        rig.held.reactor().exec().spawn(async move {
+            busy.send(()).expect("the test waits");
+            let _ = freed.recv();
         });
+        started.recv().expect("the worker is busy");
+        let op = rig.held.send_op(frame("hello")).expect("started");
         assert_eq!(
             rig.held.with(|_| ()),
             Err(-EAGAIN),
             "an access does not wait for an op"
         );
+        drop(free);
         rig.go
             .take()
             .expect("not sent yet")
