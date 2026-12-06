@@ -11,9 +11,11 @@ import Weida
 let parts: [(name: String, run: () async throws -> String)] = [
     ("weida", weidaPart),
     ("mqtt", mqttPart),
+    ("nats", natsPart),
     ("amqp", amqpPart),
     ("nng", nngPart),
     ("zmq", zmqPart),
+    ("http", httpPart),
 ]
 
 var failed = false
