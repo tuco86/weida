@@ -45,6 +45,8 @@ connection_test_() ->
         {"a timeout of zero tries once and does not wait", fun zero_timeout/0},
         {"a request given up leaves the connection usable", fun request_given_up/0},
         {"closing a connection ends its pending waits, and a dropped one is Closed", fun dropped_connection/0},
+        {"a wait that began before the connection was dropped runs to its own end, as Python's",
+            fun dropped_while_waiting/0},
         {"a payload above max payload is refused before the wire", fun payload_too_large/0},
         {"a subject this client will not send is refused", fun subject_refused/0},
         {"a connection option reaches the CONNECT line, and an unset echo sends nothing",
@@ -435,6 +437,22 @@ dropped_connection() ->
     ?assertMatch(
         {error, #{kind := 'Closed'}}, weida_nats:connection_publish(C, <<"orders.a">>, <<"late">>, infinity)
     ),
+    ?S:close(S).
+
+dropped_while_waiting() ->
+    S = ?S:start(),
+    C = connected(S),
+    {Waiting, Ref} = weida_testing:spawn_async(fun() -> weida_nats:connection_lame_duck_notice(C, infinity) end),
+    weida_testing:until_waiting(Waiting),
+    % The wait is on the lame duck op, a handle of its own that holds the
+    % connection in the library until it finishes (R3b), as the Python
+    % package's Op does: dropping the connection term refuses every later
+    % call, and the op keeps the connection running for the wait it serves.
+    ok = weida_nats:drop(C),
+    ?assertMatch({error, #{kind := 'Closed', code := closed}}, weida_nats:connection_state(C)),
+    weida_testing:until_waiting(Waiting),
+    ok = ?S:send_info(S, <<"\"ldm\":true">>),
+    ?assertEqual({ok, true}, weida_testing:await("the lame duck notice after the drop", Ref)),
     ?S:close(S).
 
 %% ---- bounds and refusals, all of them the library's ----

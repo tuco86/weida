@@ -33,7 +33,7 @@ otherwise.
 The tests are EUnit modules in `test/`: 56 unit tests (`weida_nats_errors_tests`,
 `weida_nats_options_tests`, `weida_nats_values_tests`, `weida_nats_surface_tests`,
 `weida_nats_load_tests`: errors, options, header blocks, subjects, TLS terms, constants, the
-surface, the loader; no socket) and 86 integration tests (`*_io_tests`:
+surface, the loader; no socket) and 87 integration tests (`*_io_tests`:
 `weida_nats_connection_io_tests`, `weida_nats_credentials_io_tests` and
 `weida_nats_refusals_io_tests` against the scripted routing server `test/weida_nats_server.erl`
 over `gen_tcp`, `weida_nats_tls_io_tests` against a TLS peer over OTP's `ssl` that upgrades in
@@ -96,11 +96,14 @@ wrote it (gcc on x86-64 evaluates an argument list in an order of its own,
 
 A handle is an opaque term. `drop/1` releases one of any kind at once; a dropped handle answers
 every call with `#{kind := 'Closed', code := closed}` without calling C, and its pending waits, in
-any process, end with it. A handle that is never dropped is released when the garbage collector
-frees its last term. A subscription keeps its connection in the library, so a subscription whose
-connection term is gone still receives (Python's parent link). Present; "closing a connection
-ends its pending waits, and a dropped one is Closed", "a subscription outlives the caller's
-connection term".
+any process, end with it. A wait of a connection function is a wait on its operation, a handle of
+its own that holds the connection in the library until it finishes (R3b), as the Python package's
+`Op`: dropping the connection does not end it (§4). A handle that is never dropped is released
+when the garbage collector frees its last term. A subscription keeps its connection in the
+library, so a subscription whose connection term is gone still receives (Python's parent link).
+Present; "closing a connection ends its pending waits, and a dropped one is Closed", "a wait
+that began before the connection was dropped runs to its own end, as Python's", "a subscription
+outlives the caller's connection term".
 
 ## 3. Errors
 
@@ -157,6 +160,7 @@ refused", "a bad window or timeout is a configuration error".
 | Messages and refusals as messages (`subscription_deliver/2`, `refusals_deliver/2`), Python's `async for`: stopping leaves the stream usable and loses nothing; a dead receiving process ends the pump; the end is the message `eof` | present; "messages arrive as messages, and a stop loses none", `weida_nats_refusals_io_tests` "refusals arrive as messages", `weida_nats_interop_io_tests` "messages of nats-server arrive as messages" |
 | An unsubscribe does not wait behind a receive in another process: the receive ends with `eof` | present; "an unsubscribe does not wait behind a pending receive" |
 | The same calls from any process, concurrently | present; "requests from processes of their own are each answered" |
+| A wait of a connection function is on its operation, which holds the connection until it finishes (R3b), as the Python package's `Op` beside `Connection._ptr`: closing the connection ends such a wait (a lame duck notice answers `{ok, false}`), dropping the connection term does not (a notice that arrives later is still `{ok, true}`). The JavaScript and JVM packages differ: their `op` registers each wait on the connection object, whose drop rejects it with `Closed`; doing the same here needs a link from a handle to the operations started on it in the shared waiting code (`crates/beam/shared/c_src/waiting.c`), which no BEAM application has | present as Python's; "closing a connection ends its pending waits, and a dropped one is Closed", "a wait that began before the connection was dropped runs to its own end, as Python's" |
 
 ## 5. Signers
 
@@ -207,7 +211,6 @@ one taken with a valid value" holds the refusal's list of names to them.
 | `async for` over messages and refusals | `subscription_deliver/2`, `refusals_deliver/2` and their stops, or a loop over `subscription_next/2` | messages are a process's stream |
 | an exception survives `pickle` | a failure map is a term | any term survives `term_to_binary/1`; nothing to promise |
 | the GIL released while a sync call blocks, the Proactor fallback (`test_proactor.py`) | — | no counterpart: no call waits inside C, and the VM's poller watches every descriptor; of its four cases, the two about what a cancelled wait leaves behind are ported ("a receive that times out loses nothing", "a request given up leaves the connection usable") |
-| dropping a connection object ends its pending waits (the JavaScript and JVM packages track them) | an operation holds its connection until it finishes (R3b): closing the connection ends a wait such as a lame duck notice (`{ok, false}`), and a dropped connection answers `'Closed'` to every later call | the op is a handle of its own whose wait the connection's drop does not reach; "closing a connection ends its pending waits, and a dropped one is Closed" |
 
 What the package adds over Python, each from the C ABI: `context_owned/1` and
 `connection_connect/5`, `connection_options_validate/1`, `connection_options_credentials_kind/1`,
