@@ -292,7 +292,7 @@ that have no counterpart; the JavaScript and JVM suites' additions are here too.
 runs: the first round trip over three transports): 55 unit, 89 integration. Measured on
 darwin-arm64 (`develop.sh`, both tiers, uv's cache holding pynng 0.9.0: 144 passed, none skipped;
 again under `-race`) and in the `go-linux-amd64` and `go-linux-arm64` jobs (the unit tier, and
-both tiers with the tier forced to `ci`, manual runs #862 and #863 at the default tier, #864 and #866 at the forced one; the interop tests skip where uv or a cached pynng is absent, B-400).
+both tiers with the tier forced to `ci`, manual runs #871 and #872 at the default tier, #874 and #873 at the forced one, after the last merge of `main`; the interop tests skip where uv or a cached pynng is absent, B-400).
 
 | Python | Go |
 | --- | --- |
