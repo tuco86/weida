@@ -1,7 +1,7 @@
 %% The NIF over libweida (c_src/weida_nif.c): one function per weida.h
 %% function of the slice, called by the module `weida`, which is the API,
 %% after the functions every NIF of crates/beam has (version/0 to
-%% take_kept/1, crates/beam/shared/c_src/shared.h), which weida_core calls.
+%% attached/1, crates/beam/shared/c_src/shared.h), which weida_core calls.
 %% Every function returns at once: a try or an op wait that would block
 %% returns `again`, and weida_core waits for the handle in a `receive`.
 %%
@@ -20,6 +20,8 @@
     select_cancel/2,
     keep/2,
     take_kept/1,
+    attach/2,
+    attached/1,
     runtime_owned/1,
     runtime_listener/1,
     runtime_requester/2,
@@ -78,6 +80,8 @@
     select_cancel/2,
     keep/2,
     take_kept/1,
+    attach/2,
+    attached/1,
     runtime_owned/1,
     runtime_listener/1,
     runtime_requester/2,
@@ -141,6 +145,8 @@ select(_H, _Ref, _TakesKept) -> erlang:nif_error(nif_not_loaded).
 select_cancel(_H, _Ref) -> erlang:nif_error(nif_not_loaded).
 keep(_H, _Result) -> erlang:nif_error(nif_not_loaded).
 take_kept(_H) -> erlang:nif_error(nif_not_loaded).
+attach(_H, _Term) -> erlang:nif_error(nif_not_loaded).
+attached(_H) -> erlang:nif_error(nif_not_loaded).
 runtime_owned(_Config) -> erlang:nif_error(nif_not_loaded).
 runtime_listener(_Rt) -> erlang:nif_error(nif_not_loaded).
 runtime_requester(_Rt, _Tls) -> erlang:nif_error(nif_not_loaded).

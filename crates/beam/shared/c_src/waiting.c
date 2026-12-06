@@ -21,6 +21,14 @@
  * queueing while one is kept: both under the handle's mutex, so a take that
  * looked before the result came back and watches after it was kept still
  * sees it.
+ *
+ * A handle's attachment (attach/2) is a term that lives as long as the
+ * handle, and the handles it names at its top level (the term itself, or an
+ * element of a tuple or a list) are dropped with it: by drop/1, a consuming
+ * function, or the destructor. A package ties a handle's lifetime to
+ * another's so (mqtt's authentication queue to its connect op, then to its
+ * client), and reads the attachment back with attached/1. An attachment
+ * that names its own handle's owner is a cycle the collector never frees.
  */
 #include "glue.h"
 
@@ -61,6 +69,7 @@ bool new_handle(ErlNifEnv *env, int kind, void *ptr, ERL_NIF_TERM *out) {
     h->ev = -1;
     h->head = h->tail = NULL;
     h->kept = NULL;
+    h->att_env = NULL;
     h->mu = enif_mutex_create("weida_handle");
     if (!h->mu) {
         enif_release_resource(h); /* the destructor drops `ptr` */
@@ -265,15 +274,48 @@ static void *detach(ErlNifEnv *env, struct handle *h) {
     return p;
 }
 
+/* Drops one handle an attachment names; any other term is left alone. */
+static void drop_one(ErlNifEnv *env, ErlNifEnv *att_env, ERL_NIF_TERM t) {
+    struct handle *o = handle_arg(att_env, t, -1);
+    if (!o)
+        return;
+    void *p = take_ptr(env, o);
+    if (p)
+        kind_drop(o->kind, p);
+}
+
+/* Drops every handle the attachment `t` names at its top level and releases
+ * its environment. Under no handle's mutex: it locks each handle it drops. */
+static void drop_attached(ErlNifEnv *env, ErlNifEnv *att_env, ERL_NIF_TERM t) {
+    const ERL_NIF_TERM *elems;
+    int arity = 0;
+    ERL_NIF_TERM head, list = t;
+    if (!att_env)
+        return;
+    if (enif_get_tuple(att_env, t, &arity, &elems)) {
+        for (int i = 0; i < arity; i++)
+            drop_one(env, att_env, elems[i]);
+    } else if (enif_is_list(att_env, t)) {
+        while (enif_get_list_cell(att_env, list, &head, &list))
+            drop_one(env, att_env, head);
+    } else {
+        drop_one(env, att_env, t);
+    }
+    enif_free_env(att_env);
+}
+
 void *take_ptr(ErlNifEnv *env, struct handle *h) {
     enif_mutex_lock(h->mu);
     void *p = detach(env, h);
+    ErlNifEnv *att_env = h->att_env;
+    ERL_NIF_TERM att = h->att;
+    h->att_env = NULL;
     enif_mutex_unlock(h->mu);
+    drop_attached(env, att_env, att);
     return p;
 }
 
 static void handle_dtor(ErlNifEnv *env, void *obj) {
-    (void)env;
     struct handle *h = obj;
     while (h->head) {
         struct waiter *w = h->head;
@@ -285,6 +327,7 @@ static void handle_dtor(ErlNifEnv *env, void *obj) {
         close(h->ev);
     if (h->ptr)
         kind_drop(h->kind, h->ptr);
+    drop_attached(env, h->att_env, h->att);
     if (h->mu)
         enif_mutex_destroy(h->mu);
 }
@@ -456,4 +499,41 @@ ERL_NIF_TERM shared_take_kept(ErlNifEnv *env, int argc UNUSED, const ERL_NIF_TER
     enif_free_env(k->env);
     enif_free(k);
     return ok_tuple(env, item);
+}
+
+/* attach(H, Term) -> ok | {error, closed}: Term is H's attachment from now
+ * on, in place of an earlier one, which is released as it is (its handles
+ * not dropped). A dropped or consumed handle takes nothing. */
+ERL_NIF_TERM shared_attach(ErlNifEnv *env, int argc UNUSED, const ERL_NIF_TERM argv[]) {
+    struct handle *h = handle_arg(env, argv[0], -1);
+    if (!h)
+        return enif_make_badarg(env);
+    ErlNifEnv *att_env = enif_alloc_env();
+    if (!att_env)
+        return enif_raise_exception(env, A_enomem);
+    ERL_NIF_TERM att = enif_make_copy(att_env, argv[1]);
+    if (!lock_live(h)) {
+        enif_free_env(att_env);
+        return closed(env);
+    }
+    ErlNifEnv *earlier = h->att_env;
+    h->att_env = att_env;
+    h->att = att;
+    unlock(h);
+    if (earlier)
+        enif_free_env(earlier);
+    return A_ok;
+}
+
+/* attached(H) -> {ok, Term} | none: H's attachment; none for a handle
+ * without one, and once it was dropped or consumed. */
+ERL_NIF_TERM shared_attached(ErlNifEnv *env, int argc UNUSED, const ERL_NIF_TERM argv[]) {
+    struct handle *h = handle_arg(env, argv[0], -1);
+    if (!h)
+        return enif_make_badarg(env);
+    if (!lock_live(h))
+        return A_none;
+    ERL_NIF_TERM v = h->att_env ? ok_tuple(env, enif_make_copy(env, h->att)) : A_none;
+    unlock(h);
+    return v;
 }
