@@ -16,13 +16,15 @@
 # Weida-Package holds every target, and the combination imports them all.
 # SwiftPM builds into $CARGO_TARGET_DIR/swift and xcodebuild into
 # $CARGO_TARGET_DIR/swift-derived-data (the workspace's target/ without
-# CARGO_TARGET_DIR), beside cargo's build.
+# CARGO_TARGET_DIR), beside cargo's build. WEIDA_SWIFT_LOCAL=1 makes
+# Package.swift take this checkout's XCFramework at a release commit too.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 target_dir=${CARGO_TARGET_DIR:-$root/target}
 scratch="$target_dir/swift"
+export WEIDA_SWIFT_LOCAL=1
 cd "$root"
 
 # The combination: one program over every target, which must carry the

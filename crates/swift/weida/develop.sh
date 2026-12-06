@@ -12,6 +12,8 @@
 #
 # CARGO_TARGET_DIR is honoured, so a worktree that builds into its own
 # target directory keeps doing so; SwiftPM builds into its swift/.
+# WEIDA_SWIFT_LOCAL=1 makes Package.swift take the XCFramework built here at
+# a release commit too (check.sh sets it as well).
 set -eu
 
 dir=$(cd "$(dirname "$0")" && pwd)
@@ -19,6 +21,7 @@ root=$(cd "$dir/../../.." && pwd)
 
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 export CARGO_TARGET_DIR
+export WEIDA_SWIFT_LOCAL=1
 
 case "${1:-ci}" in
     ios)
