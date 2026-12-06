@@ -8,7 +8,8 @@ import java.util.List;
  * {@code weida-waiter}), started with its first registration: it polls the
  * readiness descriptors (R11) of every pending wait on the library's handles
  * plus a wake pipe with the library's poll, and runs the action of each
- * registration whose descriptor turned readable. Registrations are one-shot.
+ * registration whose descriptor turned readable or that was fired by hand
+ * ({@link Registration#fire}). Registrations are one-shot.
  * Each holds a lease on its handle, released only after a poll round that no
  * longer includes it, so no descriptor is closed while it is polled. Every
  * package runs its own, like each addon of the JavaScript packages
@@ -21,6 +22,7 @@ final class Waiter {
         final Handle.State state;
         final Runnable action;
         boolean cancelled;
+        boolean forced;
 
         Registration(long fd, Handle.State state, Runnable action) {
             this.fd = fd;
@@ -33,6 +35,19 @@ final class Waiter {
             long wakeFd;
             synchronized (lock) {
                 cancelled = true;
+                wakeFd = wakePipe[1];
+            }
+            library.wake(wakeFd);
+        }
+
+        /**
+         * Runs the action in the next round as if the descriptor had turned
+         * readable, unless the registration fired already or was dropped.
+         */
+        void fire() {
+            long wakeFd;
+            synchronized (lock) {
+                forced = true;
                 wakeFd = wakePipe[1];
             }
             library.wake(wakeFd);
@@ -115,6 +130,9 @@ final class Waiter {
                     if (registration.cancelled) {
                         registrations.remove(i);
                         done.add(registration);
+                    } else if (registration.forced) {
+                        registrations.remove(i);
+                        fired.add(registration);
                     }
                 }
                 polled.clear();
@@ -125,6 +143,12 @@ final class Waiter {
                 registration.state.release();
             }
             done.clear();
+            if (!fired.isEmpty()) {
+                // Fired by hand: no poll round includes them now. What their
+                // actions register is polled in the next round.
+                run(fired);
+                continue;
+            }
 
             int n = polled.size() + 1;
             if (n > fds.length) {
@@ -160,21 +184,26 @@ final class Waiter {
                     }
                 }
             }
-            for (Registration registration : fired) {
-                registration.state.release();
-                try {
-                    registration.action.run();
-                } catch (RuntimeException e) {
-                    // An action completes its own future; nothing else is
-                    // there to report to. The thread must keep serving.
-                    Thread.UncaughtExceptionHandler handler = Thread.getDefaultUncaughtExceptionHandler();
-                    if (handler != null) {
-                        handler.uncaughtException(Thread.currentThread(), e);
-                    }
+            run(fired);
+        }
+    }
+
+    /** Runs the actions of {@code fired}, each after its lease is released, and empties it. */
+    private static void run(List<Registration> fired) {
+        for (Registration registration : fired) {
+            registration.state.release();
+            try {
+                registration.action.run();
+            } catch (RuntimeException e) {
+                // An action completes its own future; nothing else is
+                // there to report to. The thread must keep serving.
+                Thread.UncaughtExceptionHandler handler = Thread.getDefaultUncaughtExceptionHandler();
+                if (handler != null) {
+                    handler.uncaughtException(Thread.currentThread(), e);
                 }
             }
-            fired.clear();
         }
+        fired.clear();
     }
 
     private static void pause() {

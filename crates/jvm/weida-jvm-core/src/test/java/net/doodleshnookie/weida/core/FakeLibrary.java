@@ -47,6 +47,11 @@ final class FakeLibrary extends Library {
         notifyAll();
     }
 
+    /** {@code fd} is no longer readable, as a library's try that found nothing leaves it. */
+    synchronized void clearReady(long fd) {
+        ready.remove(fd);
+    }
+
     /** Waits until {@code kind:handle} was dropped; returns how often it was. */
     synchronized long awaitDropped(int kind, long handle) throws InterruptedException {
         String entry = kind + ":" + handle;
