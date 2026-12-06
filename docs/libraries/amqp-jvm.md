@@ -45,7 +45,8 @@ JavaScript packages. `Fe2o3.java` finds it under `$CARGO_TARGET_DIR`, else the w
 `target/`, in the debug or the release profile, and where it has not been built the three tests
 are aborted by a JUnit assumption naming the command that builds it,
 `cargo build -p weida-amqp --example fe2o3_peer`. Everything else runs against the scripted peer,
-which needs nothing.
+which needs nothing. The jvm jobs do not yet put the peer the `c-abi` job builds where the tests
+look (the python jobs do), so in CI the three are aborted (§9).
 
 ### 1.1 How the package is built
 
@@ -282,7 +283,10 @@ What the package adds over Python, each from the C ABI (the JavaScript package's
 Every case of the Python suite has a Java test, in the tier Python has it in or a lower one,
 except the rows of §8 that have no counterpart; the JavaScript suite's cases are here too. 155
 tests: 105 unit, 50 `io`. Measured on darwin-arm64 (Temurin 25, locally, fe2o3_peer built,
-`openssl` present: 155 run, 155 passed, none skipped or aborted).
+`openssl` present: 155 run, 155 passed, none skipped or aborted) and in the `jvm-linux-amd64` and
+`jvm-linux-arm64` jobs (the unit tier: 105 passed; both tiers, as on the nightly and a release tag:
+152 passed, the three `InteropTest` cases aborted by their assumption because the jobs have no
+fe2o3 peer).
 
 **Against fe2o3-amqp 0.18.4** (`InteropTest`, 3): `aSendIsAcceptedByAFe2o3Receiver`,
 `aDeliveryFromAFe2o3SenderIsSettledFromJava` (the peer's own send returns only once the accept has
