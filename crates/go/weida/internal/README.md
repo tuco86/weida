@@ -118,6 +118,11 @@ handle whose value refers back is a cycle the cleanup never frees.
   op the package starts on the handle with `ended := v.h.OpStarted()` and call `ended()` when it
   was waited on or dropped; Access waits for those, and for one it cannot see retries after 1 to
   10 ms.
+- **"Not yet" is `-EAGAIN` without an errno name.** Every wait and `Access` tries again on it.
+  libweida_zmq's own EAGAIN (an expired `ZMQ_RCVTIMEO` or `ZMQ_SNDTIMEO`, a `ZMQ_DONTWAIT` call
+  that found nothing, a lagging monitor) carries libzmq's errno name, which its generated record
+  copies (`<p>_go_record` copies the record of `-EAGAIN` where the library sets an errno name),
+  and ends the wait or the access as the failure it is, with `Failure.Errno` `"EAGAIN"`.
 
 ## Request queues
 

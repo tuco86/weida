@@ -101,6 +101,19 @@ func TestTheRecordCopiesTheFieldsTheLibraryHas(t *testing.T) {
 	}
 }
 
+func TestTheLibrarysOwnEagainIsRecordedWhereItHasAnErrno(t *testing.T) {
+	out := generated(t, strings.Replace(header, "const char *weida_demo_last_error_condition(void);",
+		"const char *weida_demo_last_error_errno(void);", 1))
+	for _, want := range []string{
+		"if (rc != -WEIDA_DEMO_EAGAIN || weida_demo_last_error_errno() != NULL) {",
+		"weida_go_set(&e->errno_name, weida_demo_last_error_errno());",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+}
+
 func TestAHeaderTheWrappersCannotFollowIsRefused(t *testing.T) {
 	for name, src := range map[string]string{
 		"a platform block": strings.Replace(header, "int weida_demo_init(void);", "#if defined(_WIN32)\nint weida_demo_init(void);\n#endif", 1),

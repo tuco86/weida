@@ -26,7 +26,8 @@
  * <lib>_go_record in the cgo call that failed. Each library fills the
  * fields it has (R9 and "The prefix rule"); max is -1 where it has none.
  * The strings are malloc'd copies internal.Record.Take frees; they are left
- * as they were for -EAGAIN, which the Go side only ever retries. */
+ * as they were for -EAGAIN, which the Go side retries, unless the library
+ * records an errno name with it (libweida_zmq's own EAGAIN, a failure). */
 typedef struct {
     int code;          /* the failure's code, positive */
     int loss_cause;    /* weida: ConnectionLost's cause */

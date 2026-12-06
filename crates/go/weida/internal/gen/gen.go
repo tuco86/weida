@@ -127,11 +127,17 @@ const (
 // failure in the same cgo call, and one go_<name> wrapper per fallible
 // function (every `int` function but the poll and the record's accessors),
 // with `timeout_ms` pinned to 0 (R4: only try) except in a setter.
+//
+// The record of -EAGAIN, the ABI's "not yet" that the Go side retries, is
+// not copied, except where the library records an errno name with it:
+// libweida_zmq's own EAGAIN (an expired ZMQ_RCVTIMEO or ZMQ_SNDTIMEO, a
+// ZMQ_DONTWAIT call that found nothing) is a failure (Record.again).
 func generate(lib library, fns []function) (string, error) {
 	upper := strings.ToUpper(lib.base())
 	var record []string
 	var texts []string
 	hasMax, hasMessage := false, false
+	copied := fmt.Sprintf("rc != -%s_EAGAIN", upper)
 	var calls []string
 	for _, f := range fns {
 		if !strings.HasPrefix(f.name, lib.prefix) {
@@ -145,6 +151,9 @@ func generate(lib library, fns []function) (string, error) {
 			}
 			hasMessage = hasMessage || field == "message"
 			hasMax = hasMax || field == "max"
+			if field == "errno" {
+				copied += fmt.Sprintf(" || %s() != NULL", f.name)
+			}
 			if r.text {
 				texts = append(texts, fmt.Sprintf("            weida_go_set(&e->%s, %s());", r.field, f.name))
 			} else {
@@ -211,7 +220,7 @@ static inline int %s_go_record(int rc, weida_go_error *e) {
     if (rc < 0) {
         e->code = -rc;
 %s
-        if (rc != -%s_EAGAIN) {
+        if (%s) {
 %s
         }
     }
@@ -227,7 +236,7 @@ static inline int %s_go_record(int rc, weida_go_error *e) {
 
 `, lib.wrappers(), lib.base(), lib.base(), guard, guard, lib.base(),
 		upper, upper, upper, upper, upper, lib.base(),
-		lib.base(), strings.Join(record, "\n"), upper, strings.Join(texts, "\n"),
+		lib.base(), strings.Join(record, "\n"), copied, strings.Join(texts, "\n"),
 		lib.short(), lib.prefix, upper, lib.short(), rcLocal, lib.prefix, lib.base(), rcLocal, errParam)
 	for _, c := range calls {
 		b.WriteString(c)

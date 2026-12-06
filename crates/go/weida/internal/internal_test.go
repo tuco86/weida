@@ -156,6 +156,41 @@ func TestAnAccessWaitsForTheEndOfTheOpThatHoldsTheHandle(t *testing.T) {
 	}
 }
 
+// librarysAgain is a try answering libweida_zmq's own EAGAIN: -EAGAIN with
+// libzmq's errno name in the record, as its generated record copies it.
+func librarysAgain(e *Record) int {
+	errno, err := CString[byte](testLib, "EAGAIN")
+	if err != nil {
+		panic(err)
+	}
+	e.code = EAGAIN
+	*(**byte)(unsafe.Pointer(&e.errno_name)) = errno
+	return -EAGAIN
+}
+
+func TestTheLibrarysOwnEagainEndsAWaitAndAnAccess(t *testing.T) {
+	noFd := func(*int64, *Record) int {
+		t.Error("the wait parked")
+		return -EINVAL
+	}
+	isLibrarys := func(err error) bool {
+		var f *testError
+		return errors.As(err, &f) && f.Code == EAGAIN && f.Errno == "EAGAIN"
+	}
+	if err := testLib.Wait(t.Context(), nil, noFd, librarysAgain); !isLibrarys(err) {
+		t.Errorf("a wait on the library's own EAGAIN: %v", err)
+	}
+	a := newThing()
+	tries := 0
+	err := testLib.Access(t.Context(), &a.h, func(_ unsafe.Pointer, e *Record) int {
+		tries++
+		return librarysAgain(e)
+	})
+	if !isLibrarys(err) || tries != 1 {
+		t.Errorf("an access answered the library's own EAGAIN after %d tries: %v", tries, err)
+	}
+}
+
 // closer is a result a take hands on, closed with the handle that keeps it.
 type closer struct{ closed atomic.Bool }
 
