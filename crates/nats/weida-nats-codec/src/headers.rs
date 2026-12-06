@@ -433,6 +433,33 @@ mod tests {
         }
     }
 
+    /// The status is written as exactly three digits, so 0 to 999 cross and
+    /// come back, and 1000 is refused rather than written as `:00`.
+    #[test]
+    fn a_status_is_written_as_three_digits_or_refused() {
+        for (status, line) in [
+            (0, &b"NATS/1.0 000\r\n"[..]),
+            (999, &b"NATS/1.0 999\r\n"[..]),
+        ] {
+            let block = Headers {
+                status: Some(status),
+                ..Headers::new()
+            };
+            let mut written = Vec::new();
+            block.encode(&mut written).expect("encodes");
+            assert!(written.starts_with(line), "{status}");
+            assert_eq!(Headers::decode(&written, LIMITS), Ok(block));
+        }
+        let too_big = Headers {
+            status: Some(1000),
+            ..Headers::new()
+        };
+        assert_eq!(
+            too_big.encode(&mut Vec::new()),
+            Err(EncodeError::HeaderStatusOutOfRange { status: 1000 })
+        );
+    }
+
     #[test]
     fn a_version_line_tail_that_is_not_a_code_is_refused() {
         for block in [

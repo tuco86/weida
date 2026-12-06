@@ -403,8 +403,8 @@ pub unsafe extern "C" fn weida_nats_headers_new(out: *mut *mut weida_nats_header
 }
 
 /// Sets `OwnedHeaders::status`, the three-digit status after `NATS/1.0`, or
-/// none for a negative value (R7). A value above 999 is `-WEIDA_NATS_EINVAL`;
-/// whether it can be encoded is decided when it is published.
+/// none for a negative value (R7). A value above 999, which three digits
+/// cannot write, is `-WEIDA_NATS_EINVAL` and leaves the block as it was.
 ///
 /// # Safety
 ///
@@ -415,9 +415,17 @@ pub unsafe extern "C" fn weida_nats_headers_set_status(
     v: i64,
 ) -> c_int {
     guard(|| {
+        // `OwnedHeaders::status` is a `u16` the codec refuses above 999 only
+        // when the block is encoded (`EncodeError::HeaderStatusOutOfRange`);
+        // this function refuses it at the argument, as it is documented to.
         let status = match optional(v) {
             None => None,
-            Some(v) => Some(u16::try_from(v).map_err(|_| weida_c_core::value::out_of_range())?),
+            Some(v) => Some(
+                u16::try_from(v)
+                    .ok()
+                    .filter(|status| *status <= 999)
+                    .ok_or_else(weida_c_core::value::out_of_range)?,
+            ),
         };
         // SAFETY: forwarded from this function's contract.
         match unsafe { update(h, |x| x.status = status) } {
@@ -738,11 +746,26 @@ mod tests {
             assert_eq!(copy.description.as_deref(), Some("gone"));
             assert_eq!(copy.get("Nats-Msg-Id"), Some("7"));
             assert_eq!(weida_nats_headers_set_status(h, -1), 0);
-            assert_eq!(
-                weida_nats_headers_set_status(h, 100_000),
-                -WEIDA_NATS_EINVAL
-            );
             assert_eq!(headers_in(h).expect("live").expect("some").status, None);
+            // The documented range: 0 to 999, the three digits of the line.
+            for status in [0, 100, 999] {
+                assert_eq!(weida_nats_headers_set_status(h, status), 0);
+                let block = headers_in(h).expect("live").expect("some");
+                assert_eq!(block.status, Some(u16::try_from(status).expect("u16")));
+            }
+            // Above it is refused, whether or not a u16 holds it, and the
+            // block keeps the status it had.
+            for status in [1000, 65_535, 100_000] {
+                assert_eq!(
+                    weida_nats_headers_set_status(h, status),
+                    -WEIDA_NATS_EINVAL,
+                    "{status}"
+                );
+                assert_eq!(
+                    headers_in(h).expect("live").expect("some").status,
+                    Some(999)
+                );
+            }
             assert!(headers_in(std::ptr::null()).expect("none").is_none());
             weida_nats_headers_drop(h);
         }

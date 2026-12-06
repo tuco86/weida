@@ -26,11 +26,18 @@ func TestAHeaderBlockIsBuiltFromTheEntriesAndANulIsRefused(t *testing.T) {
 			t.Errorf("%s: %v, want ErrInval naming it", name, err)
 		}
 	}
-	// Above 999 is EINVAL by the header's word; the library refuses only
-	// what a u16 cannot hold (reported, docs/libraries/nats-go.md §10).
-	if _, err := buildHeaders(nil, 70000, ""); !errors.Is(err, ErrInval) {
-		t.Errorf("a status no u16 holds: %v, want ErrInval", err)
+	// The status line has three digits: above 999 the library refuses it,
+	// whether or not a u16 holds it.
+	for _, status := range []int{1000, 70000} {
+		if _, err := buildHeaders(nil, status, ""); !errors.Is(err, ErrInval) {
+			t.Errorf("status %d: %v, want ErrInval", status, err)
+		}
 	}
+	block, err = buildHeaders(nil, 999, "")
+	if err != nil {
+		t.Fatalf("status 999: %v", err)
+	}
+	dropHeaders(block)
 }
 
 func TestAHeaderIsFoundByItsNameTheFirstOfARepeatedOneWinning(t *testing.T) {
