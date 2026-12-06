@@ -50,7 +50,12 @@ import java.util.UUID;
  * {@code Long.MAX_VALUE} as a {@code BigInteger}, a float or double as a
  * {@code Double}, a char as a one-character {@code String} (a supplementary
  * character two {@code char}s), an array as a {@code List}, a decimal as its
- * octets, a map as a {@code Map} in the order of the encoding.
+ * octets, a map as a {@code Map} in the order of the encoding. A map key
+ * that is a symbol is its text, a {@code String}, so that an annotation is
+ * read as {@code annotations.get("x-opt-route")}: what the Python package's
+ * {@code str}-derived {@code Symbol} and the JavaScript package's objects
+ * allow; encoding such a map with {@code symbolKeys} spells the keys as
+ * symbols again.
  */
 public final class AmqpValue {
     private AmqpValue() {}
@@ -413,7 +418,8 @@ public final class AmqpValue {
             }
             Map<Object, Object> map = new LinkedHashMap<Object, Object>();
             for (int n = 0; n < items.size(); n += 2) {
-                map.put(items.get(n), items.get(n + 1));
+                Object key = items.get(n);
+                map.put(key instanceof Symbol ? key.toString() : key, items.get(n + 1));
             }
             return Collections.unmodifiableMap(map);
         }

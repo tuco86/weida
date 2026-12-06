@@ -10,8 +10,15 @@ import net.doodleshnookie.weida.core.Wait;
  * {@code xAsync(..)} completes once the operation finished, and
  * {@code x(.., timeout, unit)} waits for it. The reactor is the
  * connection's and the caller never sees it: it lives as long as the
- * connection or anything made from it. {@link #close()} drops this end's
- * handle without saying goodbye; {@link #closeAsync()} is the goodbye.
+ * connection or anything made from it.
+ *
+ * <p>{@link #close()}, the {@link AutoCloseable} one, releases this end's
+ * handle now, as every handle class of the JVM packages does (mqtt's
+ * {@code Client.close()}, weida's {@code Runtime.close()}): pending waits
+ * end with kind {@code "HandleClosed"}, and sessions and links made from it
+ * keep the connection open; the last reference closes it (R13). The AMQP
+ * {@code close} with its condition is the goodbye, {@link #closeAsync()} and
+ * its blocking twin {@link #close(long, TimeUnit)}: say it first.
  */
 public final class Connection extends AmqpHandle {
     Connection(long ptr) {

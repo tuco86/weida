@@ -4,10 +4,9 @@ import java.util.Objects;
 
 /**
  * An AMQP {@code symbol}: ASCII text that encodes as a symbol, not as a
- * string, immutable. A decoded map's symbol keys are {@code Symbol}s, so an
- * annotation is read as {@code annotations.get(Symbol.of("x-opt-route"))};
- * equal to another {@code Symbol} of the same text, never to a
- * {@link String}.
+ * string, immutable. A decoded symbol is a {@code Symbol}, equal to another
+ * of the same text and never to a {@link String}; a decoded map's symbol
+ * keys are the exception, their text ({@link AmqpValue}).
  */
 public final class Symbol implements Comparable<Symbol> {
     private final String value;

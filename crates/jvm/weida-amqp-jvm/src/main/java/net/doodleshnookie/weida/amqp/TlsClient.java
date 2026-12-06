@@ -22,8 +22,9 @@ import net.doodleshnookie.weida.core.Pem;
  * from. The server name is the name the certificate must carry, the host of
  * the connection by default. Not verifying skips the certificate check
  * entirely, for a test against a throwaway certificate and for nothing else.
- * Verifying with no anchor is refused where the connection options are
- * built (kind {@code "Configuration"}): it could only fail every handshake.
+ * Verifying with no anchor is refused where a connect configures the
+ * connection, before it dials (kind {@code "Configuration"}): it could only
+ * fail every handshake.
  * {@link ConnectOptions.Builder#tlsMode} says how TLS is reached.
  */
 public final class TlsClient {

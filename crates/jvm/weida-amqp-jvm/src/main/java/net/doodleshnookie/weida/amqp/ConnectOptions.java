@@ -20,12 +20,16 @@ import java.util.concurrent.TimeUnit;
  * {@code workerThreads} (1) sizes the reactor the connection owns: one is
  * enough for a client, whose driver is a single task doing I/O.
  *
- * <p>Every refusal happens at construction ({@link Builder#build()}): two
- * SASL mechanisms, {@code PLAIN} without both halves, and whatever the
- * library's own validation refuses (a {@code maxFrameSize} below 512 names
- * {@code MIN-MAX-FRAME-SIZE}) are kind {@code "Configuration"} there, before
- * a socket is opened; a value the package refuses itself is an
- * {@link IllegalArgumentException} where it is set.
+ * <p>The options are refused before a socket is opened, each value where it
+ * can be: a value the package refuses itself is an
+ * {@link IllegalArgumentException} where it is set; two SASL mechanisms,
+ * {@code PLAIN} without both halves, and whatever the library's validation
+ * refuses (a {@code maxFrameSize} below 512 names {@code MIN-MAX-FRAME-SIZE})
+ * are kind {@code "Configuration"} at {@link Builder#build()}; the TLS terms
+ * (PEM that does not parse, an anchor file that is missing, verifying with
+ * no anchor, a TLS mode without terms) are read when a connect configures
+ * the connection, and refused there: the connect's future fails before it
+ * dials.
  */
 public final class ConnectOptions {
     /** The container-id a connect declares unless told otherwise. */
