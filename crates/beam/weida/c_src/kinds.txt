@@ -1,0 +1,23 @@
+# The C handle types the NIF maps, without the weida_ prefix
+# (crates/beam/shared/README.md, "Kind tables").
+runtime
+runtime_shutdown_op
+listener
+listener_bind_quic_op
+binding
+local_binding
+replier
+incoming_request
+incoming_request_reply_op
+requester
+requester_connect_op
+requester_request_op
+trust
+identity
+client_tls
+server_tls
+incoming_transfer
+incoming_transfer_collect_op
+outgoing_transfer
+delivery
+delivery_delivered_op

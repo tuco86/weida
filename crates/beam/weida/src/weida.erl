@@ -8,12 +8,13 @@
 %% error.
 %%
 %% Every waiting function takes a trailing Timeout (milliseconds or
-%% `infinity`) and returns {error, timeout} once it passed. No call blocks
+%% `infinity`) and returns {error, timeout} once it passed; a result that
+%% arrived in the instant of the timeout is returned instead. No call blocks
 %% a scheduler: the NIF only ever tries, and the calling process waits in a
-%% `receive` for the handle's readiness descriptor. An operation (a bind, a
-%% dial, a request, a reply, a collect, a delivery, a shutdown) is started
-%% once and dropped on every return path, which cancels it when it did not
-%% finish (R3b).
+%% `receive` for the handle's readiness descriptor (weida_core). An
+%% operation (a bind, a dial, a request, a reply, a collect, a delivery, a
+%% shutdown) is started once and dropped on every return path, which cancels
+%% it when it did not finish (R3b).
 %%
 %% Every other failure is {error, Error}: Error is a map with the R9 code as
 %% a snake_case atom (`untrusted`, `limit_exceeded`, `closed`, ...) under
@@ -28,6 +29,7 @@
 
 -export([
     version/0,
+    library_path/0,
     strerror/1,
     drop/1,
     runtime_owned/1,
@@ -106,6 +108,12 @@
 %% The library's version, e.g. <<"0.1.0-alpha.11-dev">>.
 -spec version() -> binary().
 version() -> weida_nif:version().
+
+%% The file of the C library the NIF opened: weida_native_full's
+%% libweida_full when that application is present at weida's version, else
+%% weida's own libweida (the loader rule, weida_core_loader).
+-spec library_path() -> binary().
+library_path() -> weida_nif:library_path().
 
 %% The description of a status code: an R9 atom or an integer of either
 %% sign; <<"unknown error">> for an integer this library does not define.
@@ -398,71 +406,13 @@ outgoing_transfer_finish(Transfer) -> weida_nif:outgoing_transfer_finish(Transfe
 delivery_delivered(Delivery, Timeout) ->
     op(weida_nif:delivery_delivered(Delivery), fun weida_nif:delivery_delivered_op_wait/1, Timeout).
 
-%% ---- waiting ----
+%% ---- waiting (weida_core) ----
 
-%% Waits for the op a start function returned and drops it on every path.
-op({ok, Op}, Wait, Timeout) ->
-    try
-        wait(Op, fun() -> Wait(Op) end, deadline(Timeout))
-    after
-        weida_nif:drop(Op)
-    end;
-op(Failure, _Wait, _Timeout) ->
-    Failure.
+op(Started, Wait, Timeout) ->
+    weida_core:op(weida_nif, Started, Wait, Timeout).
 
-deadline(infinity) ->
-    infinity;
-deadline(Ms) when is_integer(Ms), Ms >= 0 ->
-    erlang:monotonic_time(millisecond) + Ms.
-
-remaining(infinity) ->
-    infinity;
-remaining(Deadline) ->
-    max(0, Deadline - erlang:monotonic_time(millisecond)).
-
-%% Runs Attempt, a NIF try or op wait on H, until it returns anything but
-%% `again`, waiting for H's descriptor in between (R11). A notification
-%% may be stale; the next attempt then returns `again` and the process
-%% waits again.
 wait(H, Attempt, Deadline) ->
-    case Attempt() of
-        again -> wait_ready(H, Attempt, Deadline);
-        Result -> Result
-    end.
+    weida_core:wait(weida_nif, H, Attempt, Deadline).
 
-wait_ready(H, Attempt, Deadline) ->
-    case remaining(Deadline) of
-        0 ->
-            {error, timeout};
-        Remaining ->
-            Ref = make_ref(),
-            case weida_nif:select(H, Ref) of
-                ok ->
-                    receive
-                        {select, H, Ref, ready_input} ->
-                            leave(H, Ref),
-                            wait(H, Attempt, Deadline);
-                        {weida_closed, Ref} ->
-                            leave(H, Ref),
-                            wait(H, Attempt, Deadline)
-                    after Remaining ->
-                        leave(H, Ref),
-                        {error, timeout}
-                    end;
-                Failure ->
-                    Failure
-            end
-    end.
-
-%% Leaves H's queue of waiters, which hands H's readiness to the next one,
-%% and flushes a notification that raced with leaving.
-leave(H, Ref) ->
-    ok = weida_nif:select_cancel(H, Ref),
-    receive
-        {select, H, Ref, _} -> ok
-    after 0 -> ok
-    end,
-    receive
-        {weida_closed, Ref} -> ok
-    after 0 -> ok
-    end.
+deadline(Timeout) ->
+    weida_core:deadline(Timeout).

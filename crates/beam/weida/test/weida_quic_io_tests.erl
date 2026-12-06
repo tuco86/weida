@@ -1,30 +1,25 @@
-%% The integration tier: Req/Rep over real QUIC on localhost, with a
-%% generated identity, and mutual TLS: required client keys, anchors and the
-%% presented chain.
--module(weida_quic_tests).
+%% The integration tier (the module name ends in _io_tests): Req/Rep over
+%% real QUIC on localhost, with a generated identity, and mutual TLS:
+%% required client keys, anchors and the presented chain.
+-module(weida_quic_io_tests).
 
 -include_lib("eunit/include/eunit.hrl").
 
-%% A hang guard only, in seconds (see weida_tests).
--define(HANG, 600).
-
+%% No test has a time limit of its own (see weida_tests).
 weida_quic_test_() ->
-    [
-        {Title, {timeout, ?HANG, Test}}
-     || {Title, Test} <- [
-            {"a round trip over QUIC with a pinned key", fun pinned_round_trip/0},
-            {"a wrong pin is untrusted and carries the fingerprint", fun wrong_pin/0},
-            {"a pinned client key is accepted and the server sees its key and chain",
-                fun pinned_client/0},
-            {"an anonymous or unknown client is refused with tls and nothing reaches the server",
-                fun refused_clients/0},
-            {"a binding that requires clients from an empty trust does not bind",
-                fun empty_client_trust/0},
-            {"any key exposes the fingerprint and the chain", fun any_key/0},
-            {"an anchor accepts the dialled name and refuses another", fun anchors/0},
-            {"identity and anchor files read back", fun files/0}
-        ]
-    ].
+    weida_testing:tests([
+        {"a round trip over QUIC with a pinned key", fun pinned_round_trip/0},
+        {"a wrong pin is untrusted and carries the fingerprint", fun wrong_pin/0},
+        {"a pinned client key is accepted and the server sees its key and chain",
+            fun pinned_client/0},
+        {"an anonymous or unknown client is refused with tls and nothing reaches the server",
+            fun refused_clients/0},
+        {"a binding that requires clients from an empty trust does not bind",
+            fun empty_client_trust/0},
+        {"any key exposes the fingerprint and the chain", fun any_key/0},
+        {"an anchor accepts the dialled name and refuses another", fun anchors/0},
+        {"identity and anchor files read back", fun files/0}
+    ]).
 
 pinned_round_trip() ->
     {ok, Identity} = weida:identity_generate(),

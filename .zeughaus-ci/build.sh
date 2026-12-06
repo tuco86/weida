@@ -439,3 +439,21 @@ jvm_check() {
     step cc --version
     step crates/jvm/shared/check.sh "$(tier)" "$1" "$CI_OUTPUT"
 }
+
+# The BEAM applications' check (docs/libraries/weida-beam.md) against the
+# native libraries in the directory $1: crates/beam/shared/check.sh finds
+# every application of crates/beam and checks each by the application
+# contract of crates/beam/shared/README.md (its NIF and libraries in
+# priv/<platform>/, its EUnit unit tier and its in-process Elixir smoke; the
+# nightly and a release tag add its integration tier, its full smoke and the
+# application as its package in a fresh directory, then the combination of
+# all of them), so a new application needs no job edit. Each application's
+# priv/<platform>/ is handed on as $CI_OUTPUT/beam/<app>/priv/<platform>/,
+# which a publish job reads as $CI_INPUTS/<job>/beam/<app>/priv/<platform>/.
+beam_check() {
+    step erl -noshell -eval 'io:format("~s~n",[erlang:system_info(otp_release)]),halt().'
+    step elixir --version
+    step rebar3 version
+    step cc --version
+    step crates/beam/shared/check.sh "$(tier)" "$1" "$CI_OUTPUT"
+}

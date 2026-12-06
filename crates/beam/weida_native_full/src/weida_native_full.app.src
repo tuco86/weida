@@ -1,0 +1,13 @@
+%% The version is the workspace version (crates/beam/shared/README.md,
+%% "Versions"); stage.sh writes it into a package.
+{application, weida_native_full, [
+    {description,
+        "libweida_full, weida and every weida protocol library in one native library, which the weida applications for Erlang and Elixir share"},
+    {vsn, {cmd, "sh ../shared/version.sh"}},
+    {registered, []},
+    {applications, [kernel, stdlib, weida_core]},
+    {env, []},
+    {modules, []},
+    {licenses, ["MIT", "Apache-2.0"]},
+    {links, [{"Source", "https://github.com/tuco86/weida"}]}
+]}.
