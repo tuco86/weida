@@ -75,6 +75,13 @@ func isHeld(_ socket: Socket) throws -> Bool {
     }
 }
 
+/// Waits until an op holds `socket`: a send's wait is suspended before the
+/// reactor's task has taken the socket, so a parked send is not yet a held
+/// socket.
+func untilHeld(_ socket: Socket) async throws {
+    try await until { (try? isHeld(socket)) == true }
+}
+
 /// Waits until a wait of this module is suspended on `port`'s handle (a
 /// receive parked, a send waiting for room).
 func untilParked(_ port: ZMQPort, _ count: Int = 1) async throws {

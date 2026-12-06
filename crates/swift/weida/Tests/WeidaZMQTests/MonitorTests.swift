@@ -120,6 +120,12 @@ struct MonitorTests {
         _ = try await capture.bind("inproc://proxy.capture")
         try await trace.connect("inproc://proxy.capture")
         try await trace.subscribe(Data())
+        // The capture is a PUB: what it is given before the trace's
+        // subscription arrived is dropped (the slow joiner), and the
+        // subscription crosses the proxy first. So the trace receives a probe
+        // before the proxy runs.
+        try await publishedOnce(capture, frames("probe"))
+        #expect(try await trace.recv() == frames("probe"))
 
         let running = Task { try await proxy(frontend, backend, capture: capture) }
 

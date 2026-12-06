@@ -126,7 +126,7 @@ struct SplitTests {
         let socket = try PairSocket(context)
         _ = try await socket.bind("inproc://split-waits")  // no peer: a send waits
         let sent = Task { try await socket.send(frames("first")) }
-        try await untilParked(socket)
+        try await untilHeld(socket)
         let halves = Task { try await socket.split() }
         let peer = try PairSocket(context)
         defer { peer.close() }
@@ -145,7 +145,7 @@ struct SplitTests {
         defer { socket.close() }
         _ = try await socket.bind("inproc://split-given-up")
         let sending = Task { try await socket.send(frames("held")) }
-        try await untilParked(socket)
+        try await untilHeld(socket)
         let splitting = Task { try await socket.split() }
         splitting.cancel()
         await #expect(throws: CancellationError.self) { try await splitting.value }

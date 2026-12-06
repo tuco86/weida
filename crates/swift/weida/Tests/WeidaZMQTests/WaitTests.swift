@@ -105,7 +105,7 @@ struct WaitTests {
         defer { source.close() }
         _ = try await source.bind("inproc://held")
         let sending = Task { try await source.send(frames("waits")) }
-        try await untilParked(source)
+        try await untilHeld(source)
         let counted = Box(false)
         let count = Task {
             defer { counted.value = true }
