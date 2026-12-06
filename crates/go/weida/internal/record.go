@@ -72,6 +72,15 @@ type Failure struct {
 	Errno string
 }
 
+// again reports whether rc is the ABI's "not yet", which a wait tries
+// again: -EAGAIN without an errno name in e. libweida_zmq's own EAGAIN (an
+// expired ZMQ_RCVTIMEO or ZMQ_SNDTIMEO, a ZMQ_DONTWAIT call that found
+// nothing, a lagging monitor) carries libzmq's errno name, which its
+// generated record copies, and is a failure like any other.
+func (e *Record) again(rc int) bool {
+	return rc == -EAGAIN && (e == nil || e.errno_name == nil)
+}
+
 // Take is the failure of the status rc, which is negative, with the record
 // e holds when e is the record of that failure (its code is rc's); it
 // frees the strings e holds either way. A nil e holds none.

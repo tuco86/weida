@@ -30,10 +30,11 @@ type (
 	PtrTryFunc func(p unsafe.Pointer, e *Record) int
 )
 
-// Wait runs try until it returns something other than -EAGAIN, parking the
-// goroutine in Go's netpoller on the descriptor fd writes in between (R11:
-// readable when the next try will not block), and returns the package's
-// error of the status it ended with, nil for success.
+// Wait runs try until it returns something other than the ABI's "not yet"
+// (-EAGAIN without an errno name, Record.again), parking the goroutine in
+// Go's netpoller on the descriptor fd writes in between (R11: readable when
+// the next try will not block), and returns the package's error of the
+// status it ended with, nil for success.
 //
 // owner, when not nil, is the handle the wait belongs to: closing it ends
 // the park with the library's closed error, and a result given back to it
@@ -48,7 +49,7 @@ type (
 func (l *Library) Wait(ctx context.Context, owner *Handle, fd FdFunc, try TryFunc) error {
 	var e Record
 	rc := try(&e)
-	if rc != -EAGAIN {
+	if !e.again(rc) {
 		return l.Check(rc, &e)
 	}
 	if err := ctx.Err(); err != nil {
@@ -67,7 +68,7 @@ func (l *Library) Wait(ctx context.Context, owner *Handle, fd FdFunc, try TryFun
 	defer stop()
 	attempt := func(uintptr) bool {
 		rc = try(&e)
-		return rc != -EAGAIN
+		return !e.again(rc)
 	}
 	for {
 		err = raw.Read(attempt)
@@ -123,20 +124,21 @@ const (
 )
 
 // Access runs call, a plain access of h (an accessor, an option, a try_
-// send), until it answers something other than -EAGAIN, and returns the
-// package's error of that, nil for success. libweida_zmq's sockets and
-// libweida_amqp's links answer -EAGAIN to such a call while an op in
-// flight holds the handle, and no descriptor turns readable when it lets
-// go (B-402). So between attempts Access waits for the end of the ops the
-// package started on h (Handle.OpStarted), and while none runs for a
-// pause of 1 ms, growing to 10 ms (an op it cannot see: a proxy's), until
-// ctx ends; ctx's error then.
+// send), until it answers something other than the ABI's "not yet"
+// (Record.again), and returns the package's error of that, nil for
+// success. libweida_zmq's sockets and libweida_amqp's links answer -EAGAIN
+// to such a call while an op in flight holds the handle, and no descriptor
+// turns readable when it lets go (B-402). So between attempts Access waits
+// for the end of the ops the package started on h (Handle.OpStarted), and
+// while none runs for a pause of 1 ms, growing to 10 ms (an op it cannot
+// see: a proxy's), until ctx ends; ctx's error then. libweida_zmq's own
+// EAGAIN (a try_send that found the queue full) is returned at once.
 func (l *Library) Access(ctx context.Context, h *Handle, call PtrTryFunc) error {
 	pause := accessPause
 	for {
 		var e Record
 		rc := h.Call(func(p unsafe.Pointer) int { return call(p, &e) })
-		if rc != -EAGAIN {
+		if !e.again(rc) {
 			return l.Check(rc, &e)
 		}
 		e.Take(rc)

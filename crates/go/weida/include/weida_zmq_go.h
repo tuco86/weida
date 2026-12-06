@@ -28,7 +28,7 @@ static inline int weida_zmq_go_record(int rc, weida_go_error *e) {
     if (rc < 0) {
         e->code = -rc;
         e->max = -1;
-        if (rc != -WEIDA_ZMQ_EAGAIN) {
+        if (rc != -WEIDA_ZMQ_EAGAIN || weida_zmq_last_error_errno() != NULL) {
             weida_go_set(&e->errno_name, weida_zmq_last_error_errno());
             weida_go_set(&e->message, weida_zmq_last_error_message());
         }
