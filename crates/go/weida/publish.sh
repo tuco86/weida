@@ -21,8 +21,9 @@
 #      module and build cache, PATH without cargo, the assets as a file URL.
 #      A consumer module requires the module, `go generate` runs
 #      cmd/weida-fetch, and `go build` links and runs a program importing
-#      weida and mqtt; then weida-fetch by hand into a directory, and
-#      cmd/weida-combination built with that CGO_LDFLAGS, linked and run.
+#      weida and every protocol package of the module; then weida-fetch by
+#      hand into a directory, and cmd/weida-combination built with that
+#      CGO_LDFLAGS, linked and run with the part of every package.
 # dry-run then prints what a release would upload and tag, and stops.
 # publish (a v* tag of the workspace version, FORGEJO_RELEASE_TOKEN set)
 # then makes the forge release of v<version> hold the assets (go run
@@ -99,33 +100,30 @@ module example.com/consumer
 
 go 1.24
 EOF
-cat >"$t/consumer/main.go" <<EOF
-// A program of a module that requires the Go module of weida and builds it
-// with no Rust: the archive comes from weida-fetch.
-package main
-
-//go:generate go run $module/cmd/weida-fetch -base file://$out/assets
-
-import (
-	"fmt"
-	"os"
-
-	"$module"
-	"$module/mqtt"
-)
-
-func main() {
-	if weida.Version() != mqtt.Version() {
-		fmt.Fprintln(os.Stderr, "consumer: weida", weida.Version(), "and mqtt", mqtt.Version(), "differ")
-		os.Exit(1)
-	}
-	fmt.Println("consumer: ok, weida and mqtt", weida.Version())
-}
-EOF
+# The protocol packages of the module at the pin: each directory with a
+# cgo.go of its own beside go.mod.
+packages=$(cd "$t/src/crates/go/weida" && for f in */cgo.go; do dirname "$f"; done)
+[ -n "$packages" ] || { echo "publish.sh: no protocol package in the module" >&2; exit 1; }
+{
+    printf '%s\n' "// A program of a module that requires the Go module of weida and builds" \
+        "// it with no Rust: the archive comes from weida-fetch. It imports weida and" \
+        "// every protocol package, which must report one version: one archive." \
+        "package main" "" "//go:generate go run $module/cmd/weida-fetch -base file://$out/assets" "" \
+        "import (" '	"fmt"' '	"os"' "" "	\"$module\""
+    for p in $packages; do printf '\t"%s/%s"\n' "$module" "$p"; done
+    printf '%s\n' ")" "" "func main() {" "	versions := map[string]string{"
+    for p in $packages; do printf '\t\t"%s": %s.Version(),\n' "$p" "$p"; done
+    printf '%s\n' "	}" "	for p, v := range versions {" "		if v != weida.Version() {" \
+        '			fmt.Fprintln(os.Stderr, "consumer:", p, "reports", v, "and weida", weida.Version())' \
+        "			os.Exit(1)" "		}" "	}" \
+        '	fmt.Println("consumer: ok, weida and", len(versions), "protocol packages:", weida.Version())' "}"
+} >"$t/consumer/main.go"
+# The parts cmd/weida-combination runs: one file per package beside main.go.
+parts=$(cd "$t/src/crates/go/weida/cmd/weida-combination" && ls *.go | sed 's/\.go$//' | grep -vx main | sort | paste -sd, - | sed 's/,/, /g')
 gobin=$(dirname "$(command -v go)")
 step env -i HOME="$t/home" PATH="$gobin:/usr/bin:/bin" GOPATH="$t/gopath" GOMODCACHE="$t/modcache" \
     GOCACHE="$t/gocache" GOPROXY="file://$t/proxy" GOSUMDB=off GOTOOLCHAIN=local CGO_ENABLED=1 \
-    T="$t" OUT="$out" MODULE="$module" TAG="$tag" sh -eu -c '
+    T="$t" OUT="$out" MODULE="$module" TAG="$tag" PARTS="$parts" sh -eu -c '
         if command -v cargo || command -v rustc; then echo "a Rust toolchain is on PATH" >&2; exit 1; fi
         cd "$T/consumer"
         go get "$MODULE@$TAG"
@@ -136,7 +134,9 @@ step env -i HOME="$t/home" PATH="$gobin:/usr/bin:/bin" GOPATH="$t/gopath" GOMODC
         go run "$MODULE/cmd/weida-fetch" -dir "$T/lib" -base "file://$OUT/assets" | tee "$T/fetch.txt"
         ldflags=$(sed -n "s/^CGO_LDFLAGS=//p" "$T/fetch.txt")
         CGO_LDFLAGS="$ldflags" go build -o "$T/weida-combination" "$MODULE/cmd/weida-combination"
-        "$T/weida-combination"
+        "$T/weida-combination" | tee "$T/combination.txt"
+        grep -qx "go combination: ok libweida_full ${TAG#v} ($PARTS)" "$T/combination.txt" ||
+            { echo "cmd/weida-combination did not run the parts $PARTS" >&2; exit 1; }
     '
 
 echo
