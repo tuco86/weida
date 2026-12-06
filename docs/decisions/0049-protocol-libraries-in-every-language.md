@@ -661,6 +661,118 @@ Taken under the run policy (§4.5 rule 6) while WP-80 was built:
    forge). The routes are the same: make the forge repository public, or publish from the
    GitHub copy (its URL in the consumers' `Package.swift`, the asset on a GitHub release and
    `release`'s URL there).
+6. **One package, every target linking `libweida_full.a`.** The one binary target is `CWeida`,
+   an XCFramework of the static `libweida_full.a` for macOS (arm64 and x86_64), iOS devices and
+   the iOS simulator, whose module map is an umbrella header over `weida.h` and every
+   `weida_<p>.h`; `Weida` and the six `Weida<P>` targets all import it, and the linker takes each
+   member of the archive once however many of them a program imports (`WeidaCombination` imports
+   all seven, and `check.sh` checks it defines `weida_version` once). §4.2 rule 4 was kept after
+   measuring what it costs on iOS, where app size is a cost the user sees: an app of weida alone,
+   a Release build with Xcode's dead stripping, grows by 0.21 MiB with `libweida_full.a` in place
+   of `libweida.a` on iOS devices and by 0.22 MiB on macOS, 3.4 % on both
+   ([libraries/weida-swift.md](../libraries/weida-swift.md) §5). Reason: as §4.11 item 1, two
+   Rust archives in one binary collide; the alternative, `Weida` over a second XCFramework of
+   `libweida.a` that no program may link beside the full one, would save an app of weida alone
+   about 0.21 MiB.
+7. **`Package.swift` is at the repository root, and a protocol is one line in it.** Its targets'
+   sources stay under `crates/swift/weida/` by `path:`; each entry of its `protocols` list
+   (`"MQTT"`, ...) makes the product `Weida<P>`, its target, its test target and the
+   combination's dependency, so `check.sh`, `develop.sh` and the `swift-darwin-arm64` job name no
+   target. Reason: SwiftPM resolves a package from the root of a repository only (SwiftPM clones
+   the whole repository, accepted by the plans); `path:` keeps the sources beside every other
+   language's, and a list keeps six targets of one shape from being written out six times.
+8. **`WeidaCore` is the one shared layer, at `package` access.** It holds the handle (a lock for
+   each C call, `close()` ending every wait suspended on it, release with the last reference,
+   `attach`, `giveBack`, the op marks), the waits (`Library.wait`, `Handle.wait`, `Handle.take`,
+   `Handle.access`), the request queues, the client TLS terms over Security's types with the PEM
+   helpers, and the values crossing into C, with its `README.md` as the target contract and the
+   survey of every protocol header. Its API is `package`-level except `TLSClient`, `TLSIdentity`
+   and `ServingStopped`, the value types a target names in its own API, which each target exposes
+   under its own name (`public typealias TLS = TLSClient`); two targets' aliases of one public
+   type are not ambiguous in a program that imports both. Reason: §4.2 rule 3 for Swift;
+   `package` access shares code between the targets of one package without making it public, and
+   `WeidaCore` is no product, so a consumer never imports it.
+9. **One surface: every method that waits is `async throws`, and the task's cancellation is the
+   caller's timeout.** No C call blocks: every call passes `timeout_ms = 0` and reads the
+   thread's record of a failure in the same synchronous function, before a suspension could move
+   the task to another thread; a call that would block suspends its task on a one-shot
+   `DispatchSource` read source over a duplicate of the descriptor of its own, so tasks waiting
+   on one handle neither queue behind each other nor share a source. A cancelled wait tries once
+   more and returns what it finds, and throws `CancellationError` only when that finds nothing;
+   its op is dropped, so a receive that gives up loses nothing. A deadline of the library stays
+   an argument or an option beside it (a NATS request's `window:`, libzmq's `ZMQ_RCVTIMEO`, NNG's
+   `recvTimeout`). Reason: a blocking surface would block a thread of the cooperative pool, so
+   one surface serves what Python splits into asyncio and `sync`; the task's cancellation is
+   Swift's one cancellation idiom, as the context is Go's (§4.11 item 4). Its cost is measured:
+   `WeidaZMQ`'s `inproc://` round trip is about twice Go's ([BACKLOG.md](../BACKLOG.md) B-407).
+10. **The library's callbacks are `AsyncSequence`s of requests the caller answers.** MQTT's
+    authenticator, NATS's signers and NNG's pipe-event gate are `WeidaCore`'s `RequestQueue`: the
+    caller loops over `requests()` in a task of its own and hands the queue to the connect or the
+    socket, so it is served while the operation that needs it waits, and answers each request in
+    the loop body or from another task. A loop that breaks or returns holding an unanswered
+    request, throws, or whose task is cancelled closes the queue, which refuses that request and
+    every later one, and the failure's `cause` says why (`ServingStopped` under the target's
+    name, or the `CancellationError`). Reason: as §4.11 item 5, a callback inside a wait would
+    run on the waiting task, and a queue whose answering side is gone must refuse.
+11. **One error type per target, its `Kind` the Python class name.** `MQTTError`, `NATSError`,
+    `AMQPError`, `NNGError`, `ZMQError` and `HTTPError` carry `code`, a struct of static members
+    as Foundation's `URLError.Code` is, so a code of a newer library is a value too; `kind`, whose
+    `rawValue` is the name of the Python package's exception class (`catch let failure as
+    MQTTError where failure.kind == .notAuthorized` is Python's `except NotAuthorized`); and the
+    record's fields. Each target's table is written with the header's constants, so one the
+    library removes fails the build, and a test reads the header and holds every constant to a
+    kind, so one it adds fails the integration tier. A caller's own wait giving up is Swift's
+    `CancellationError`, not the target's error. Reason: §4.8 item 4, §4.9 item 7 and §4.11
+    item 6 for Swift, whose errors are values of one type per domain.
+12. **Options are structs whose nil is the library's default, judged where they are built.**
+    Python's keywords are properties with Python's defaults, optional where Python's keyword is
+    `None`, so no default needs a pointer, a sign or an inversion (§4.11 item 7); `validate()` and
+    every connect, socket or constructor build them in the library and run its validation before
+    anything starts, so a refusal is the library's, naming the option. Reason: a struct runs no
+    code where Python validates at construction, and an initializer that throws for a value a
+    property can still be set to would check nothing.
+13. **`close()` releases at once and ends the waits; a protocol's goodbye is a method of its
+    own.** `close()` on every handle class releases the handle without waiting on a peer and ends
+    every wait suspended on it, in any task, with `.closed` (`WeidaAMQP`'s kind `.handleClosed`),
+    a wait on an operation started on it included; the orderly end is `shutdown()` for NATS, AMQP
+    and the HTTP server, MQTT's `disconnect`, NNG's `closeSocket()` (`nng_close`), and a ZeroMQ
+    socket's `close()` is `zmq_close`, ending a parked call with `ENOTSOCK`. Reason: as §4.11
+    item 8, a `defer` that closes must not wait on the network; on B-403 Swift takes the side of
+    JavaScript, the JVM and Go.
+14. **The direction tables are the compiler's.** NNG's socket types are final subclasses of one
+    `Socket`, which calls its type's C functions through a table of them (every C handle is an
+    `OpaquePointer` in Swift, so the twelve types' functions share one Swift type each); ZeroMQ's
+    shapes are protocols constrained to the base class `ZMQPort` (`Receiving`, `Transmitting`,
+    `Publishing`, ...), to which a socket type or a half conforms as its pattern has them. A call
+    a protocol lacks does not compile. Reason: the C ABI writes each shape once per type; Swift
+    writes it once, as Go embeds families over one port.
+15. **The names Foundation and Network take are not reused.** Python's `Method`, `Protocol` and
+    `Url` are `HTTPMethod`, `HTTPProtocol` and `HTTPURL`, and NNG's protocol is `SPProtocol`,
+    since the Objective-C runtime's `Method` and `Protocol` and Foundation's `URL` are in every
+    file that imports Foundation; a NATS connect is `Connection.connect`, not a module function
+    beside Darwin's `connect(2)`; and a file that imports Network writes `WeidaMQTT.TLS` (each
+    target's `TLS` alike), since Network's recent SDKs have a `TLS` of their own. Reason: a type
+    of the same name would be ambiguous in the files that use both.
+16. **The archive needs only `-liconv -lSystem -lc -lm`.** `--print native-static-libs` of
+    `weida-full-c` names that list for every Apple target; `Package.swift` links iconv
+    (`WeidaCore`'s `linkerSettings`; libSystem, libc and libm are linked anyway),
+    `build-xcframework.sh` fails when a slice names another list, and no framework is linked for
+    the archive (Security, CryptoKit and Foundation come with the Swift code that imports them).
+    The c-abi jobs no longer build `libweida.a`: nothing takes it once Go and Swift link the full
+    archive. Reason: a list the build checks cannot drift from the manifest unnoticed.
+17. **Swift 6.2 (Xcode 26) and up, in the Swift 6 language mode**, on macOS 13 and iOS 16:
+    `swift-tools-version: 6.2`, the oldest compiler that knows `SendableMetatype`. Reason:
+    `WeidaCore`'s generic waits and queues name a target's `Lib` type, whose metatype crosses
+    tasks with them, so `Library` refines `SendableMetatype`, which Swift 6.2 introduced.
+18. **One shared test target, `WeidaTestSupport`.** A target of the package that is no product,
+    which every protocol test target depends on through its `protocols` line: the tier switch and
+    `until` (a wait on a condition, never a time limit), `Peer` (a Network.framework listener on
+    loopback: plain, TLS from the first octet, or TLS after a prelude in the clear, relayed to a
+    TLS listener of its own) and `TLSMaterial` (authorities and certificates made with the
+    openssl command line, identities imported from PKCS#12 into memory, so nothing reaches a
+    keychain; macOS 15). The suites that start processes or need that material are compiled for
+    macOS only. Reason: §4.2 rule 3 for the tests; the reference target's scripted peer and TLS
+    material were what the other targets' tests needed, as `WeidaCore` is for their sources.
 
 ## 5. Follow-ups
 

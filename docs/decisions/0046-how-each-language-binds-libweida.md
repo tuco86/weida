@@ -79,6 +79,13 @@ native artifact per platform, built in that language's toolchain.
 | Go | cgo against `weida.h`, `libweida` linked statically | `os.NewFile` puts the descriptor into Go's netpoller |
 | Swift/iOS | an XCFramework of static `libweida.a`; Swift imports the C module directly | `DispatchSource` read sources |
 
+**Note (2026-12-06).** The Go and Swift rows are history: both languages link the static
+`libweida_full.a`, weida and every protocol library in one archive, and not `libweida.a`
+([0049](0049-protocol-libraries-in-every-language.md) §4.2 rule 4; §4.11 item 1 for Go; §4.12
+item 6 for Swift, whose XCFramework `CWeida` is of `libweida_full.a` and whose `Package.swift` is
+at the repository root). §5's `staticlib` in `weida-c`'s crate types was not added: as a third
+crate type it failed the Windows debug links, and no job builds `libweida.a`.
+
 The order of the packages is **JS, JVM/Android, Erlang/Elixir, Go, Swift/iOS**.
 
 Each language's runtime lives in a CI container image (`.zeughaus-ci/<lang>.Containerfile`) on
