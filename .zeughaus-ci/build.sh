@@ -137,7 +137,7 @@ native_build() {
 }
 
 # libweida_full.a, the only static archive Go and Swift need, and libweida.a
-# for as long as the Go and Swift packages link it.
+# for as long as the Swift package links it.
 native_static() {
     step cargo rustc --release --locked -p weida-full-c --lib --crate-type staticlib
     step cargo rustc --release --locked -p weida-c --lib --crate-type staticlib
@@ -155,7 +155,7 @@ native_static() {
 #   wheels/      one wheel per Python distribution (python_dists)
 # The python-linux- jobs retag the wheel manylinux and install it, the js-,
 # jvm- and beam- jobs build their native glue against lib/, the go- jobs link
-# lib-static/'s libweida.a. The nightly and a release tag also run every
+# lib-static/'s libweida_full.a. The nightly and a release tag also run every
 # library's C smoke (the crates' smoke.sh, then the peerless ones again
 # against the handed-on files), the C test of the loader stubs (every smoke
 # through its stub, on its own library and on libweida_full, and one
@@ -463,4 +463,18 @@ beam_check() {
     step crates/beam/shared/check.sh "$(tier)" "$1" "$CI_OUTPUT"
     step find "$CI_OUTPUT/beam" -type f -name '*.so' -exec strip --strip-unneeded {} +
     step du -ab "$CI_OUTPUT/beam"
+}
+
+# The Go module's check (docs/libraries/weida-go.md) against the static
+# libweida_full.a in the directory $1: crates/go/weida/check.sh checks
+# include/ against the workspace's headers, vets and tests every package of
+# the module (`./...`, so a new package needs no job edit; the nightly and a
+# release tag add the integration tier), builds the combination of every
+# package and the QUIC smoke, checks that neither needs a weida shared
+# library and that the libraries' machinery is linked once, and runs them
+# (the smoke, which needs sockets, on the nightly and a release tag).
+go_check() {
+    step cc --version
+    export GOCACHE="$CI_WORKSPACE/.ci-cache/go-build"
+    step crates/go/weida/check.sh "$(tier)" "$1"
 }
