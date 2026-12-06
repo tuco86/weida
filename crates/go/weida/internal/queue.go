@@ -58,8 +58,9 @@ var ErrPanicked = errors.New("the loop serving the request queue panicked")
 // breaks, returns or panics) while the queue lives, the queue is closed,
 // which refuses every request waiting in it and every later one, the
 // request the body was handed last is refused unless it was answered, and
-// Cause reports why, for the failure the refusal causes. A queue is served
-// by one loop: a second Serve yields the library's EINVAL.
+// Cause reports why, for the failure the refusal causes, unless Fail
+// recorded a cause before. A queue is served by one loop: a second Serve
+// yields the library's EINVAL.
 func (q *Queue[R]) Serve(ctx context.Context) iter.Seq2[R, error] {
 	return func(yield func(R, error) bool) {
 		var zero R
@@ -79,7 +80,9 @@ func (q *Queue[R]) Serve(ctx context.Context) iter.Seq2[R, error] {
 				return
 			}
 			q.mu.Lock()
-			q.cause = cause
+			if q.cause == nil {
+				q.cause = cause
+			}
 			q.mu.Unlock()
 			q.h.Close()
 			if held {
@@ -97,7 +100,7 @@ func (q *Queue[R]) Serve(ctx context.Context) iter.Seq2[R, error] {
 			})
 			switch {
 			case err != nil && ctx.Err() != nil:
-				cause = err
+				cause = context.Cause(ctx)
 				yield(zero, err)
 				return
 			case err != nil && q.h.Closed():
@@ -120,9 +123,22 @@ func (q *Queue[R]) Serve(ctx context.Context) iter.Seq2[R, error] {
 	}
 }
 
-// Cause is why the loop serving the queue went away (ctx's error,
-// ErrStopped, ErrPanicked, or the failure that ended it), nil while it
-// serves, after it ended with the queue, and before it started.
+// Fail records cause, an error of the caller's own (a key it could not
+// read, a signer that failed), as why the queue's requests fail: a package
+// calls it before it refuses a request for that cause, so that the
+// operation the refusal fails can name it (Cause). The queue lives on.
+func (q *Queue[R]) Fail(cause error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.cause == nil {
+		q.cause = cause
+	}
+}
+
+// Cause is why the queue's requests failed: the first of a cause Fail
+// recorded and the reason the loop serving the queue went away (ctx's
+// cause, context.Cause, ErrStopped, ErrPanicked, or the failure that ended
+// it); nil before either, and when the loop ended with the queue.
 func (q *Queue[R]) Cause() error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
