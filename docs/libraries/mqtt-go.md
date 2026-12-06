@@ -291,7 +291,7 @@ which does not compile.
 | The CI: `go-linux-amd64` and `go-linux-arm64` find the package by `./...` (no job names it), vet it with and without the `integration` tag, run its unit tier on a push and both tiers on the nightly and a release tag | present; `crates/go/weida/check.sh` |
 | macOS | present on arm64 by hand: `develop.sh`, both tiers; no job runs it there (README §5 answer 7 of the plans) |
 | Windows | absent: no Windows Go job, and the waits are on POSIX descriptors |
-| A tagged module release | absent: no tag of this repository names the Go module yet (WP-70 phase C) |
+| A tagged module release | the module's: `publish-go` releases the module with every package in it ([weida-go.md](weida-go.md), "Publishing"), present there as a dry run; no package has a release of its own |
 
 ## 10. What is not mapped
 
