@@ -99,6 +99,20 @@ public abstract class Handle implements AutoCloseable {
         }
     }
 
+    /** Runs the attempt of every pending wait again ({@link Wait#nudge}): one of them gave a result back. */
+    final void nudgeWaits() {
+        List<Wait<?>> pending;
+        synchronized (waits) {
+            if (waits.isEmpty()) {
+                return;
+            }
+            pending = new ArrayList<Wait<?>>(waits);
+        }
+        for (Wait<?> wait : pending) {
+            wait.nudge();
+        }
+    }
+
     private void cancelWaits() {
         List<Wait<?>> pending;
         synchronized (waits) {

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -48,6 +49,68 @@ class WaitTest {
             }
         };
     }
+
+    /**
+     * A queue a take reads, as a package's receive does (weida-mqtt-jvm's
+     * {@code Events}): what a caller gave up on is kept and handed out
+     * first, then the library's try, whose descriptor stays readable after
+     * a take and is cleared by a try that finds nothing (weida-c-core's
+     * {@code Tried}).
+     */
+    static final class Queue {
+        private final FakeLibrary library;
+        private final long fd;
+        private final ArrayDeque<Object> kept = new ArrayDeque<>();
+        private final ArrayDeque<Object> arrived = new ArrayDeque<>();
+
+        Queue(FakeLibrary library, long fd) {
+            this.library = library;
+            this.fd = fd;
+        }
+
+        /** An item arrives in the library: the descriptor turns readable. */
+        void arrive(Object item) {
+            synchronized (this) {
+                arrived.add(item);
+            }
+            library.markReady(fd);
+        }
+
+        /** A take; {@code took} runs once the library's try took an item, {@code foundNothing} once it found none. */
+        Wait.Attempt take(Runnable took, Runnable foundNothing) {
+            return new Wait.Attempt() {
+                @Override
+                protected Object attempt(long ptr) {
+                    Object item;
+                    synchronized (Queue.this) {
+                        item = kept.poll();
+                        if (item != null) {
+                            return item;
+                        }
+                        item = arrived.poll();
+                        if (item == null) {
+                            library.clearReady(fd);
+                        }
+                    }
+                    if (item == null) {
+                        foundNothing.run();
+                        return Wait.AGAIN;
+                    }
+                    took.run();
+                    return item;
+                }
+
+                @Override
+                protected void unclaimed(Object result, Throwable error) {
+                    synchronized (Queue.this) {
+                        kept.addFirst(result);
+                    }
+                }
+            };
+        }
+    }
+
+    static final Runnable NOTHING = () -> {};
 
     @Test
     void aTryThatWouldBlockCompletesOnTheWaiterOnceItsDescriptorTurnsReadable() throws Exception {
@@ -129,6 +192,73 @@ class WaitTest {
             library.markReady(10);
             assertEquals("taken", Waits.within("the result no caller received", given));
             assertTrue(taking.get().isCancelled());
+        }
+    }
+
+    @Test
+    void aResultGivenBackReachesTheTakeAlreadyWatchingTheDescriptor() throws Exception {
+        // What weida-mqtt-jvm's InteropTest.aCancelledReceiveGivesTheDeliveryBack
+        // hung on: the waiter's attempt takes the item while the caller
+        // cancels that wait and starts the next take, which finds nothing,
+        // clears the readiness and watches the descriptor; then the item goes
+        // back to the queue, and no descriptor turns readable for it.
+        FakeLibrary library = new FakeLibrary("fake-given-back");
+        try (FakeLibrary.FakeHandle handle = library.new FakeHandle(11)) {
+            Queue queue = new Queue(library, 11);
+            CompletableFuture<Void> took = new CompletableFuture<>();
+            CompletableFuture<Void> proceed = new CompletableFuture<>();
+            CompletableFuture<Object> first = Wait.onTry(handle, queue.take(() -> {
+                took.complete(null);
+                proceed.join();
+            }, NOTHING));
+            queue.arrive("item");
+            Waits.within("the first take's attempt on the waiter", took);
+            assertTrue(first.cancel(false));
+            CompletableFuture<Object> next = Wait.onTry(handle, queue.take(NOTHING, NOTHING));
+            assertFalse(next.isDone(), "the next take found nothing and watches the descriptor");
+            proceed.complete(null);
+            assertEquals("item", Waits.within("the take watching when the item went back", next));
+        }
+    }
+
+    @Test
+    void aResultGivenBackWhileAnotherTakeLooksIsTakenBeforeThatTakeWatches() throws Exception {
+        // The same, with the item going back while the next take's attempt
+        // runs: it looked before the item was there, so it looks again
+        // before it watches the descriptor.
+        FakeLibrary library = new FakeLibrary("fake-given-back-looking");
+        try (FakeLibrary.FakeHandle handle = library.new FakeHandle(12);
+                FakeLibrary.FakeHandle other = library.new FakeHandle(13)) {
+            Queue queue = new Queue(library, 12);
+            CompletableFuture<Void> took = new CompletableFuture<>();
+            CompletableFuture<Void> proceed = new CompletableFuture<>();
+            CompletableFuture<Object> first = Wait.onTry(handle, queue.take(() -> {
+                took.complete(null);
+                proceed.join();
+            }, NOTHING));
+            // A wait the waiter serves only after the first take's whole action.
+            Answering marker = new Answering();
+            CompletableFuture<Object> served = Wait.onTry(other, marker);
+            queue.arrive("item");
+            Waits.within("the first take's attempt on the waiter", took);
+            assertTrue(first.cancel(false));
+
+            CompletableFuture<Void> looked = new CompletableFuture<>();
+            CompletableFuture<Void> watch = new CompletableFuture<>();
+            AtomicReference<CompletableFuture<Object>> next = new AtomicReference<>();
+            Thread taker = new Thread(() -> next.set(Wait.onTry(handle, queue.take(NOTHING, () -> {
+                looked.complete(null);
+                watch.join();
+            }))), "taker");
+            taker.start();
+            Waits.within("the next take's look", looked);
+            marker.next.set("served");
+            library.markReady(13);
+            proceed.complete(null);
+            assertEquals("served", Waits.within("the waiter past the first take's action", served));
+            watch.complete(null);
+            Waits.join("the next take's start", taker);
+            assertEquals("item", Waits.within("the take that looked when the item went back", next.get()));
         }
     }
 }

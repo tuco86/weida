@@ -147,7 +147,10 @@ material between Java's types and PEM is `core.Pem`. Its exception extends
 a cancel, a timeout or a close can end the wait in the instant the result arrived: the result then
 goes to the attempt's `unclaimed(result, error)`, which closes a `Handle` by default; an attempt
 that takes from a queue (a receive) overrides it to keep what it took for the next take, so a
-receive that gives up loses nothing (weida-mqtt-jvm's `Events`).
+receive that gives up loses nothing (weida-mqtt-jvm's `Events`). The core then runs the attempt
+of every other wait of that handle again, on the waiter or before that wait watches its
+descriptor: no descriptor turns readable for what was kept, so a take already waiting would
+otherwise never see it.
 
 ## The combination
 

@@ -11,10 +11,12 @@ import java.util.concurrent.TimeoutException;
  * R4, R11): its attempt, a timeout-0 try or op wait, runs on the caller's
  * thread first; on {@link #AGAIN} the watched handle's descriptor is
  * registered with its library's waiter thread, and the attempt runs again
- * there when it turns readable. A result reached there completes the future
- * through {@link ForkJoinPool#commonPool()}, so no user stage runs on a
- * waiter thread. Cancelling the future, or closing the owner, unregisters the
- * wait and closes the op it waits on, which aborts the operation (R3b).
+ * there when it turns readable, or when another wait of the same owner gave
+ * a result back ({@link Attempt#unclaimed}). A result reached there
+ * completes the future through {@link ForkJoinPool#commonPool()}, so no user
+ * stage runs on a waiter thread. Cancelling the future, or closing the owner,
+ * unregisters the wait and closes the op it waits on, which aborts the
+ * operation (R3b).
  *
  * <p>Not API: public only for the weida packages built on this core.
  */
@@ -38,7 +40,10 @@ public final class Wait<T> {
          * produced {@code result} or threw {@code error}. The default closes a
          * {@link Handle} result and drops the rest; an attempt that takes from
          * a queue overrides it to keep what it took for the next take, so that
-         * a receive that gives up loses nothing.
+         * a receive that gives up loses nothing. Afterwards every other wait
+         * of the same owner runs its attempt again: no descriptor turns
+         * readable for what was kept, and a take already waiting on one would
+         * never look.
          */
         protected void unclaimed(Object result, Throwable error) {
             if (result instanceof Handle) {
@@ -65,6 +70,8 @@ public final class Wait<T> {
         }
     };
     private boolean done;
+    /** A result went back to an attempt of the owner while this one ran: run it again before watching. */
+    private boolean again;
     private Waiter.Registration registration;
 
     private Wait(Handle owner, Handle watched, Attempt attempt, Handle op) {
@@ -122,23 +129,34 @@ public final class Wait<T> {
                 return;
             }
             registration = null;
+            again = false;
         }
-        Object result = null;
-        Throwable error = null;
-        try {
-            long ptr = watched.acquire();
+        Object result;
+        Throwable error;
+        while (true) {
+            result = null;
+            error = null;
             try {
-                result = attempt.attempt(ptr);
-            } finally {
-                watched.release();
+                long ptr = watched.acquire();
+                try {
+                    result = attempt.attempt(ptr);
+                } finally {
+                    watched.release();
+                }
+            } catch (RuntimeException | Error e) {
+                error = e;
             }
-        } catch (RuntimeException | Error e) {
-            error = e;
-        }
-        if (error == null && result == AGAIN) {
+            if (error != null || result != AGAIN) {
+                break;
+            }
             synchronized (this) {
                 if (done) {
                     return;
+                }
+                if (again) {
+                    // Given back after this attempt looked: the descriptor will not say so.
+                    again = false;
+                    continue;
                 }
                 try {
                     registration = watched.state.library.waiter().register(watched, retry);
@@ -148,17 +166,48 @@ public final class Wait<T> {
                     result = null;
                 }
             }
+            break;
         }
         finish(result, error);
     }
 
-    private void finish(final Object result, final Throwable error) {
+    /**
+     * Runs the attempt again though the descriptor did not turn readable: on
+     * the waiter at once when the wait watches it, before it watches it when
+     * the attempt is running.
+     */
+    void nudge() {
+        Waiter.Registration pending;
         synchronized (this) {
             if (done) {
-                attempt.unclaimed(result, error);
                 return;
             }
+            pending = registration;
+            if (pending == null) {
+                again = true;
+                return;
+            }
+        }
+        pending.fire();
+    }
+
+    /** An outcome no caller receives, to the attempt ({@link Attempt#unclaimed}); then the owner's other waits look again. */
+    private void giveBack(Object result, Throwable error) {
+        attempt.unclaimed(result, error);
+        if (owner != null) {
+            owner.nudgeWaits();
+        }
+    }
+
+    private void finish(final Object result, final Throwable error) {
+        boolean ended;
+        synchronized (this) {
+            ended = done;
             done = true;
+        }
+        if (ended) {
+            giveBack(result, error);
+            return;
         }
         if (owner != null) {
             owner.removeWait(this);
@@ -182,7 +231,7 @@ public final class Wait<T> {
     private void deliver(Object result, Throwable error) {
         boolean delivered = error == null ? future.complete((T) result) : future.completeExceptionally(error);
         if (!delivered) {
-            attempt.unclaimed(result, error);
+            giveBack(result, error);
         }
     }
 
@@ -261,7 +310,7 @@ public final class Wait<T> {
     /** {@code result} of {@code future}, which its caller will not receive, to its attempt. */
     private static <T> void unclaimed(CompletableFuture<T> future, T result) {
         if (future instanceof Cancellable) {
-            ((Cancellable<T>) future).wait.attempt.unclaimed(result, null);
+            ((Cancellable<T>) future).wait.giveBack(result, null);
         } else if (result instanceof Handle) {
             ((Handle) result).close();
         }
