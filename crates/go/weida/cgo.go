@@ -12,7 +12,8 @@
 //
 // The archive's directory comes from the caller, e.g.
 // CGO_LDFLAGS=-L<dir with libweida_full.a>; develop.sh builds it and runs
-// the checks.
+// the checks, and cmd/weida-fetch puts a release's in place for a build
+// with no Rust.
 package weida
 
 //go:generate go run ./internal/gen
