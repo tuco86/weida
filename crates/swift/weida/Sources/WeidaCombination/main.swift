@@ -11,6 +11,7 @@ import Weida
 let parts: [(name: String, run: () async throws -> String)] = [
     ("weida", weidaPart),
     ("mqtt", mqttPart),
+    ("nats", natsPart),
     ("amqp", amqpPart),
     ("nng", nngPart),
     ("http", httpPart),
