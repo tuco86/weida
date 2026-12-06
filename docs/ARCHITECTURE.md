@@ -536,8 +536,21 @@ crates/
     jvm/weida-amqp-jvm/        →  weida-amqp-jvm    its Maven package for AMQP, over libweida_amqp
     jvm/weida-nats-jvm/        →  weida-nats-jvm    its Maven package for NATS, over libweida_nats
     jvm/weida-http-jvm/        →  weida-http-jvm    its Maven package for HTTP, over libweida_http
-    beam/weida/                →  weida (OTP)       weida for Erlang/Elixir, a NIF over
+    beam/shared/               →  (no package)      the NIF C helpers, the kind-table generator,
+                                                    the build, check, package and Hex scripts and
+                                                    the contract the OTP applications share
+    beam/weida_core/           →  weida_core        the Erlang infrastructure every application
+                                                    depends on: waits, deliveries, request queues,
+                                                    TLS terms, the loader rule; no natives
+    beam/weida_native_full/    →  weida_native_full libweida_full as an OTP application, no NIF
+    beam/weida/                →  weida (Hex)       weida for Erlang/Elixir, a NIF over
                                                     libweida; not a Cargo member
+    beam/weida_zmq/            →  weida_zmq         its OTP application for ZeroMQ, over libweida_zmq
+    beam/weida_nng/            →  weida_nng         its OTP application for SP, over libweida_nng
+    beam/weida_mqtt/           →  weida_mqtt        its OTP application for MQTT, over libweida_mqtt
+    beam/weida_amqp/           →  weida_amqp        its OTP application for AMQP, over libweida_amqp
+    beam/weida_nats/           →  weida_nats        its OTP application for NATS, over libweida_nats
+    beam/weida_http/           →  weida_http        its OTP application for HTTP, over libweida_http
     go/weida/                  →  weida (Go)        weida for Go, cgo over a static
                                                     libweida; not a Cargo member
     swift/weida/               →  Weida (Swift)     weida for Swift and iOS over an
@@ -551,9 +564,10 @@ each foreign protocol keeps its codec, standalone library and bindings together.
 is complete against [libraries/zmq.md](libraries/zmq.md), and `weida-nng` exists beside it
 ([libraries/nng.md](libraries/nng.md)). Directories are named for the **protocol family**
 rather than for a role in a weida deployment, so the directory list answers “does this
-repository ship a ZeroMQ implementation?” The npm and Maven packages are the exception: they
-live in `crates/js/` and `crates/jvm/`, each beside the shared sources whose package contract
-the CI finds every package by, so no CI job names a package.
+repository ship a ZeroMQ implementation?” The npm and Maven packages and the Hex applications
+are the exception: they live in `crates/js/`, `crates/jvm/` and `crates/beam/`, each beside the
+shared sources whose package contract the CI finds every package by, so no CI job names a
+package.
 
 `weida-zmtp` depends on **nothing at all** — not even `weida-core`. That is deliberate and
 stronger than the dependency rule below: code checked byte-for-byte against a foreign

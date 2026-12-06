@@ -151,7 +151,10 @@ surface; installed beside `weida-native-full` of its version, it opens `libweida
 JNI library over the same C library with a `CompletableFuture` and a blocking twin per waiting
 method, a jar for the desktop JVM and an AAR for Android; with the Maven package
 `weida-native-full` of its version on the class path it opens `libweida_full`, the one
-`weida-jvm` opens.
+`weida-jvm` opens. Each has an Erlang/OTP application too, `weida_<p>`: a NIF over the same C
+library whose waiting functions take a trailing timeout and wait in `receive`, with its natives
+prebuilt for both Linux architectures; with the application `weida_native_full` of its version
+in the code path it opens `libweida_full`, the one `weida` opens there.
 
 weida's own Python package is cffi over `libweida`, synchronous and asyncio, and reaches what
 the C ABI maps so far: the runtime, TLS values and streamed Req/Rep. One wheel per platform
@@ -173,12 +176,15 @@ without running them on Android, and `publish-maven` makes a jar and an AAR of e
 run until the owner's Maven Central account exists.
 weida for Erlang and Elixir is one NIF in C over `libweida` with an Erlang module, `:weida`
 from Elixir, whose waiting functions take a timeout and wait in `receive`: no NIF call blocks
-a scheduler, and `enif_select` puts the readiness descriptor into the VM's own poller; the CI
-runs its EUnit tests and an Elixir smoke on both Linux architectures. weida for Go is a cgo
-package over a statically linked `libweida`, whose waiting methods take a `context.Context`
-and park the goroutine in Go's netpoller on the readiness descriptor, so no call blocks in C;
-the CI runs its tests and a smoke binary that carries `libweida` inside it on both Linux
-architectures. weida for Swift is a Swift package over an XCFramework of the static
+a scheduler, and `enif_select` puts the readiness descriptor into the VM's own poller. It
+opens its library at run time through the loader stub, as the npm and JVM packages do, on the
+Erlang infrastructure every OTP application shares, `weida_core`. The CI runs every
+application's EUnit tests and Elixir smoke on both Linux architectures, and `publish-hex`
+makes a Hex package of each, as a dry run until the owner's hex.pm account exists. weida for
+Go is a cgo package over a statically linked `libweida`, whose waiting methods take a
+`context.Context` and park the goroutine in Go's netpoller on the readiness descriptor, so no
+call blocks in C; the CI runs its tests and a smoke binary that carries `libweida` inside it on
+both Linux architectures. weida for Swift is a Swift package over an XCFramework of the static
 `libweida` for macOS, iOS devices and the iOS simulator. Its `async` methods suspend the task
 on a one-shot `DispatchSource` over a duplicate of the readiness descriptor, so no call blocks
 in C. The CI runs its unit tests on darwin-arm64 and, on the nightly and tags, its QUIC tests

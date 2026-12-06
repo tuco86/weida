@@ -52,7 +52,13 @@ verified namespace exist (until then `publish-maven` runs as a dry run): `weida-
 as a jar, with its natives for linux-amd64 and linux-arm64 where it has a native library, and
 as an Android AAR `<name>-android` for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24; every
 package depends on `weida-jvm-core` and names `weida-native-full` as an optional dependency at
-its own version. Wire protocol version
+its own version. Hex gets the Erlang/OTP applications from the first release after the owner's
+hex.pm account and its API key exist (until then `publish-hex` runs as a dry run): `weida`,
+`weida_core`, `weida_native_full` and the protocol applications `weida_mqtt`, `weida_amqp`,
+`weida_nats`, `weida_nng`, `weida_zmq` and `weida_http`, each with its NIF and C library
+prebuilt for linux-amd64 and linux-arm64 in `priv/<platform>/` where it has natives; every
+application but `weida_core` requires `weida_core`, and every one with a C library names
+`weida_native_full` as an optional dependency, both at its own version. Wire protocol version
 `0` is experimental and breaking changes are permitted within `0.x`. Phase status lives in
 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) §1.
 
@@ -63,7 +69,7 @@ picture: ZeroMQ (`weida-zmtp` + `weida-zmq`), the nanomsg SP protocols (`weida-s
 (`weida-http-codec` + `weida-http`), each with a parity document under
 [docs/libraries/](docs/libraries/) and each measured against a real peer where one exists.
 Each has a C library, `libweida_<p>`, and over it a Python package and a JavaScript package of
-the library's name, and a JVM package `weida-<p>-jvm`.
+the library's name, a JVM package `weida-<p>-jvm` and an Erlang/OTP application `weida_<p>`.
 `weida-zmq` is complete against
 [decisions/0013](docs/decisions/0013-competitor-libraries.md) §4.7's definition of
 first-class — every socket type of `zmq_socket(3)` bar `ZMQ_STREAM`, `tcp`/`ipc`/`inproc`,
@@ -102,9 +108,9 @@ anything is built ([decisions/0026](docs/decisions/0026-the-guide-and-the-c8b-qu
 
 This repository holds **two kinds of product**: weida itself, and standalone implementations
 of foreign protocols that are usable with no weida in the picture, with a C library, a Python
-package, a JavaScript package and a JVM package beside each finished library. A user may
-compose those public APIs explicitly. The workspace does not define a general translation from
-foreign socket types onto weida patterns.
+package, a JavaScript package, a JVM package and an Erlang/OTP application beside each finished
+library. A user may compose those public APIs explicitly. The workspace does not define a
+general translation from foreign socket types onto weida patterns.
 The `kind` column says which product a crate belongs to
 ([decisions/0013](docs/decisions/0013-competitor-libraries.md) §4). The table lists **every
 one of the thirty-one `[workspace] members`** and is read off `cargo metadata`, not kept by
@@ -131,6 +137,10 @@ hand.
 | `crates/jvm/weida-jvm-core` | `weida-jvm-core` (Maven) | binding | the Java infrastructure every JVM package depends on, with no natives: handles, waits and the waiter thread, the `NativeException` base, the loader with its native cache, PEM; and its AAR `weida-jvm-core-android`; not a Cargo member |
 | `crates/jvm/weida-native-full` | `weida-native-full` (Maven) | binding | `libweida_full` as a Maven package: a jar of the natives with `NativeFull.version()` and `libraryPath()`, and the AAR `weida-native-full-android`; an optional dependency of every other JVM package; not a Cargo member |
 | `crates/jvm/shared` | (shared sources) | binding | the JNI C helpers, the kind-table generator, the build, test, Android and Maven scripts and the test helpers every JVM package uses, and the package contract by which the CI finds each package; not a Cargo member ([crates/jvm/shared/README.md](crates/jvm/shared/README.md)) |
+| `crates/beam/weida` | `weida` (Hex) | binding | weida for Erlang and Elixir, an OTP application with a NIF in C over `libweida` (`:weida` from Elixir), one function per C function with a trailing timeout and no NIF call blocking a scheduler, opening `libweida` or `libweida_full` at run time through the loader stub; its natives prebuilt for linux-amd64 and linux-arm64 in `priv/<platform>/`; not a Cargo member ([docs/libraries/weida-beam.md](docs/libraries/weida-beam.md)) |
+| `crates/beam/weida_core` | `weida_core` (Hex) | binding | the Erlang infrastructure every OTP application depends on, with no natives: the waits, results given back to their handle, deliveries as messages, request queues served to a process, the client TLS terms and the loader rule; not a Cargo member |
+| `crates/beam/weida_native_full` | `weida_native_full` (Hex) | binding | `libweida_full` as an OTP application, prebuilt in `priv/<platform>/`, with `version/0` and `library_path/0` and no NIF; an optional dependency of every application with a C library; not a Cargo member |
+| `crates/beam/shared` | (shared sources) | binding | the NIF C helpers (waiting, attachments, the client TLS builder), the kind-table generator, the build, check, package, combination and Hex scripts and the test helpers every OTP application uses, and the application contract by which the CI finds each application; not a Cargo member ([crates/beam/shared/README.md](crates/beam/shared/README.md)) |
 | `crates/broker` | `weida-broker` | weida | L2, and a layer rather than a fork: queues at endpoint paths, the publisher confirm, the absolute per-subscription credit and consumer settlement with requeue; depends only on `weida`, and nothing depends on it ([0018](docs/decisions/0018-minimal-broker.md) §4.1) |
 | `crates/raft/weida-raft` | `weida-raft` | weida | openraft plus the I/O it deliberately does not have — weida's transport under it — so a Raft service supplies only its state machine and log store ([0021](docs/decisions/0021-consensus-openraft.md)) |
 | `crates/openbao/weida-openbao` | `weida-openbao` | weida | OpenBao/Vault for weida: token, AppRole and wrapped hand-off authentication, and identity sources signed by a PKI mount, anchored on its CA, or read from KV; its own crate because it carries the HTTP client and JSON the core does not ([0032](docs/decisions/0032-identity-sources-and-the-handoff.md) §4.3, [docs/libraries/weida-openbao.md](docs/libraries/weida-openbao.md)) |
@@ -140,30 +150,35 @@ hand.
 | `crates/zmq/weida-zmq-py` | `weida-zmq` (PyPI) | binding | the Python package for ZeroMQ, cffi over `libweida_zmq` (not a Cargo member): all eleven socket types, the three transports, the option table, PLAIN/CURVE/ZAP with a handler in Python, and a synchronous surface beside the asyncio one ([docs/libraries/zmq-py.md](docs/libraries/zmq-py.md)) |
 | `crates/js/weida-zmq` | `weida-zmq` (npm) | binding | the JavaScript package for ZeroMQ, a Node-API addon over `libweida_zmq` with no libzmq (not a Cargo member): all eleven socket types, the three transports, the option table, PLAIN/CURVE/ZAP with a handler in JavaScript, the monitor and the devices, one asynchronous surface ([docs/libraries/zmq-js.md](docs/libraries/zmq-js.md)) |
 | `crates/jvm/weida-zmq-jvm` | `weida-zmq-jvm` (Maven) | binding | the JVM and Android package for ZeroMQ, a JNI library over `libweida_zmq` with no libzmq (not a Cargo member): all eleven socket types, the three transports, the option table, PLAIN/CURVE/ZAP with a handler in Java, the monitor and the devices, a future and a blocking twin per waiting method; a jar and the AAR `weida-zmq-jvm-android` ([docs/libraries/zmq-jvm.md](docs/libraries/zmq-jvm.md)) |
+| `crates/beam/weida_zmq` | `weida_zmq` (Hex) | binding | the Erlang/OTP application for ZeroMQ, a NIF over `libweida_zmq` with no libzmq (not a Cargo member): all eleven socket types and the ten halves, the three transports, the option table, PLAIN/CURVE/ZAP with the handler in Erlang, the monitor and the devices, a trailing timeout on every waiting function ([docs/libraries/zmq-beam.md](docs/libraries/zmq-beam.md)) |
 | `crates/zmq/weida-zmq-c` | `weida-zmq-c` | binding | `libweida_zmq`, the C ABI of weida-zmq ([docs/c/zmq.md](docs/c/zmq.md)); never published |
 | `crates/nng/weida-sp` | `weida-sp` | codec | nanomsg/NNG Scalability Protocols — the eight-octet header, the 64-bit framing, the REQ/REP tag stacks — with no I/O and no dependency on weida |
 | `crates/nng/weida-nng` | `weida-nng` | library | the SP implementation: one socket type per protocol, endpoints and pipes, the option table, TLS and IPC credentials, interop-tested against NNG 1.4.0-rc.0 in both roles ([docs/libraries/nng.md](docs/libraries/nng.md)) |
 | `crates/nng/weida-nng-py` | `weida-nng` (PyPI) | binding | the Python package for SP, cffi over `libweida_nng` (not a Cargo member): one class per protocol, contexts as objects, asyncio and synchronous |
 | `crates/js/weida-nng` | `weida-nng` (npm) | binding | the JavaScript package for SP, a Node-API addon over `libweida_nng` (not a Cargo member): one class per protocol, contexts, pipes with the pipe-event gate, raw sockets and the device, TLS, one asynchronous surface ([docs/libraries/nng-js.md](docs/libraries/nng-js.md)) |
 | `crates/jvm/weida-nng-jvm` | `weida-nng-jvm` (Maven) | binding | the JVM and Android package for SP, a JNI library over `libweida_nng` (not a Cargo member): one class per protocol, contexts, pipes with the pipe-event gate, raw sockets and the device, TLS, a future and a blocking twin per waiting method; a jar and the AAR `weida-nng-jvm-android` ([docs/libraries/nng-jvm.md](docs/libraries/nng-jvm.md)) |
+| `crates/beam/weida_nng` | `weida_nng` (Hex) | binding | the Erlang/OTP application for SP, a NIF over `libweida_nng` (not a Cargo member): one socket type per protocol, contexts, pipes with the pipe-event gate as messages to a process, raw sockets and the device, TLS, a trailing timeout on every waiting function ([docs/libraries/nng-beam.md](docs/libraries/nng-beam.md)) |
 | `crates/nng/weida-nng-c` | `weida-nng-c` | binding | `libweida_nng`, the C ABI of weida-nng ([docs/c/nng.md](docs/c/nng.md)); never published |
 | `crates/mqtt/weida-mqtt-codec` | `weida-mqtt-codec` | codec | MQTT 5.0 — the fixed header, Variable Byte Integers, the property framework and every control packet — sans-I/O |
 | `crates/mqtt/weida-mqtt` | `weida-mqtt` | library | the MQTT 5.0 **client**: connection, session, both QoS machines, subscriptions, retain and Will, aliases, TLS and AUTH, interop-tested against `rumqttd` 0.20.0 and `rmqtt` 0.23.1 ([docs/libraries/mqtt.md](docs/libraries/mqtt.md)) |
 | `crates/mqtt/weida-mqtt-py` | `weida-mqtt` (PyPI) | binding | the Python package for MQTT, cffi over `libweida_mqtt` (not a Cargo member): publish, subscribe and an iterator of deliveries, 51 exception classes, asyncio and synchronous |
 | `crates/js/weida-mqtt` | `weida-mqtt` (npm) | binding | the JavaScript package for MQTT, a Node-API addon over `libweida_mqtt` (not a Cargo member): publish, subscribe and async iterators of deliveries, the authenticator, TLS, 51 error kinds on one `MqttError` ([docs/libraries/mqtt-js.md](docs/libraries/mqtt-js.md)) |
 | `crates/jvm/weida-mqtt-jvm` | `weida-mqtt-jvm` (Maven) | binding | the JVM and Android package for MQTT, a JNI library over `libweida_mqtt` (not a Cargo member): publish, subscribe and an `Iterable` of deliveries, the authenticator, TLS, 51 error kinds on one `MqttException`, a future and a blocking twin per waiting method; a jar and the AAR `weida-mqtt-jvm-android` ([docs/libraries/mqtt-jvm.md](docs/libraries/mqtt-jvm.md)) |
+| `crates/beam/weida_mqtt` | `weida_mqtt` (Hex) | binding | the Erlang/OTP application for MQTT, a NIF over `libweida_mqtt` (not a Cargo member): publish, subscribe and deliveries by call and as messages, the authenticator a process, TLS, Python's exception classes as the `kind` of one error map, a trailing timeout on every waiting function ([docs/libraries/mqtt-beam.md](docs/libraries/mqtt-beam.md)) |
 | `crates/mqtt/weida-mqtt-c` | `weida-mqtt-c` | binding | `libweida_mqtt`, the C ABI of weida-mqtt ([docs/c/mqtt.md](docs/c/mqtt.md)); never published |
 | `crates/amqp/weida-amqp-codec` | `weida-amqp-codec` | codec | AMQP 1.0 — the Part 1 type system, frames, performatives and message sections — sans-I/O |
 | `crates/amqp/weida-amqp` | `weida-amqp` | library | the AMQP 1.0 client: connection, session and link with both credit schemes, the settle modes, dispositions and SASL, interop-tested against `fe2o3-amqp` 0.18.4 in both roles ([docs/libraries/amqp.md](docs/libraries/amqp.md)) |
 | `crates/amqp/weida-amqp-py` | `weida-amqp` (PyPI) | binding | the Python package for AMQP, cffi over `libweida_amqp` (not a Cargo member): connection, session and link as objects, `send` returning the delivery's terminal state, asyncio and synchronous |
 | `crates/js/weida-amqp` | `weida-amqp` (npm) | binding | the JavaScript package for AMQP, a Node-API addon over `libweida_amqp` (not a Cargo member): connection, session and link as objects, `send` resolving with the delivery's terminal state, deliveries as an async iterator, SASL and TLS ([docs/libraries/amqp-js.md](docs/libraries/amqp-js.md)) |
 | `crates/jvm/weida-amqp-jvm` | `weida-amqp-jvm` (Maven) | binding | the JVM and Android package for AMQP, a JNI library over `libweida_amqp` (not a Cargo member): connection, session and link as objects, `send` completing with the delivery's terminal state, deliveries as an `Iterable`, SASL and TLS, a future and a blocking twin per waiting method; a jar and the AAR `weida-amqp-jvm-android` ([docs/libraries/amqp-jvm.md](docs/libraries/amqp-jvm.md)) |
+| `crates/beam/weida_amqp` | `weida_amqp` (Hex) | binding | the Erlang/OTP application for AMQP, a NIF over `libweida_amqp` (not a Cargo member): connection, session and link as handles, `link_send/3` returning the delivery's terminal state, deliveries by call and as messages, SASL and TLS, the AMQP value codec, a trailing timeout on every waiting function ([docs/libraries/amqp-beam.md](docs/libraries/amqp-beam.md)) |
 | `crates/amqp/weida-amqp-c` | `weida-amqp-c` | binding | `libweida_amqp`, the C ABI of weida-amqp ([docs/c/amqp.md](docs/c/amqp.md)); never published |
 | `crates/nats/weida-nats-codec` | `weida-nats-codec` | codec | the NATS client protocol — twelve control-line verbs and the `NATS/1.0` header block — sans-I/O |
 | `crates/nats/weida-nats` | `weida-nats` | library | the Core NATS client: subjects and wildcards, queue groups, request-reply over an inbox, five credential forms and TLS; its interop tests are written and **not run**, because they need a `nats-server` ([docs/libraries/nats.md](docs/libraries/nats.md)) |
 | `crates/nats/weida-nats-py` | `weida-nats` (PyPI) | binding | the Python package for NATS, cffi over `libweida_nats` (not a Cargo member): publish with headers, subscriptions as iterators, queue groups, `request` with a mandatory timeout, asyncio and synchronous |
 | `crates/js/weida-nats` | `weida-nats` (npm) | binding | the JavaScript package for NATS, a Node-API addon over `libweida_nats` (not a Cargo member): publish with headers, subscriptions as async iterators, queue groups, `request` and `requestMany`, TLS, the signers ([docs/libraries/nats-js.md](docs/libraries/nats-js.md)) |
 | `crates/jvm/weida-nats-jvm` | `weida-nats-jvm` (Maven) | binding | the JVM and Android package for NATS, a JNI library over `libweida_nats` (not a Cargo member): publish with headers, subscriptions as `Iterable`s, queue groups, `request` and `requestMany`, TLS, the signers, a future and a blocking twin per waiting method; a jar and the AAR `weida-nats-jvm-android` ([docs/libraries/nats-jvm.md](docs/libraries/nats-jvm.md)) |
+| `crates/beam/weida_nats` | `weida_nats` (Hex) | binding | the Erlang/OTP application for NATS, a NIF over `libweida_nats` (not a Cargo member): publish with headers, subscriptions by call and as messages, queue groups, `request` and `request_many`, TLS, the signers as processes, a trailing timeout on every waiting function ([docs/libraries/nats-beam.md](docs/libraries/nats-beam.md)) |
 | `crates/nats/weida-nats-c` | `weida-nats-c` | binding | `libweida_nats`, the C ABI of weida-nats ([docs/c/nats.md](docs/c/nats.md)); never published |
 | `crates/http/weida-http-codec` | `weida-http-codec` | codec | HTTP/1.1 heads and chunked bodies, HPACK with Huffman, HTTP/2 frames, QUIC varints, static-table QPACK and HTTP/3 frames — sans-I/O, every cap an argument |
 | `crates/http/weida-http` | `weida-http` | library | the HTTP client and pull-style server: HTTP/1.1, HTTP/2 over TLS by ALPN, HTTP/3 over QUIC (feature `h3`), per-origin pooling, interop-tested against hyper 1.12.0 and h3 0.0.8 in both roles ([docs/libraries/http.md](docs/libraries/http.md)) |
@@ -171,6 +186,7 @@ hand.
 | `crates/http/weida-http-py` | `weida-http` (PyPI) | binding | the Python package for HTTP, cffi over `libweida_http` (not a Cargo member): client and pull-style server, asyncio and synchronous ([docs/libraries/http-py.md](docs/libraries/http-py.md)) |
 | `crates/js/weida-http` | `weida-http` (npm) | binding | the JavaScript package for HTTP, a Node-API addon over `libweida_http` (not a Cargo member): client and pull-style server over HTTP/1.1, HTTP/2 and HTTP/3, one asynchronous surface ([docs/libraries/http-js.md](docs/libraries/http-js.md)) |
 | `crates/jvm/weida-http-jvm` | `weida-http-jvm` (Maven) | binding | the JVM and Android package for HTTP, a JNI library over `libweida_http` (not a Cargo member): client and pull-style server over HTTP/1.1, HTTP/2 and HTTP/3, a future and a blocking twin per waiting method; a jar and the AAR `weida-http-jvm-android` ([docs/libraries/http-jvm.md](docs/libraries/http-jvm.md)) |
+| `crates/beam/weida_http` | `weida_http` (Hex) | binding | the Erlang/OTP application for HTTP, a NIF over `libweida_http` (not a Cargo member): client and pull-style server over HTTP/1.1, HTTP/2 and HTTP/3, bodies and exchanges by call and as messages, a trailing timeout on every waiting function ([docs/libraries/http-beam.md](docs/libraries/http-beam.md)) |
 
 ## Quick start, without writing a program
 
