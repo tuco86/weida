@@ -39,7 +39,7 @@ let cweida: Target =
 /// WeidaCombination; the CI's job finds all of it with no edit.
 let protocols: [String] = [
     "MQTT",
-    // "NATS",
+    "NATS",
     // "AMQP",
     // "NNG",
     // "ZMQ",
