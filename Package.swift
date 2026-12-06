@@ -17,7 +17,7 @@ let root = "crates/swift/weida"
 /// in `Tests/Weida<P>Tests/`, and a part of WeidaCombination; the CI's job
 /// finds all of it with no edit.
 let protocols: [String] = [
-    // "MQTT",
+    "MQTT",
     // "NATS",
     // "AMQP",
     // "NNG",
