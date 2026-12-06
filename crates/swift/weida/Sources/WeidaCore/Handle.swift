@@ -199,6 +199,23 @@ package final class Handle<L: Library>: @unchecked Sendable, Closable {
         woken.forEach { $0.finish(.success(())) }
     }
 
+    /// `call` for an attempt that starts an op the target counts: when it
+    /// started one (returned a value), the op is counted under the same hold
+    /// of the lock, so a wait for the handle's ops (`accessIdle`) never sees
+    /// an op the library runs that is not counted yet.
+    func callStarting<T>(_ attempt: (OpaquePointer) throws -> T?) throws -> (T, OpMark)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let pointer else {
+            throw L.closed
+        }
+        guard let value = try attempt(pointer) else {
+            return nil
+        }
+        ops += 1
+        return (value, OpMark { [weak self] in self?.opEnded() })
+    }
+
     /// Marks the handle closed and ends its waits with `L.closed`, before
     /// the C drop: each wait watches a duplicate of the descriptor, which
     /// its source closes once canceled. The lock is held; the caller closes

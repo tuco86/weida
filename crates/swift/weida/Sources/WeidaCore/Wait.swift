@@ -119,23 +119,62 @@ extension Handle {
     /// `L.closed`. libweida_zmq's own EAGAIN is no "not yet" (`notYet`) and
     /// is thrown at once.
     package func access<T>(_ attempt: (OpaquePointer) throws -> T?) async throws -> T {
+        try await retrying(idle: false) { try call(attempt) }
+    }
+
+    /// `access` for an attempt that starts an op holding the handle (a
+    /// send, a bind): the op is counted (`opStarted`) in the same hold of
+    /// the lock as the attempt that started it, and its mark is returned.
+    package func startOp<T>(_ attempt: (OpaquePointer) throws -> T?) async throws -> (T, OpMark) {
+        try await retrying(idle: false) { try callStarting(attempt) }
+    }
+
+    /// `access` for a call that ends the waits of the ops in flight (a split
+    /// consumes the handle, which ends every wait suspended on it): before
+    /// each attempt it waits for the ops the target started on the handle
+    /// to end, not only for the library to let go of it. The library lets
+    /// go of the handle before the op's own wait has taken its result, so an
+    /// attempt that succeeds in between would end that wait with
+    /// `L.closed` and lose the result. The caller keeps new ops from
+    /// starting (WeidaZMQ retires the socket first); an op started before is
+    /// counted with its start (`startOp`).
+    package func accessIdle<T>(_ attempt: (OpaquePointer) throws -> T?) async throws -> T {
+        try await retrying(idle: true) { try call(attempt) }
+    }
+
+    /// Runs `once` until it answers something, waiting between attempts for
+    /// the ops the target started on the handle to end, or for a pause while
+    /// none runs; with `idle`, also before each attempt.
+    private func retrying<T>(idle: Bool, _ once: () throws -> T?) async throws -> T {
         var pause = Duration.milliseconds(1)
         while true {
-            if let value = try call(attempt) {
+            if idle, try await opsEnded() {
+                continue
+            }
+            if let value = try once() {
                 return value
             }
-            if let waiter = try watchOps() {
-                defer { unwatchOps(waiter) }
-                try await withTaskCancellationHandler {
-                    try await waiter.suspend()
-                } onCancel: {
-                    waiter.finish(.failure(CancellationError()))
-                }
+            if try await opsEnded() {
                 continue
             }
             try await Task.sleep(for: pause)
             pause = min(pause * 2, .milliseconds(10))
         }
+    }
+
+    /// Waits for the ops the target started on the handle to end; false at
+    /// once when none runs.
+    private func opsEnded() async throws -> Bool {
+        guard let waiter = try watchOps() else {
+            return false
+        }
+        defer { unwatchOps(waiter) }
+        try await withTaskCancellationHandler {
+            try await waiter.suspend()
+        } onCancel: {
+            waiter.finish(.failure(CancellationError()))
+        }
+        return true
     }
 }
 
