@@ -318,10 +318,16 @@ publishing `weida-native-full` and the six `weida-<p>` distributions needs an ac
 token or per-project tokens (new projects need a first upload by an account-scoped token); the
 npm token is granular read/write on all packages of `tuco86` and expires 2027-02-02, and whether
 it may create the seven new npm packages (`weida-native-full`, `weida-<p>`; all names were free
-on 2026-12-05) is untested, so the first publish may need the owner; Maven
-Central, Hex and a forge token for release assets (Go archives, the Swift XCFramework) do not
-exist yet (run policy 3: those publish jobs run as dry runs and fail at the release, reported to
-the owner).
+on 2026-12-05) is untested, so the first publish may need the owner. Maven Central needs, for
+`publish-maven` (`.zeughaus-ci/publish-maven.sh`): a Sonatype Central Portal account; the
+namespace `net.doodleshnookie` verified on it by a DNS TXT record on `doodleshnookie.net`; an
+OpenPGP signing key whose public key is on a key server Central reads (keys.openpgp.org,
+keyserver.ubuntu.com); a Portal user token; and the CI secrets `MAVEN_CENTRAL_USERNAME` and
+`MAVEN_CENTRAL_PASSWORD` (the token's two halves), `MAVEN_SIGNING_KEY` (the ASCII-armored secret
+key) and `MAVEN_SIGNING_PASSPHRASE` in `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell`,
+granted to `tag v*` in `ci.toml`. Hex and a forge token for release assets (Go archives, the
+Swift XCFramework) do not exist yet either. A publish job whose secrets are missing is tested
+as a dry run and fails at the release, reported to the owner (run policy 3).
 
 **How the director ran the work** (keep doing this):
 
