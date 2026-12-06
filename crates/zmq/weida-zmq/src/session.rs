@@ -297,15 +297,21 @@ async fn drive(
         // `CANCEL`s for a subscription the application holds once, so the
         // first `unsubscribe` would change nothing and an XPUB would report
         // nothing. The queued copies go; the table is the truth. Anything
-        // else an XSUB queued is upstream data and is kept, in order.
+        // else an XSUB queued is upstream data and is kept, in order. The
+        // drain and the read are one step to the socket's changes, each of
+        // which updates the table and queues its copy in one step too
+        // (`Subscriptions::change_telling`), so a change is either in the
+        // table read here with its copy drained, or queued after it.
         let queued = pipe.outgoing();
         let mut carried = Vec::new();
-        while let Ok(message) = queued.try_recv() {
-            if subscribing_form(ours, &message).is_none() {
-                carried.push(message);
+        let held = mine.counted_after(|| {
+            while let Ok(message) = queued.try_recv() {
+                if subscribing_form(ours, &message).is_none() {
+                    carried.push(message);
+                }
             }
-        }
-        for (prefix, count) in mine.counted() {
+        });
+        for (prefix, count) in held {
             for _ in 0..count {
                 queue_subscription(&mut wire, options.subscription_form, true, &prefix)?;
             }

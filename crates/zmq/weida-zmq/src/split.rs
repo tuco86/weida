@@ -322,7 +322,10 @@ impl XSubRecv {
 }
 
 pub(crate) fn xsub_subscribe(core: &Shared, mine: &Subscriptions, prefix: &[u8]) -> Result<()> {
-    if mine.subscribe(prefix).is_none() {
+    if mine
+        .change_telling(true, prefix, || xsub_forward(core, true, prefix))
+        .is_none()
+    {
         return Err(Error::EINVAL(
             format!(
                 "this socket already holds its ceiling of {} distinct subscriptions",
@@ -331,23 +334,22 @@ pub(crate) fn xsub_subscribe(core: &Shared, mine: &Subscriptions, prefix: &[u8])
             .into(),
         ));
     }
-    xsub_forward(core, subscriptions::write_message_form(true, prefix));
     Ok(())
 }
 
 pub(crate) fn xsub_unsubscribe(core: &Shared, mine: &Subscriptions, prefix: &[u8]) -> Result<()> {
-    match mine.cancel(prefix) {
+    match mine.change_telling(false, prefix, || xsub_forward(core, false, prefix)) {
         None => Err(Error::EINVAL(
             "this socket is not subscribed to that prefix".into(),
         )),
-        Some(_) => {
-            xsub_forward(core, subscriptions::write_message_form(false, prefix));
-            Ok(())
-        }
+        Some(_) => Ok(()),
     }
 }
 
-fn xsub_forward(core: &Shared, frame: Vec<u8>) {
+/// Queues a change of the XSUB's own table for every publisher, while the
+/// table is held ([`Subscriptions::change_telling`]).
+fn xsub_forward(core: &Shared, subscribe: bool, prefix: &[u8]) {
+    let frame = subscriptions::write_message_form(subscribe, prefix);
     tell_every_peer(core, Multipart::single(Message::from(frame)));
 }
 
