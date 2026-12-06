@@ -37,6 +37,15 @@
 //!   on, because the message came from a peer and one peer's message must not
 //!   end the device for every other peer. Any other failure is the socket's,
 //!   not the message's, and ends the device with its error.
+//! * **The close of any socket ends it.** libzmq's `zmq_proxy` "returns
+//!   only if/when the current context is closed", with `ETERM`, and a
+//!   libzmq socket is one thread's at a time, so closing one from another
+//!   thread while the proxy runs on it is outside libzmq's contract. Here a
+//!   socket's [`Closer`] closes it while the proxy holds it, and the proxy
+//!   ends with `ENOTSOCK` at the close of any of its sockets, whichever way
+//!   it uses that one: it waits on every socket's close beside its loop
+//!   ([`Device::closer`]), so a side it only writes to, the capture socket
+//!   and a paused device's data sockets end it too.
 //!
 //! # No unbounded buffering
 //!
@@ -84,6 +93,7 @@
 use std::fmt;
 
 use crate::dealerrouter::{DealerSocket, RouterSocket};
+use crate::engine::Closer;
 use crate::error::{Error, Result};
 use crate::message::Multipart;
 use crate::pair::PairSocket;
@@ -129,6 +139,12 @@ pub trait Device {
 
     /// Sends one whole message.
     fn send(&mut self, message: Multipart) -> impl Future<Output = Result<()>> + Send;
+
+    /// The socket's [`Closer`]. A device waits on the closers of all its
+    /// sockets beside its work and ends with `ENOTSOCK` at the close of any
+    /// of them: one it only writes to, or does not read while paused, has
+    /// no receive or send parked on it that the close could end.
+    fn closer(&self) -> Closer;
 }
 
 /// A socket type that receives but does not send, and one that sends but does
@@ -149,6 +165,10 @@ macro_rules! one_way_device {
                     )
                     .into(),
                 )))
+            }
+
+            fn closer(&self) -> Closer {
+                <$socket>::closer(self)
             }
         }
     };
@@ -176,6 +196,10 @@ macro_rules! one_way_device {
                 // an error. A closed socket is one.
                 std::future::ready(<$socket>::publish(self, message).map(|_| ()))
             }
+
+            fn closer(&self) -> Closer {
+                <$socket>::closer(self)
+            }
         }
     };
 }
@@ -188,6 +212,10 @@ impl Device for PairSocket {
     fn send(&mut self, message: Multipart) -> impl Future<Output = Result<()>> + Send {
         PairSocket::send(self, message)
     }
+
+    fn closer(&self) -> Closer {
+        PairSocket::closer(self)
+    }
 }
 
 impl Device for DealerSocket {
@@ -197,6 +225,10 @@ impl Device for DealerSocket {
 
     fn send(&mut self, message: Multipart) -> impl Future<Output = Result<()>> + Send {
         DealerSocket::send(self, message)
+    }
+
+    fn closer(&self) -> Closer {
+        DealerSocket::closer(self)
     }
 }
 
@@ -210,6 +242,10 @@ impl Device for RouterSocket {
     /// forwards the envelope rather than inventing one.
     async fn send(&mut self, message: Multipart) -> Result<()> {
         RouterSocket::send(self, message).await.map(|_| ())
+    }
+
+    fn closer(&self) -> Closer {
+        RouterSocket::closer(self)
     }
 }
 
@@ -237,6 +273,10 @@ impl Device for XSubSocket {
         };
         std::future::ready(outcome)
     }
+
+    fn closer(&self) -> Closer {
+        XSubSocket::closer(self)
+    }
 }
 
 impl Device for XPubSocket {
@@ -250,6 +290,10 @@ impl Device for XPubSocket {
 
     fn send(&mut self, message: Multipart) -> impl Future<Output = Result<()>> + Send {
         std::future::ready(XPubSocket::publish(self, message).map(|_| ()))
+    }
+
+    fn closer(&self) -> Closer {
+        XPubSocket::closer(self)
     }
 }
 
@@ -270,6 +314,10 @@ impl Device for PushSocket {
 
     fn send(&mut self, message: Multipart) -> impl Future<Output = Result<()>> + Send {
         PushSocket::send(self, message)
+    }
+
+    fn closer(&self) -> Closer {
+        PushSocket::closer(self)
     }
 }
 
@@ -472,22 +520,39 @@ impl Steer {
 /// device would forward nothing. The steerable form has no such refusal:
 /// its control socket is always read, so a `TERMINATE` still ends it.
 ///
-/// Runs until one of the sockets reports an error that is not a refusal —
-/// which is what closing a socket or terminating the context looks like from
-/// in here — and returns the counters it reached.
+/// Runs until one of its sockets is closed or reports an error that is not a
+/// refusal (`ETERM` once the context is terminated), and returns the counters
+/// it reached. A close ends it with `ENOTSOCK` at the close, whichever way it
+/// uses the socket: a side it only writes to (a PUSH, a PUB) and the capture
+/// socket too, though no receive of the device waits on them
+/// ([`Device::closer`]).
 ///
 /// # Errors
 ///
 /// Whatever a socket reports other than a refusal, which is counted and does
-/// not end the device. `ENOTSOCK` and `ETERM` are the ordinary endings: the
-/// sockets went away.
+/// not end the device. `ENOTSOCK` and `ETERM` are the ordinary endings: a
+/// socket was closed, or the context terminated.
 pub async fn proxy<F: Device, B: Device, C: Device>(
     frontend: &mut F,
     backend: &mut B,
     capture: Option<&mut C>,
 ) -> Result<ProxyStatistics> {
+    let ends = Ends {
+        frontend: frontend.closer(),
+        backend: backend.closer(),
+        capture: capture.as_ref().map(|capture| capture.closer()),
+        control: None,
+    };
+    ends.until_closed(shuttle(frontend, backend, capture)).await
+}
+
+/// [`proxy`]'s loop.
+async fn shuttle<F: Device, B: Device, C: Device>(
+    frontend: &mut F,
+    backend: &mut B,
+    mut capture: Option<&mut C>,
+) -> Result<ProxyStatistics> {
     let mut statistics = ProxyStatistics::default();
-    let mut capture = capture;
     let (front_receives, back_receives) = (frontend.receives(), backend.receives());
     loop {
         tokio::select! {
@@ -516,7 +581,8 @@ pub async fn proxy<F: Device, B: Device, C: Device>(
 /// peers feel it, which is the point: a paused proxy is backpressure rather
 /// than a black hole. `RESUME` reads again. `STATISTICS` replies on the
 /// control socket with [`ProxyStatistics::encode`]'s eight frames. `TERMINATE`
-/// returns the counters.
+/// returns the counters. The close of any of the four sockets ends it as it
+/// ends a [`proxy`], a paused one too.
 ///
 /// # Errors
 ///
@@ -529,8 +595,24 @@ pub async fn proxy_steerable<F: Device, B: Device, C: Device, S: Device>(
     capture: Option<&mut C>,
     control: &mut S,
 ) -> Result<ProxyStatistics> {
+    let ends = Ends {
+        frontend: frontend.closer(),
+        backend: backend.closer(),
+        capture: capture.as_ref().map(|capture| capture.closer()),
+        control: Some(control.closer()),
+    };
+    ends.until_closed(shuttle_steered(frontend, backend, capture, control))
+        .await
+}
+
+/// [`proxy_steerable`]'s loop.
+async fn shuttle_steered<F: Device, B: Device, C: Device, S: Device>(
+    frontend: &mut F,
+    backend: &mut B,
+    mut capture: Option<&mut C>,
+    control: &mut S,
+) -> Result<ProxyStatistics> {
     let mut statistics = ProxyStatistics::default();
-    let mut capture = capture;
     let (front_receives, back_receives) = (frontend.receives(), backend.receives());
     let mut paused = false;
     loop {
@@ -563,6 +645,59 @@ pub async fn proxy_steerable<F: Device, B: Device, C: Device, S: Device>(
                     .await?;
             }
         }
+    }
+}
+
+/// The closers of a device's sockets, which the device waits on beside its
+/// loop.
+///
+/// The loop waits on the sockets it reads, and the close of one of those
+/// ends the receive parked on it. A side the device only writes to, its
+/// capture socket and, while it is paused, its data sockets have nothing
+/// parked on them between two messages, so their close would go unseen
+/// until a message passes, which may never happen.
+struct Ends {
+    frontend: Closer,
+    backend: Closer,
+    capture: Option<Closer>,
+    control: Option<Closer>,
+}
+
+impl Ends {
+    /// Runs `device` until it ends, or until one of the sockets is closed,
+    /// which is `ENOTSOCK` naming the end. The device is polled first, so an
+    /// ending it reached on its own is the one reported. The message in hand
+    /// when a socket closes is dropped with the device.
+    async fn until_closed(
+        &self,
+        device: impl Future<Output = Result<ProxyStatistics>>,
+    ) -> Result<ProxyStatistics> {
+        tokio::select! {
+            biased;
+            ended = device => ended,
+            end = self.closed() => Err(Error::ENOTSOCK(
+                format!("the {end} socket of this device is closed").into(),
+            )),
+        }
+    }
+
+    /// Waits until one of the sockets is closed, and names its end.
+    async fn closed(&self) -> &'static str {
+        tokio::select! {
+            biased;
+            () = self.frontend.closed() => "frontend",
+            () = self.backend.closed() => "backend",
+            () = closed(self.capture.as_ref()) => "capture",
+            () = closed(self.control.as_ref()) => "control",
+        }
+    }
+}
+
+/// The close of a socket a device may not have: never, when it has none.
+async fn closed(closer: Option<&Closer>) {
+    match closer {
+        Some(closer) => closer.closed().await,
+        None => std::future::pending().await,
     }
 }
 
