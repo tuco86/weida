@@ -227,4 +227,31 @@ class MessagesTest {
             assertFalse(first.isCompletedExceptionally());
         }
     }
+
+    @Test
+    void aCancelledReceiveGivesTheMessageBackToAReceiveAlreadyWaiting() throws Exception {
+        // weida-mqtt-jvm's aCancelledReceiveGivesTheDeliveryBack: a receive
+        // cancelled while the message is on its way loses nothing. A message
+        // the waiter took in the instant of the cancel is kept, and a receive
+        // already waiting on the socket looks again (the core's give-back),
+        // though no descriptor turns readable for what was kept. Many rounds,
+        // so that the instant is hit.
+        try (Context context = new Context(); PullSocket sink = new PullSocket(context);
+                PushSocket source = new PushSocket(context)) {
+            source.connect(sink.bind("inproc://given-back", WAIT, UNIT), WAIT, UNIT);
+            for (int round = 0; round < 200; round++) {
+                CompletableFuture<Multipart> cancelled = sink.recvAsync();
+                CompletableFuture<Multipart> waiting = sink.recvAsync();
+                source.send(message(String.valueOf(round)), WAIT, UNIT);
+                Multipart got;
+                if (cancelled.cancel(false)) {
+                    got = Waits.within("the receive already waiting", waiting);
+                } else {
+                    got = cancelled.join();
+                    waiting.cancel(false);
+                }
+                assertMessage(got, String.valueOf(round));
+            }
+        }
+    }
 }

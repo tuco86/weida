@@ -31,10 +31,10 @@ below says otherwise. The package's layout, scripts and test style are the refer
 
 The tests are `crates/jvm/weida-zmq-jvm/src/test/java/net/doodleshnookie/weida/zmq/`: 39 unit
 tests (`ErrorsTest`, `IdentityTest`, `OptionsTest`, `SurfaceTest`, `LoadTest`: errors, identities,
-the option table, the surface and the shapes, the loader; no socket binds or connects) and 69
-tagged `io` in 112 runs (`MessagesTest`, `SocketsTest`, `WaitsTest`, `SplitTest`, `MonitorTest`,
+the option table, the surface and the shapes, the loader; no socket binds or connects) and 70
+tagged `io` in 113 runs (`MessagesTest`, `SocketsTest`, `WaitsTest`, `SplitTest`, `MonitorTest`,
 `SecurityTest` between sockets of this package over `inproc://`, `tcp://` and `ipc://`;
-`InteropTest`, 37 runs against libzmq), 151 runs. `test.sh` runs them against the package's jar
+`InteropTest`, 37 runs against libzmq), 152 runs. `test.sh` runs them against the package's jar
 with the JUnit Platform Console Standalone 6.1.3 and `-Xcheck:jni`. No test has a time limit
 (`AGENTS.md`): a blocking call takes the shared `Waits.WAIT` (an hour), and the shared
 `StillWaiting` extension reports a test running past ten seconds. `smoke/Smoke.java` runs from a
@@ -180,7 +180,7 @@ argument before C sees it. Present; `SurfaceTest.aValueTheAbiCannotTakeIsRefused
 | Every waiting operation exists twice: `xAsync(..)` returns a `CompletableFuture` (cancelling it cancels the operation), `x(.., timeout, unit)` blocks for it; a passed timeout cancels the operation and throws kind `"EAGAIN"` with `expired()` true, an interrupt cancels it and rethrows `InterruptedException`. Python's two surfaces, `weida_zmq` (asyncio) and `weida_zmq.sync`, are these two, over one set of classes. `split()` alone blocks without a timeout: a split cannot be undone, so there is nothing to give up at | present; `SurfaceTest.everyMethodThatWaitsHasAFutureAndABlockingTwin` (reflection over every public method of `Context`, `Monitor`, `Zmq`, the eleven sockets and the ten halves), the blocking tests (every `io` test is on the blocking surface unless it names a future), `WaitsTest.anInterruptedReceiveLosesNothing` |
 | What never waits is a plain method: `recvNowait`, `sendNowait`, `Monitor.recvNowait`, `resubscribe`, `close`, the values | present; `MessagesTest.theNowaitCallsAreZmqDontwait`, `SurfaceTest.eachSendAnswersAsItsShapeDoesWhereThereIsNoPeer` |
 | zmq_socket(3)'s table is the compiler's: a PUB has no receive, a PULL no send, only SUB, XPUB, XSUB and two halves subscribe, only DEALER, ROUTER, PAIR, XPUB and XSUB split, a half has no endpoint surface, REQ and REP are not `DeviceEnd`s | present; `SurfaceTest.aSocketTypeHasWhatItsPatternHas` |
-| A receive that is cancelled or times out loses nothing: the take stays in flight in the library's handle, and a message the waiter thread took in the instant the caller gave up goes back to the socket (`Wait.Attempt.unclaimed`) and is the next receive's, Python's kept-message buffer | present; `MessagesTest.aCancelledReceiveLeavesTheSocketUsable`, `.aCancelledReceiveDoesNotSwallowTheMessageItDidNotTake`, `.twoReceivesParkedOnOneSocketShareIt`, `WaitsTest.aReceiveThatTimesOutLosesNothing`, `.anInterruptedReceiveLosesNothing` |
+| A receive that is cancelled or times out loses nothing: the take stays in flight in the library's handle, and a message the waiter thread took in the instant the caller gave up goes back to the socket (`Wait.Attempt.unclaimed`, the core's give-back) and is the next receive's, Python's kept-message buffer; a receive already waiting on the socket then looks again, though no descriptor turns readable for what was kept | present; `MessagesTest.aCancelledReceiveLeavesTheSocketUsable`, `.aCancelledReceiveDoesNotSwallowTheMessageItDidNotTake`, `.aCancelledReceiveGivesTheMessageBackToAReceiveAlreadyWaiting` (200 rounds of a cancel racing a message with a second receive waiting), `.twoReceivesParkedOnOneSocketShareIt`, `WaitsTest.aReceiveThatTimesOutLosesNothing`, `.anInterruptedReceiveLosesNothing` |
 | A timeout of 0 tries once and does not wait | present; `WaitsTest.aReceivesOwnTimeoutIsAnEagainThatSaysItExpired` |
 
 ## 5. Waiting
@@ -261,8 +261,8 @@ the library's nine own options by name, `Zmq.strerror`, `Zmq.CONSTANTS`, `ZmqExc
 
 Every case of the Python suite has a Java test, in the tier Python has it in, except the rows of §8
 that have no counterpart; the JavaScript suite's additions are here too, each ported from its
-`test/unit/` and `test/integration/` file of the same name. 108 tests, 151 runs: 39 unit, 69 `io`
-in 112 runs. Measured on darwin-arm64 (Temurin 25, locally, uv's cache holding pyzmq 27.3.0 over
+`test/unit/` and `test/integration/` file of the same name. 109 tests, 152 runs: 39 unit, 70 `io`
+in 113 runs. Measured on darwin-arm64 (Temurin 25, locally, uv's cache holding pyzmq 27.3.0 over
 libzmq 4.3.5 with CURVE): CI_RESULTS_LOCAL
 
 | JavaScript (Python) | Java |
@@ -272,7 +272,7 @@ libzmq 4.3.5 with CURVE): CI_RESULTS_LOCAL
 | `test/unit/options.test.js` (`test_option_table.py`) | `OptionsTest` (9) |
 | `test/unit/surface.test.js`, `shapes.test.js`, `convert.test.js`, `values.test.js` (`test_surface.py`, `test_shapes.py`, `test_convert.py`, `test_values.py`) | `SurfaceTest` (14: the reflection over every waiting method, the shapes, the constructors, the constants, the values, the refusals before anything starts, the closed objects; what is the compiler's in Java, a string as a payload or an option object of the wrong type, has no test) |
 | `test/unit/load.test.js` (`test_load.py`) | `LoadTest` (3: the two and `everyPortOfTheGlueIsAClassOfThisPackage`) |
-| `test/integration/messages.test.js` (`test_messages.py`) | `MessagesTest` (13; the iteration over a socket is §8's) |
+| `test/integration/messages.test.js` (`test_messages.py`) | `MessagesTest` (14: the thirteen and the give-back to a receive already waiting, weida-mqtt-jvm's `aCancelledReceiveGivesTheDeliveryBack`; the iteration over a socket is §8's) |
 | `test/integration/sockets.test.js`, `options.test.js` (`test_sockets.py`, `test_options.py`) | `SocketsTest` (11 in 23 runs: the round trip over three transports, every socket type's endpoint surface, the shutdown, the constructors, EFSM, the peer snapshot, `hasPeer`, the two option rows) |
 | `test/integration/waits.test.js` (`test_waits.py`, `test_sync.py`, `test_proactor.py`) | `WaitsTest` (16: the JavaScript twelve, the blocking receive on one thread and the send on another, the interrupt, close from another thread, and the plain call queued behind a send) |
 | `test/integration/split.test.js` (`test_split.py`) | `SplitTest` (6: the five, splitting twice inside the retirement test, and a closed half) |
