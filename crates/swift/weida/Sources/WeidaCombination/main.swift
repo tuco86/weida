@@ -14,6 +14,7 @@ let parts: [(name: String, run: () async throws -> String)] = [
     ("nats", natsPart),
     ("amqp", amqpPart),
     ("nng", nngPart),
+    ("zmq", zmqPart),
     ("http", httpPart),
 ]
 
