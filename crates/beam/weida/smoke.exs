@@ -1,13 +1,15 @@
 # What the package must do from Elixir: load the NIF and its libweida, and
-# make one round trip over the transport named by the first argument,
-# `inproc` or `quic` (a generated identity, pinned).
+# make one round trip: without an argument over the in-process transport,
+# with `full` over QUIC on localhost (a generated identity, pinned).
 #
-# Usage: elixir -pa _build/default/lib/weida/ebin smoke.exs <inproc|quic>
-#        (after `rebar3 compile` with WEIDA_LIB_DIR set)
+# Usage: ERL_LIBS=<its applications> elixir smoke.exs [full]
+#        (after `rebar3 compile`; crates/beam/shared/README.md, "The
+#        application contract")
 transport =
   case System.argv() do
-    [t] when t in ["inproc", "quic"] -> t
-    _ -> raise "usage: smoke.exs <inproc|quic>"
+    [] -> "inproc"
+    ["full"] -> "quic"
+    _ -> raise "usage: smoke.exs [full]"
   end
 
 {:ok, runtime} = :weida.runtime_owned(%{})
@@ -56,4 +58,4 @@ end
 
 for handle <- [requester, replier, binding, listener], do: :weida.drop(handle)
 :ok = :weida.runtime_shutdown(runtime, :infinity)
-IO.puts("beam smoke: ok (elixir #{transport}) libweida #{:weida.version()}")
+IO.puts("beam smoke: ok (elixir #{transport}) libweida #{:weida.version()} #{:weida.library_path()}")

@@ -6,34 +6,32 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("public_key/include/public_key.hrl").
 
-%% A hang guard only, in seconds: a wait that should succeed passes
-%% `infinity`, and the CI job's budget bounds the run.
--define(HANG, 600).
-
+%% No test has a time limit of its own (crates/beam/shared/testing): a wait
+%% that should succeed passes `infinity`, and the CI job's budget bounds the
+%% run.
 weida_test_() ->
-    [
-        {Title, {timeout, ?HANG, Test}}
-     || {Title, Test} <- [
-            {"every code atom round-trips through strerror", fun codes/0},
-            {"a runtime with no worker threads is a runtime failure", fun zero_workers/0},
-            {"a malformed pin is an invalid fingerprint", fun malformed_pin/0},
-            {"a streamed round trip carries the body and the content type", fun round_trip/0},
-            {"reads of 3 bytes reassemble the body", fun small_reads/0},
-            {"a collect over its ceiling is limit_exceeded", fun collect_ceiling/0},
-            {"a reply dropped unfinished reads as canceled", fun reply_dropped/0},
-            {"a second reply is closed", fun second_reply/0},
-            {"two processes accepting on one replier both get a request", fun two_accepts/0},
-            {"a request that times out leaves the runtime able to shut down", fun request_timeout/0},
-            {"dropping a replier ends another process's accept with closed", fun drop_ends_accept/0},
-            {"a replier its process left without drop is released", fun garbage_collected/0},
-            {"to_pem reads back with the same fingerprint", fun to_pem_reads_back/0},
-            {"the certificates are the identity's key", fun certificates_are_the_key/0},
-            {"generate_for names the certificate", fun generate_for_names/0},
-            {"identity_from takes ssl's in-memory options", fun identity_from_memory/0},
-            {"identity_from refuses what it cannot honour", fun identity_from_refuses/0},
-            {"anchors take PEM and DER", fun anchors_and_terms/0}
-        ]
-    ].
+    weida_testing:tests([
+        {"every code atom round-trips through strerror", fun codes/0},
+        {"a runtime with no worker threads is a runtime failure", fun zero_workers/0},
+        {"a malformed pin is an invalid fingerprint", fun malformed_pin/0},
+        {"a streamed round trip carries the body and the content type", fun round_trip/0},
+        {"reads of 3 bytes reassemble the body", fun small_reads/0},
+        {"a collect over its ceiling is limit_exceeded", fun collect_ceiling/0},
+        {"a reply dropped unfinished reads as canceled", fun reply_dropped/0},
+        {"a second reply is closed", fun second_reply/0},
+        {"two processes accepting on one replier both get a request", fun two_accepts/0},
+        {"a request that times out leaves the runtime able to shut down", fun request_timeout/0},
+        {"dropping a replier ends another process's accept with closed", fun drop_ends_accept/0},
+        {"a replier its process left without drop is released", fun garbage_collected/0},
+        {"to_pem reads back with the same fingerprint", fun to_pem_reads_back/0},
+        {"the certificates are the identity's key", fun certificates_are_the_key/0},
+        {"generate_for names the certificate", fun generate_for_names/0},
+        {"identity_from takes ssl's in-memory options", fun identity_from_memory/0},
+        {"identity_from refuses what it cannot honour", fun identity_from_refuses/0},
+        {"anchors take PEM and DER", fun anchors_and_terms/0},
+        {"without weida_native_full the NIF opens weida's own libweida", fun own_library/0},
+        {"runtime options take their keys and refuse any other", fun runtime_options/0}
+    ]).
 
 %% docs/c/README.md R9: the 24 variants and the ABI's own five codes.
 r9() ->
@@ -87,6 +85,26 @@ zero_workers() ->
         {error, #{code := runtime, message := <<_/binary>>}},
         weida:runtime_owned(#{worker_threads => 0})
     ).
+
+runtime_options() ->
+    ?assertError(badarg, weida:runtime_owned(#{worker_thread => 1})),
+    ?assertError(badarg, weida:runtime_owned(#{worker_threads => -1})),
+    ?assertError(badarg, weida:runtime_owned(#{shutdown_timeout_ms => infinity})),
+    ?assertError(badarg, weida:runtime_owned([{worker_threads, 1}])),
+    {ok, Runtime} = weida:runtime_owned(#{worker_threads => 1, shutdown_timeout_ms => 100}),
+    ?assertEqual(ok, weida:runtime_shutdown(Runtime, infinity)).
+
+own_library() ->
+    % The NIF's load loads the application weida for its version.
+    Version = weida:version(),
+    {ok, Vsn} = application:get_key(weida, vsn),
+    ?assertEqual(list_to_binary(Vsn), Version),
+    Own = filename:join([
+        weida_core_loader:priv_dir(weida),
+        weida_core_loader:platform(),
+        weida_core_loader:library_file("weida")
+    ]),
+    ?assertEqual(list_to_binary(Own), weida:library_path()).
 
 malformed_pin() ->
     {ok, Trust} = weida:trust_new(),
@@ -370,32 +388,17 @@ request_quietly(Requester, Body) ->
     end).
 
 async(Fun) ->
-    {_, Ref} = spawn_async(Fun),
-    Ref.
+    weida_testing:async(Fun).
 
 spawn_async(Fun) ->
-    Parent = self(),
-    Ref = make_ref(),
-    Pid = spawn_link(fun() -> Parent ! {Ref, Fun()} end),
-    {Pid, Ref}.
+    weida_testing:spawn_async(Fun).
 
 await(Ref) ->
-    receive
-        {Ref, Value} -> Value
-    end.
+    weida_testing:await("a process of the test", Ref).
 
-%% Until Pid waits in weida's `receive` for a descriptor.
+%% Until Pid waits in weida_core's `receive` for a descriptor.
 until_waiting(Pid) ->
-    case erlang:process_info(Pid, [current_function, status]) of
-        [{current_function, {weida, wait_ready, 3}}, {status, waiting}] ->
-            ok;
-        _ ->
-            erlang:yield(),
-            until_waiting(Pid)
-    end.
+    weida_testing:until_waiting(Pid).
 
 until_dead(Pid) ->
-    Monitor = erlang:monitor(process, Pid),
-    receive
-        {'DOWN', Monitor, process, Pid, _} -> ok
-    end.
+    weida_testing:until_dead(Pid).

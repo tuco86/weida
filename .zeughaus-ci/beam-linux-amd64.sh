@@ -6,27 +6,17 @@
 # timeout_minutes = 30
 # ///
 # weida for Erlang and Elixir (docs/decisions/0046, docs/libraries/weida-beam.md):
-# the image's C compiler builds the C smoke program and the NIF against the
-# libweida c-abi-linux-amd64 handed on; rebar3 runs the EUnit unit tests and
-# Elixir the in-process smoke. The nightly and a release tag also run the
-# QUIC tests and the QUIC smoke.
+# the image's C compiler builds the C smoke program, and beam_check every
+# application of crates/beam (crates/beam/shared/check.sh, by the application
+# contract of crates/beam/shared/README.md) from the eight libraries
+# c-abi-linux-amd64 handed on: each application's NIF and libraries in
+# priv/linux-amd64/, its EUnit unit tier and its in-process Elixir smoke; the
+# nightly and a release tag also its integration tier, its full smoke, the
+# application as its package in a fresh directory, and the combination. The
+# job hands each application's priv/linux-amd64/ on as
+# beam/<app>/priv/linux-amd64/.
 set -eu
 . "$CI_WORKSPACE/.zeughaus-ci/build.sh"
 
-step erl -noshell -eval 'io:format("~s~n",[erlang:system_info(otp_release)]),halt().'
-step elixir --version
-step rebar3 version
-step cc --version
 smoke_libweida
-
-cd crates/beam/weida
-WEIDA_LIB_DIR="$(libweida_input)/lib"
-export WEIDA_LIB_DIR
-case $(tier) in
-    ci) step rebar3 eunit; transports="inproc quic" ;;
-    *) step rebar3 eunit --module=weida_tests; transports=inproc ;;
-esac
-step rebar3 compile
-for transport in $transports; do
-    step elixir -pa _build/default/lib/weida/ebin smoke.exs "$transport"
-done
+beam_check "$(libweida_input)/lib"
