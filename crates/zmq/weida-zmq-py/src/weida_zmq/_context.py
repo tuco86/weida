@@ -23,6 +23,7 @@ from weida_zmq._handle import Handle
 from weida_zmq._native import ffi, lib
 from weida_zmq._ops import Op, Spec
 from weida_zmq._options import ContextOptions
+from weida_zmq._wait import held
 
 SHUTDOWN = Spec("weida_zmq_context_shutdown_op", "weida_zmq_context_shutdown", ("uint64_t *",))
 
@@ -114,27 +115,27 @@ class ContextBase(Handle):
     @property
     def max_sockets(self) -> int:
         """`ZMQ_MAX_SOCKETS`: how many sockets this context may hold at once."""
-        return lib.weida_zmq_context_max_sockets(self._p())
+        return held(lib.weida_zmq_context_max_sockets, self)
 
     @property
     def worker_threads(self) -> int:
         """The reactor's worker threads, which replace `ZMQ_IO_THREADS`."""
-        return lib.weida_zmq_context_worker_threads(self._p())
+        return held(lib.weida_zmq_context_worker_threads, self)
 
     @property
     def close_budget(self) -> float:
         """`ZMQ_LINGER` as a finite budget, in seconds."""
-        return lib.weida_zmq_context_close_budget_ms(self._p()) / 1000
+        return held(lib.weida_zmq_context_close_budget_ms, self) / 1000
 
     @property
     def socket_count(self) -> int:
         """Sockets currently open on this context."""
-        return lib.weida_zmq_context_socket_count(self._p())
+        return held(lib.weida_zmq_context_socket_count, self)
 
     @property
     def terminated(self) -> bool:
         """Whether `shutdown` has begun."""
-        return bool(lib.weida_zmq_context_is_terminated(self._p()))
+        return bool(held(lib.weida_zmq_context_is_terminated, self))
 
     def _shutdown_op(self) -> Op:
         """`zmq_ctx_term` with a bound: admits no further socket, then waits
@@ -142,11 +143,11 @@ class ContextBase(Handle):
         started on a clone of the handle, which the C call consumes, so the
         context object stays usable for what still works."""
         clone = ffi.new("weida_zmq_context **")
-        check(lib.weida_zmq_context_clone(self._p(), clone))
+        check(held(lib.weida_zmq_context_clone, self, clone))
         return Op.start(SHUTDOWN, clone[0])
 
     def __repr__(self) -> str:
-        if self._ptr is None:
+        if self._pointer_closed:
             return f"<weida_zmq.{self._surface()}Context dropped>"
         ending = " terminated" if self.terminated else ""
         return f"<weida_zmq.{self._surface()}Context sockets={self.socket_count} max_sockets={self.max_sockets}{ending}>"

@@ -15,7 +15,7 @@ from typing import Any, Deque, Optional
 from weida_amqp._handle import Handle
 from weida_amqp._native import ffi, lib
 from weida_amqp._values import Delivery
-from weida_amqp._wait import call_sync, in_thread, proactor
+from weida_amqp._wait import call_sync, held, in_thread, proactor
 
 
 class DeliveryStream(Handle):
@@ -42,8 +42,7 @@ class DeliveryStream(Handle):
 
     def _delivery_attempt(self):
         out = ffi.new("weida_amqp_delivery **")
-        ptr = self._p()
-        return out, (lambda ms: lib.weida_amqp_link_next_delivery(ptr, ms, out))
+        return out, (lambda ms: held(lib.weida_amqp_link_next_delivery, self, ms, out))
 
     def _next(self, timeout: Optional[float]) -> Optional[Delivery]:
         """The next delivery, blocking for at most `timeout` seconds (`None`

@@ -247,3 +247,9 @@ def check(rc: int) -> int:
     if rc < 0:
         raise error(rc)
     return rc
+
+
+def closed() -> Closed:
+    """The refusal of a call on an object that was dropped, raised without
+    calling C (`_wait.Owner`)."""
+    return Closed("the object was dropped")

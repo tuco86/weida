@@ -48,7 +48,7 @@ from weida._values import (
     _with_terms,
     _with_transfer_meta,
 )
-from weida._wait import Waiters, call_async, call_sync
+from weida._wait import Owner, Waiters, call_async, call_sync, held
 
 _U64_MAX = 2**64 - 1
 _I64_MAX = 2**63 - 1
@@ -84,38 +84,34 @@ def _op_sync(op, wait: Callable, drop: Callable, timeout: Optional[float], out_t
     """Waits for an op's result and drops the op, which cancels it when it
     did not finish. `out_type` is `None`, a C pointer type, or a tuple of
     them (one value per out-parameter)."""
+    owner = Owner(op, drop)
     try:
         outs = _new_outs(out_type)
-        call_sync(lambda ms: wait(op, ms, *outs), timeout)
+        call_sync(lambda ms: held(wait, owner, ms, *outs), timeout)
         return _results(out_type, outs)
     finally:
-        drop(op)
+        owner._drop_pointer()
 
 
 async def _op_async(op, wait: Callable, fd_of: Callable, drop: Callable, out_type=None):
     """`_op_sync` on the running loop, through the op's descriptor.
     `out_type` is `None`, a C pointer type, or a tuple of them (one value
     per out-parameter)."""
-    dropped = []
-
-    def drop_once() -> None:
-        if not dropped:
-            dropped.append(True)
-            drop(op)
+    owner = Owner(op, drop)
 
     def fileno() -> int:
         fd = ffi.new("int64_t *")
-        check(fd_of(op, fd))
+        check(held(fd_of, owner, fd))
         return fd[0]
 
     waiters = Waiters(fileno)
     try:
         outs = _new_outs(out_type)
-        await call_async(waiters, lambda ms: wait(op, ms, *outs), drop_once)
+        await call_async(waiters, lambda ms: held(wait, owner, ms, *outs), owner._drop_pointer)
         return _results(out_type, outs)
     finally:
         waiters.close()
-        drop_once()
+        owner._drop_pointer()
 
 
 def _deadline_ms(deadline) -> int:
@@ -182,65 +178,65 @@ class Runtime(_Handle):
 
     def listener(self) -> "Listener":
         out = ffi.new("weida_listener **")
-        check(lib.weida_runtime_listener(self._p(), out))
+        check(held(lib.weida_runtime_listener, self, out))
         return self._Listener(out[0], lib.weida_listener_drop, self)
 
     def requester(self, tls: ClientTls) -> "Requester":
         out = ffi.new("weida_requester **")
-        check(lib.weida_runtime_requester(self._p(), tls._p(), out))
+        check(held(lib.weida_runtime_requester, self, tls, out))
         return self._Requester(out[0], lib.weida_requester_drop, self)
 
     def pusher(self, tls: ClientTls) -> "Pusher":
         out = ffi.new("weida_pusher **")
-        check(lib.weida_runtime_pusher(self._p(), tls._p(), out))
+        check(held(lib.weida_runtime_pusher, self, tls, out))
         return self._Pusher(out[0], lib.weida_pusher_drop, self)
 
     def subscriber(self, tls: ClientTls) -> "Subscriber":
         out = ffi.new("weida_subscriber **")
-        check(lib.weida_runtime_subscriber(self._p(), tls._p(), out))
+        check(held(lib.weida_runtime_subscriber, self, tls, out))
         return self._Subscriber(out[0], lib.weida_subscriber_drop, self)
 
     def pair(self, tls: ClientTls) -> "Paired":
         """A dialling pair: it dials its one peer on `tls`'s terms."""
         out = ffi.new("weida_paired **")
-        check(lib.weida_runtime_pair(self._p(), tls._p(), out))
+        check(held(lib.weida_runtime_pair, self, tls, out))
         return self._Paired(out[0], lib.weida_paired_drop, self)
 
     def surveyor(self, tls: ClientTls) -> "Surveyor":
         """A surveyor: it dials respondents on `tls`'s terms."""
         out = ffi.new("weida_surveyor **")
-        check(lib.weida_runtime_surveyor(self._p(), tls._p(), out))
+        check(held(lib.weida_runtime_surveyor, self, tls, out))
         return self._Surveyor(out[0], lib.weida_surveyor_drop, self)
 
     def dish(self, tls: ClientTls) -> "Dish":
         """A dish: it dials radios on `tls`'s terms."""
         out = ffi.new("weida_dish **")
-        check(lib.weida_runtime_dish(self._p(), tls._p(), out))
+        check(held(lib.weida_runtime_dish, self, tls, out))
         return self._Dish(out[0], lib.weida_dish_drop, self)
 
     def peer(self, tls: ClientTls) -> "Peer":
         """A raw peer: it dials on `tls`'s terms and opens datagram flows to
         the peers it dialled, round-robin."""
         out = ffi.new("weida_peer **")
-        check(lib.weida_runtime_peer(self._p(), tls._p(), out))
+        check(held(lib.weida_runtime_peer, self, tls, out))
         return self._Peer(out[0], lib.weida_peer_drop, self)
 
     def swarm(self, tls: ClientTls) -> "Swarm":
         """A swarm: it dials seeders on `tls`'s terms and fetches blobs from
         every seeder it connected."""
         out = ffi.new("weida_swarm **")
-        check(lib.weida_runtime_swarm(self._p(), tls._p(), out))
+        check(held(lib.weida_runtime_swarm, self, tls, out))
         return self._Swarm(out[0], lib.weida_swarm_drop, self)
 
     def suppressed_duplicates(self) -> int:
         """Duplicates discarded inside a negotiated deduplication window; 0
         without deduplication."""
-        return lib.weida_runtime_suppressed_duplicates(self._p())
+        return held(lib.weida_runtime_suppressed_duplicates, self)
 
     def expired_transfers(self) -> int:
         """Outgoing transfers reset because their deadline passed, counted
         apart from a cancel."""
-        return lib.weida_runtime_expired_transfers(self._p())
+        return held(lib.weida_runtime_expired_transfers, self)
 
     def _start_shutdown(self):
         return _start(lib.weida_runtime_shutdown, "weida_runtime_shutdown_op", self._consume())
@@ -279,12 +275,13 @@ class Listener(_Handle):
     """Where a runtime serves."""
 
     def _start_bind_quic(self, addr: str, tls: ServerTls):
-        return _start(
+        return held(
+            _start,
             lib.weida_listener_bind_quic,
             "weida_listener_bind_quic_op",
-            self._p(),
+            self,
             addr.encode(),
-            tls._p(),
+            tls,
         )
 
     def _binding(self, ptr) -> "Binding":
@@ -305,7 +302,7 @@ class Listener(_Handle):
     def bind_inproc(self, bus: str) -> "LocalBinding":
         """Answers on the in-process bus `bus`."""
         out = ffi.new("weida_local_binding **")
-        check(lib.weida_listener_bind_inproc(self._p(), bus.encode(), out))
+        check(held(lib.weida_listener_bind_inproc, self, bus.encode(), out))
         return LocalBinding(out[0], lib.weida_local_binding_drop, self)
 
     def bind_unix(self, path) -> "UnixBinding":
@@ -319,7 +316,7 @@ class Listener(_Handle):
         at it that is not a socket, `InvalidArgument` for a path that is not
         UTF-8, and `Unsupported` on Windows."""
         out = ffi.new("weida_unix_binding **")
-        check(lib.weida_listener_bind_unix(self._p(), _fspath(path), out))
+        check(held(lib.weida_listener_bind_unix, self, _fspath(path), out))
         return UnixBinding(out[0], lib.weida_unix_binding_drop, self)
 
     def bind_pipe(self, name: str) -> "PipeBinding":
@@ -329,26 +326,26 @@ class Listener(_Handle):
         `InvalidAddress` for an invalid name or one that exists already, `Io`,
         and `Unsupported` off Windows."""
         out = ffi.new("weida_pipe_binding **")
-        check(lib.weida_listener_bind_pipe(self._p(), name.encode(), out))
+        check(held(lib.weida_listener_bind_pipe, self, name.encode(), out))
         return PipeBinding(out[0], lib.weida_pipe_binding_drop, self)
 
     def replier(self, path: str) -> "Replier":
         """Registers a replier at the endpoint path `path`."""
         out = ffi.new("weida_replier **")
-        check(lib.weida_listener_replier(self._p(), path.encode(), out))
+        check(held(lib.weida_listener_replier, self, path.encode(), out))
         return self._Replier(out[0], lib.weida_replier_drop, self)
 
     def puller(self, path: str) -> "Puller":
         """Registers a puller at the endpoint path `path`."""
         out = ffi.new("weida_puller **")
-        check(lib.weida_listener_puller(self._p(), path.encode(), out))
+        check(held(lib.weida_listener_puller, self, path.encode(), out))
         return self._Puller(out[0], lib.weida_puller_drop, self)
 
     def publisher(self, path: str) -> "Publisher":
         """Registers a publisher at the endpoint path `path`; a dropped
         publisher leaves its path registered."""
         out = ffi.new("weida_publisher **")
-        check(lib.weida_listener_publisher(self._p(), path.encode(), out))
+        check(held(lib.weida_listener_publisher, self, path.encode(), out))
         return self._Publisher(out[0], lib.weida_publisher_drop, self)
 
     def pair(self, path: str) -> "Paired":
@@ -356,14 +353,14 @@ class Listener(_Handle):
         dialled, and its first send or open waits until its peer has sent. A
         dropped pair leaves its path registered."""
         out = ffi.new("weida_paired **")
-        check(lib.weida_listener_pair(self._p(), path.encode(), out))
+        check(held(lib.weida_listener_pair, self, path.encode(), out))
         return self._Paired(out[0], lib.weida_paired_drop, self)
 
     def respondent(self, path: str) -> "Respondent":
         """Registers a respondent at the endpoint path `path`; a dropped
         respondent leaves its path registered."""
         out = ffi.new("weida_respondent **")
-        check(lib.weida_listener_respondent(self._p(), path.encode(), out))
+        check(held(lib.weida_listener_respondent, self, path.encode(), out))
         return self._Respondent(out[0], lib.weida_respondent_drop, self)
 
     def bus(self, path: str, tls: ClientTls) -> "BusMember":
@@ -371,14 +368,14 @@ class Listener(_Handle):
         other members on `tls`'s terms; a dropped member leaves its path
         registered."""
         out = ffi.new("weida_bus_member **")
-        check(lib.weida_listener_bus(self._p(), path.encode(), tls._p(), out))
+        check(held(lib.weida_listener_bus, self, path.encode(), tls, out))
         return self._BusMember(out[0], lib.weida_bus_member_drop, self)
 
     def radio(self, path: str) -> "Radio":
         """Registers a radio at the endpoint path `path`; dropping the radio
         releases the path."""
         out = ffi.new("weida_radio **")
-        check(lib.weida_listener_radio(self._p(), path.encode(), out))
+        check(held(lib.weida_listener_radio, self, path.encode(), out))
         return Radio(out[0], lib.weida_radio_drop, self)
 
     def acceptor(self, path: str) -> "Acceptor":
@@ -386,7 +383,7 @@ class Listener(_Handle):
         both stream kinds and flows on the path, tagged. A dropped acceptor
         leaves its path registered."""
         out = ffi.new("weida_acceptor **")
-        check(lib.weida_listener_acceptor(self._p(), path.encode(), out))
+        check(held(lib.weida_listener_acceptor, self, path.encode(), out))
         return self._Acceptor(out[0], lib.weida_acceptor_drop, self)
 
     def seeder(self, path: str) -> "Seeder":
@@ -394,7 +391,7 @@ class Listener(_Handle):
         blob arrives at `accept` as a `SeedSession`. Raises
         `InvalidEndpointPath` or `AlreadyRegistered`."""
         out = ffi.new("weida_seeder **")
-        check(lib.weida_listener_seeder(self._p(), path.encode(), out))
+        check(held(lib.weida_listener_seeder, self, path.encode(), out))
         return self._Seeder(out[0], lib.weida_seeder_drop, self)
 
     def _start_bind_quic_socket(self, socket: int, tls: ServerTls):
@@ -404,12 +401,13 @@ class Listener(_Handle):
             raise TypeError("socket is a descriptor number (an int)")
         if socket < 0 or socket > _I64_MAX:
             raise ValueError("socket must be a descriptor number from 0 to 2**63 - 1")
-        return _start(
+        return held(
+            _start,
             lib.weida_listener_bind_quic_socket,
             "weida_listener_bind_quic_socket_op",
-            self._p(),
+            self,
             socket,
-            tls._p(),
+            tls,
         )
 
     def bind_quic_socket(self, socket: int, tls: ServerTls, timeout: Optional[float] = None) -> "Binding":
@@ -429,13 +427,14 @@ class Listener(_Handle):
         return self._binding(ptr)
 
     def _start_bind_relay(self, relay: str, via: ClientTls, tls: ServerTls):
-        return _start(
+        return held(
+            _start,
             lib.weida_listener_bind_relay,
             "weida_listener_bind_relay_op",
-            self._p(),
+            self,
             relay.encode(),
-            via._p(),
-            tls._p(),
+            via,
+            tls,
         )
 
     def bind_relay(
@@ -464,7 +463,7 @@ class Listener(_Handle):
         registrations and tunnels arrive at `Relay.accept()`. Raises
         `AlreadyRegistered` on a second call."""
         out = ffi.new("weida_relay **")
-        check(lib.weida_listener_relay(self._p(), out))
+        check(held(lib.weida_listener_relay, self, out))
         return self._Relay(out[0], lib.weida_relay_drop, self)
 
 
@@ -475,10 +474,10 @@ class Binding(_Handle):
     shutdown."""
 
     def local_addr(self) -> str:
-        return _text(lib.weida_binding_local_addr, self._p())
+        return held(_text, lib.weida_binding_local_addr, self)
 
     def _start_close(self):
-        return _start(lib.weida_binding_close, "weida_binding_close_op", self._p())
+        return held(_start, lib.weida_binding_close, "weida_binding_close_op", self)
 
     def close(self, timeout: Optional[float] = None) -> None:
         """Stops accepting and closes the binding's connections with
@@ -510,10 +509,10 @@ class Binding(_Handle):
         )
         return self._handoff(ptr)
 
-    def _start_take_over(self, held):
-        data = ffi.from_buffer("uint8_t[]", held)
-        return _start(
-            lib.weida_binding_take_over, "weida_binding_take_over_op", self._p(), data, len(data)
+    def _start_take_over(self, packets):
+        data = ffi.from_buffer("uint8_t[]", packets)
+        return held(
+            _start, lib.weida_binding_take_over, "weida_binding_take_over_op", self, data, len(data)
         )
 
     def take_over(self, held, timeout: Optional[float] = None) -> int:
@@ -537,7 +536,7 @@ class Binding(_Handle):
         peer redials under its own policy. Malformed text raises
         `InvalidFingerprint`."""
         out = ffi.new("size_t *")
-        check(lib.weida_binding_disconnect(self._p(), fingerprint.encode(), out))
+        check(held(lib.weida_binding_disconnect, self, fingerprint.encode(), out))
         return out[0]
 
     def relay_events(self) -> Optional["PeerEvents"]:
@@ -545,7 +544,7 @@ class Binding(_Handle):
         `None` for a binding that is not relayed or whose registration
         ended."""
         out = ffi.new("weida_peer_events **")
-        if check(lib.weida_binding_relay_events(self._p(), out)) == 0:
+        if check(held(lib.weida_binding_relay_events, self, out)) == 0:
             return None
         # No parent, as Requester.events: the queue ends with the
         # registration, not with this handle.
@@ -556,7 +555,7 @@ class LocalBinding(_Handle):
     """An in-process binding; dropping it frees the bus name."""
 
     def bus(self) -> str:
-        return _text(lib.weida_local_binding_bus, self._p())
+        return held(_text, lib.weida_local_binding_bus, self)
 
 
 class UnixBinding(_Handle):
@@ -564,7 +563,7 @@ class UnixBinding(_Handle):
     socket file."""
 
     def path(self) -> str:
-        return _text(lib.weida_unix_binding_path, self._p())
+        return held(_text, lib.weida_unix_binding_path, self)
 
 
 class PipeBinding(_Handle):
@@ -572,7 +571,7 @@ class PipeBinding(_Handle):
     the name."""
 
     def name(self) -> str:
-        return _text(lib.weida_pipe_binding_name, self._p())
+        return held(_text, lib.weida_pipe_binding_name, self)
 
 
 class Handoff(_Handle):
@@ -582,18 +581,18 @@ class Handoff(_Handle):
 
     def held(self) -> int:
         """How many close packets are held."""
-        return lib.weida_handoff_held(self._p())
+        return held(lib.weida_handoff_held, self)
 
     def local_addr(self) -> str:
         """The address the socket is bound to."""
-        return _text(lib.weida_handoff_local_addr, self._p())
+        return held(_text, lib.weida_handoff_local_addr, self)
 
     def take_socket(self) -> int:
         """The socket's descriptor (on Windows its SOCKET), the caller's from
         then on, e.g. for `socket.socket(fileno=...)` or a successor's
         `Listener.bind_quic_socket`. Once; a second call raises `Closed`."""
         out = ffi.new("int64_t *")
-        check(lib.weida_handoff_take_socket(self._p(), out))
+        check(held(lib.weida_handoff_take_socket, self, out))
         return out[0]
 
     # Last: a `bytes` annotation below this line would name the method.
@@ -601,7 +600,7 @@ class Handoff(_Handle):
         """A copy of the held packets, for the successor's
         `Binding.take_over`."""
         length = ffi.new("size_t *")
-        ptr = lib.weida_handoff_bytes(self._p(), length)
+        ptr = held(lib.weida_handoff_bytes, self, length)
         if length[0] == 0:
             return b""
         return ffi.buffer(ptr, length[0])[:]
@@ -611,22 +610,23 @@ class Requester(_Handle):
     """The requesting half of Req/Rep."""
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_requester_connect, "weida_requester_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_requester_connect, "weida_requester_connect_op", self, url.encode())
 
     def _start_request(self, body: bytes):
         data = ffi.from_buffer("uint8_t[]", body)
-        return _start(
-            lib.weida_requester_request, "weida_requester_request_op", self._p(), data, len(data)
+        return held(
+            _start, lib.weida_requester_request, "weida_requester_request_op", self, data, len(data)
         )
 
     def _start_request_with(self, meta: Optional[TransferMeta], body: bytes):
         data = ffi.from_buffer("uint8_t[]", body)
         return _with_transfer_meta(
             meta,
-            lambda h: _start(
+            lambda h: held(
+                _start,
                 lib.weida_requester_request_with,
                 "weida_requester_request_op",
-                self._p(),
+                self,
                 h,
                 data,
                 len(data),
@@ -636,7 +636,7 @@ class Requester(_Handle):
     def _start_open(self, meta: Optional[TransferMeta]):
         return _with_transfer_meta(
             meta,
-            lambda h: _start(lib.weida_requester_open, "weida_requester_open_op", self._p(), h),
+            lambda h: held(_start, lib.weida_requester_open, "weida_requester_open_op", self, h),
         )
 
     def _opened(self, ptrs) -> Tuple["OutgoingTransfer", "ReplyStream"]:
@@ -700,14 +700,14 @@ class Requester(_Handle):
         """One frozen record per live connection, in dial order; an address
         being redialled has none. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_requester_connection_stats(self._p(), out))
+        check(held(lib.weida_requester_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def events(self) -> "PeerEvents":
         """A new reader of this requester's peer events, from now on; each
         call is an independent reader."""
         out = ffi.new("weida_peer_events **")
-        check(lib.weida_requester_events(self._p(), out))
+        check(held(lib.weida_requester_events, self, out))
         # No parent: the events end once the requester is gone, which
         # holding it would prevent.
         return self._PeerEvents(out[0], lib.weida_peer_events_drop)
@@ -718,24 +718,24 @@ class Pusher(_Handle):
     to the next one, round-robin."""
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_pusher_connect, "weida_pusher_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_pusher_connect, "weida_pusher_connect_op", self, url.encode())
 
     def _start_open(self, meta: Optional[TransferMeta]):
         return _with_transfer_meta(
             meta,
-            lambda h: _start(lib.weida_pusher_open, "weida_pusher_open_op", self._p(), h),
+            lambda h: held(_start, lib.weida_pusher_open, "weida_pusher_open_op", self, h),
         )
 
     def _start_send(self, body):
         data = ffi.from_buffer("uint8_t[]", body)
-        return _start(lib.weida_pusher_send, "weida_pusher_send_op", self._p(), data, len(data))
+        return held(_start, lib.weida_pusher_send, "weida_pusher_send_op", self, data, len(data))
 
     def _start_send_with(self, meta: Optional[TransferMeta], body):
         data = ffi.from_buffer("uint8_t[]", body)
         return _with_transfer_meta(
             meta,
-            lambda h: _start(
-                lib.weida_pusher_send_with, "weida_pusher_send_op", self._p(), h, data, len(data)
+            lambda h: held(
+                _start, lib.weida_pusher_send_with, "weida_pusher_send_op", self, h, data, len(data)
             ),
         )
 
@@ -750,27 +750,27 @@ class Pusher(_Handle):
     def disconnect(self, url: str) -> bool:
         """Forgets a dialled address, closing its connection: whether it was
         dialled."""
-        return check(lib.weida_pusher_disconnect(self._p(), url.encode())) == 1
+        return check(held(lib.weida_pusher_disconnect, self, url.encode())) == 1
 
     def peer_count(self) -> int:
-        return lib.weida_pusher_peer_count(self._p())
+        return held(lib.weida_pusher_peer_count, self)
 
     def dropped(self) -> int:
         """The bodies the outbox discarded."""
-        return lib.weida_pusher_dropped(self._p())
+        return held(lib.weida_pusher_dropped, self)
 
     def connection_stats(self) -> Tuple[ConnectionStats, ...]:
         """One frozen record per live connection, in dial order; an address
         being redialled has none. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_pusher_connection_stats(self._p(), out))
+        check(held(lib.weida_pusher_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def events(self) -> "PeerEvents":
         """A new reader of this pusher's peer events, from now on; each call
         is an independent reader."""
         out = ffi.new("weida_peer_events **")
-        check(lib.weida_pusher_events(self._p(), out))
+        check(held(lib.weida_pusher_events, self, out))
         # No parent: the events end once the pusher is gone, which holding
         # it would prevent.
         return self._PeerEvents(out[0], lib.weida_peer_events_drop)
@@ -809,12 +809,11 @@ class Puller(_Handle):
     _fd_of = lib.weida_puller_fd
 
     def path(self) -> str:
-        return _text(lib.weida_puller_path, self._p())
+        return held(_text, lib.weida_puller_path, self)
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_incoming_transfer **")
-        return out, lambda ms: lib.weida_puller_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_puller_recv, self, ms, out)
 
     def _incoming(self, ptr) -> "IncomingTransfer":
         return self._IncomingTransfer(ptr, lib.weida_incoming_transfer_drop, self)
@@ -833,7 +832,7 @@ class Publisher(_Handle):
     message goes to every subscriber whose filter matches its topic."""
 
     def path(self) -> str:
-        return _text(lib.weida_publisher_path, self._p())
+        return held(_text, lib.weida_publisher_path, self)
 
     def publish(self, topic: str, payload) -> int:
         """Fans `payload` (any bytes-like) out to every matching subscriber
@@ -843,7 +842,7 @@ class Publisher(_Handle):
         `Limits.subscriber_buffer_bytes` or a topic above 256 bytes."""
         data = ffi.from_buffer("uint8_t[]", payload)
         out = ffi.new("size_t *")
-        check(lib.weida_publisher_publish(self._p(), topic.encode(), data, len(data), out))
+        check(held(lib.weida_publisher_publish, self, topic.encode(), data, len(data), out))
         return out[0]
 
     def publish_with_trace(self, topic: str, payload, trace: str) -> int:
@@ -852,8 +851,8 @@ class Publisher(_Handle):
         data = ffi.from_buffer("uint8_t[]", payload)
         out = ffi.new("size_t *")
         check(
-            lib.weida_publisher_publish_with_trace(
-                self._p(), topic.encode(), data, len(data), trace.encode(), out
+            held(
+                lib.weida_publisher_publish_with_trace, self, topic.encode(), data, len(data), trace.encode(), out
             )
         )
         return out[0]
@@ -864,31 +863,31 @@ class Publisher(_Handle):
     def open(self, topic: str) -> "FanOut":
         """A streamed publish on `topic` to the subscribers matched now."""
         out = ffi.new("weida_fan_out **")
-        check(lib.weida_publisher_open(self._p(), topic.encode(), out))
+        check(held(lib.weida_publisher_open, self, topic.encode(), out))
         return self._fan_out(out[0])
 
     def open_with_trace(self, topic: str, trace: str) -> "FanOut":
         """`open` carrying the W3C traceparent `trace`; a malformed one
         raises `InvalidArgument`."""
         out = ffi.new("weida_fan_out **")
-        check(lib.weida_publisher_open_with_trace(self._p(), topic.encode(), trace.encode(), out))
+        check(held(lib.weida_publisher_open_with_trace, self, topic.encode(), trace.encode(), out))
         return self._fan_out(out[0])
 
     def subscriber_count(self) -> int:
-        return lib.weida_publisher_subscriber_count(self._p())
+        return held(lib.weida_publisher_subscriber_count, self)
 
     def filter_count(self) -> int:
-        return lib.weida_publisher_filter_count(self._p())
+        return held(lib.weida_publisher_filter_count, self)
 
     def dropped(self) -> int:
         """The copies lost over every topic and cause."""
-        return lib.weida_publisher_dropped(self._p())
+        return held(lib.weida_publisher_dropped, self)
 
     def dropped_on(self, topic: str) -> Optional[TopicDrops]:
         """What was dropped on `topic`, a frozen record, or `None` when
         nothing was."""
         out = ffi.new("weida_topic_drops **")
-        check(lib.weida_publisher_dropped_on(self._p(), topic.encode(), out))
+        check(held(lib.weida_publisher_dropped_on, self, topic.encode(), out))
         records = _take_topic_drops(out[0])
         return records[0] if records else None
 
@@ -896,7 +895,7 @@ class Publisher(_Handle):
         """One frozen record per topic that lost a copy, at most
         `Limits.max_sequence_scopes` topics."""
         out = ffi.new("weida_topic_drops **")
-        check(lib.weida_publisher_drops(self._p(), out))
+        check(held(lib.weida_publisher_drops, self, out))
         return _take_topic_drops(out[0])
 
 
@@ -907,12 +906,12 @@ class FanOut(_Handle):
     whole one."""
 
     def topic(self) -> str:
-        return _text(lib.weida_fan_out_topic, self._p())
+        return held(_text, lib.weida_fan_out_topic, self)
 
     def subscribers(self) -> int:
         """The subscribers still receiving."""
         out = ffi.new("size_t *")
-        check(lib.weida_fan_out_subscribers(self._p(), out))
+        check(held(lib.weida_fan_out_subscribers, self, out))
         return out[0]
 
     def _start_write_within(self, chunk, limit: float):
@@ -920,10 +919,11 @@ class FanOut(_Handle):
         if ms > _U64_MAX:
             raise ValueError("limit must be below 2**64 milliseconds")
         data = ffi.from_buffer("uint8_t[]", chunk)
-        return _start(
+        return held(
+            _start,
             lib.weida_fan_out_write_within,
             "weida_fan_out_write_within_op",
-            self._p(),
+            self,
             data,
             len(data),
             ms,
@@ -951,7 +951,7 @@ class FanOut(_Handle):
         now loses the transfer. Returns the subscribers left."""
         data = ffi.from_buffer("uint8_t[]", chunk)
         out = ffi.new("size_t *")
-        check(lib.weida_fan_out_write_now(self._p(), data, len(data), out))
+        check(held(lib.weida_fan_out_write_now, self, data, len(data), out))
         return out[0]
 
     def finish(self) -> int:
@@ -971,23 +971,23 @@ class Subscriber(_Handle):
     _fd_of = lib.weida_subscriber_fd
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_subscriber_connect, "weida_subscriber_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_subscriber_connect, "weida_subscriber_connect_op", self, url.encode())
 
     def _start_subscribe(self, filter: str):
-        return _start(
-            lib.weida_subscriber_subscribe, "weida_subscriber_subscribe_op", self._p(), filter.encode()
+        return held(
+            _start, lib.weida_subscriber_subscribe, "weida_subscriber_subscribe_op", self, filter.encode()
         )
 
     def _start_unsubscribe(self, filter: str):
-        return _start(
-            lib.weida_subscriber_unsubscribe, "weida_subscriber_unsubscribe_op", self._p(), filter.encode()
+        return held(
+            _start, lib.weida_subscriber_unsubscribe, "weida_subscriber_unsubscribe_op", self, filter.encode()
         )
 
     def _start_grant(self, filter: str, limit: int):
         n = _count("limit", limit)
         if n > _U64_MAX:
             raise ValueError("limit must be below 2**64")
-        return _start(lib.weida_subscriber_grant, "weida_subscriber_grant_op", self._p(), filter.encode(), n)
+        return held(_start, lib.weida_subscriber_grant, "weida_subscriber_grant_op", self, filter.encode(), n)
 
     def connect(self, url: str, timeout: Optional[float] = None) -> None:
         """Dials `url` and subscribes there to every filter registered so
@@ -1021,34 +1021,33 @@ class Subscriber(_Handle):
     def disconnect(self, url: str) -> bool:
         """Forgets a dialled address, closing its connection: whether it was
         dialled."""
-        return check(lib.weida_subscriber_disconnect(self._p(), url.encode())) == 1
+        return check(held(lib.weida_subscriber_disconnect, self, url.encode())) == 1
 
     def peer_count(self) -> int:
-        return lib.weida_subscriber_peer_count(self._p())
+        return held(lib.weida_subscriber_peer_count, self)
 
     def filter_count(self) -> int:
-        return lib.weida_subscriber_filter_count(self._p())
+        return held(lib.weida_subscriber_filter_count, self)
 
     def connection_stats(self) -> Tuple[ConnectionStats, ...]:
         """One frozen record per live connection, in dial order; an address
         being redialled has none. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_subscriber_connection_stats(self._p(), out))
+        check(held(lib.weida_subscriber_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def events(self) -> "PeerEvents":
         """A new reader of this subscriber's peer events, from now on; each
         call is an independent reader."""
         out = ffi.new("weida_peer_events **")
-        check(lib.weida_subscriber_events(self._p(), out))
+        check(held(lib.weida_subscriber_events, self, out))
         # No parent: the events end once the subscriber is gone, which
         # holding it would prevent.
         return self._PeerEvents(out[0], lib.weida_peer_events_drop)
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_incoming_transfer **")
-        return out, lambda ms: lib.weida_subscriber_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_subscriber_recv, self, ms, out)
 
     def _incoming(self, ptr) -> "IncomingTransfer":
         return self._IncomingTransfer(ptr, lib.weida_incoming_transfer_drop, self)
@@ -1070,24 +1069,24 @@ class Paired(_Handle):
     _fd_of = lib.weida_paired_fd
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_paired_connect, "weida_paired_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_paired_connect, "weida_paired_connect_op", self, url.encode())
 
     def _start_open(self, meta: Optional[TransferMeta]):
         return _with_transfer_meta(
             meta,
-            lambda h: _start(lib.weida_paired_open, "weida_paired_open_op", self._p(), h),
+            lambda h: held(_start, lib.weida_paired_open, "weida_paired_open_op", self, h),
         )
 
     def _start_send(self, body):
         data = ffi.from_buffer("uint8_t[]", body)
-        return _start(lib.weida_paired_send, "weida_paired_send_op", self._p(), data, len(data))
+        return held(_start, lib.weida_paired_send, "weida_paired_send_op", self, data, len(data))
 
     def _start_send_with(self, meta: Optional[TransferMeta], body):
         data = ffi.from_buffer("uint8_t[]", body)
         return _with_transfer_meta(
             meta,
-            lambda h: _start(
-                lib.weida_paired_send_with, "weida_paired_send_op", self._p(), h, data, len(data)
+            lambda h: held(
+                _start, lib.weida_paired_send_with, "weida_paired_send_op", self, h, data, len(data)
             ),
         )
 
@@ -1096,7 +1095,7 @@ class Paired(_Handle):
 
     def path(self) -> str:
         """The bound pair's path; `""` on a dialling pair."""
-        return _text(lib.weida_paired_path, self._p())
+        return held(_text, lib.weida_paired_path, self)
 
     def connect(self, url: str, timeout: Optional[float] = None) -> None:
         """Dials `url`, once: a pair has one peer, and the runtime redials it
@@ -1107,17 +1106,17 @@ class Paired(_Handle):
 
     def peer_count(self) -> int:
         """The connected peers, 0 or 1; 0 on a bound pair."""
-        return lib.weida_paired_peer_count(self._p())
+        return held(lib.weida_paired_peer_count, self)
 
     def dropped(self) -> int:
         """The bodies a dialling pair's outbox discarded."""
-        return lib.weida_paired_dropped(self._p())
+        return held(lib.weida_paired_dropped, self)
 
     def connection_stats(self) -> Tuple[ConnectionStats, ...]:
         """One frozen record per live connection, in dial order; an address
         being redialled has none, and so has a bound pair. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_paired_connection_stats(self._p(), out))
+        check(held(lib.weida_paired_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def events(self) -> Optional["PeerEvents"]:
@@ -1125,7 +1124,7 @@ class Paired(_Handle):
         `None` on a bound pair, which dials nothing; each call is an
         independent reader."""
         out = ffi.new("weida_peer_events **")
-        if check(lib.weida_paired_events(self._p(), out)) == 0:
+        if check(held(lib.weida_paired_events, self, out)) == 0:
             return None
         # No parent, as Pusher.events: the events end once the pair is gone,
         # which holding it would prevent.
@@ -1158,9 +1157,8 @@ class Paired(_Handle):
         _op_sync(op, lib.weida_paired_send_op_wait, lib.weida_paired_send_op_drop, timeout)
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_incoming_transfer **")
-        return out, lambda ms: lib.weida_paired_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_paired_recv, self, ms, out)
 
     def _incoming(self, ptr) -> "IncomingTransfer":
         return self._IncomingTransfer(ptr, lib.weida_incoming_transfer_drop, self)
@@ -1178,20 +1176,20 @@ class Surveyor(_Handle):
     them."""
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_surveyor_connect, "weida_surveyor_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_surveyor_connect, "weida_surveyor_connect_op", self, url.encode())
 
     def _start_survey(self, body, deadline: float):
         ms = _deadline_ms(deadline)
         data = ffi.from_buffer("uint8_t[]", body)
-        return _start(lib.weida_surveyor_survey, "weida_surveyor_survey_op", self._p(), data, len(data), ms)
+        return held(_start, lib.weida_surveyor_survey, "weida_surveyor_survey_op", self, data, len(data), ms)
 
     def _start_survey_with(self, meta: Optional[TransferMeta], body, deadline: float):
         ms = _deadline_ms(deadline)
         data = ffi.from_buffer("uint8_t[]", body)
         return _with_transfer_meta(
             meta,
-            lambda h: _start(
-                lib.weida_surveyor_survey_with, "weida_surveyor_survey_op", self._p(), h, data, len(data), ms
+            lambda h: held(
+                _start, lib.weida_surveyor_survey_with, "weida_surveyor_survey_op", self, h, data, len(data), ms
             ),
         )
 
@@ -1206,13 +1204,13 @@ class Surveyor(_Handle):
 
     def peer_count(self) -> int:
         """The connected respondents."""
-        return lib.weida_surveyor_peer_count(self._p())
+        return held(lib.weida_surveyor_peer_count, self)
 
     def connection_stats(self) -> Tuple[ConnectionStats, ...]:
         """One frozen record per live connection, in dial order; an address
         being redialled has none. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_surveyor_connection_stats(self._p(), out))
+        check(held(lib.weida_surveyor_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def survey(self, body, deadline: float, timeout: Optional[float] = None) -> "SurveyRun":
@@ -1255,9 +1253,8 @@ class SurveyRun(_Handle):
     _fd_of = lib.weida_survey_run_fd
 
     def _next_attempt(self, max_bytes: int):
-        handle = self._p()
         out = ffi.new("weida_survey_answer **")
-        return out, lambda ms: lib.weida_survey_run_next(handle, max_bytes, ms, out)
+        return out, lambda ms: held(lib.weida_survey_run_next, self, max_bytes, ms, out)
 
     @staticmethod
     def _answer(ptr) -> Optional[bytes]:
@@ -1285,11 +1282,11 @@ class SurveyRun(_Handle):
     def late(self) -> int:
         """The answers that arrived after the deadline, dropped and
         counted."""
-        return lib.weida_survey_run_late(self._p())
+        return held(lib.weida_survey_run_late, self)
 
     def respondents(self) -> int:
         """How many respondents were asked."""
-        return lib.weida_survey_run_respondents(self._p())
+        return held(lib.weida_survey_run_respondents, self)
 
 
 class Respondent(_Handle):
@@ -1298,12 +1295,11 @@ class Respondent(_Handle):
     _fd_of = lib.weida_respondent_fd
 
     def path(self) -> str:
-        return _text(lib.weida_respondent_path, self._p())
+        return held(_text, lib.weida_respondent_path, self)
 
     def _accept_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_incoming_request **")
-        return out, lambda ms: lib.weida_respondent_accept(handle, ms, out)
+        return out, lambda ms: held(lib.weida_respondent_accept, self, ms, out)
 
     def _request(self, ptr) -> "IncomingRequest":
         return self._IncomingRequest(ptr, lib.weida_incoming_request_drop, self)
@@ -1325,21 +1321,21 @@ class BusMember(_Handle):
     _fd_of = lib.weida_bus_member_fd
 
     def path(self) -> str:
-        return _text(lib.weida_bus_member_path, self._p())
+        return held(_text, lib.weida_bus_member_path, self)
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_bus_member_connect, "weida_bus_member_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_bus_member_connect, "weida_bus_member_connect_op", self, url.encode())
 
     def _start_send(self, body):
         data = ffi.from_buffer("uint8_t[]", body)
-        return _start(lib.weida_bus_member_send, "weida_bus_member_send_op", self._p(), data, len(data))
+        return held(_start, lib.weida_bus_member_send, "weida_bus_member_send_op", self, data, len(data))
 
     def _start_send_with(self, meta: Optional[TransferMeta], body):
         data = ffi.from_buffer("uint8_t[]", body)
         return _with_transfer_meta(
             meta,
-            lambda h: _start(
-                lib.weida_bus_member_send_with, "weida_bus_member_send_op", self._p(), h, data, len(data)
+            lambda h: held(
+                _start, lib.weida_bus_member_send_with, "weida_bus_member_send_op", self, h, data, len(data)
             ),
         )
 
@@ -1351,18 +1347,18 @@ class BusMember(_Handle):
 
     def peer_count(self) -> int:
         """The members this one joined."""
-        return lib.weida_bus_member_peer_count(self._p())
+        return held(lib.weida_bus_member_peer_count, self)
 
     def connection_stats(self) -> Tuple[ConnectionStats, ...]:
         """One frozen record per live connection, in dial order; an address
         being redialled has none. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_bus_member_connection_stats(self._p(), out))
+        check(held(lib.weida_bus_member_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def dropped(self) -> int:
         """The copies that never reached a member."""
-        return lib.weida_bus_member_dropped(self._p())
+        return held(lib.weida_bus_member_dropped, self)
 
     def send(self, body, timeout: Optional[float] = None) -> int:
         """Sends `body` (any bytes-like) to every member this one dialled;
@@ -1382,9 +1378,8 @@ class BusMember(_Handle):
         )
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_incoming_transfer **")
-        return out, lambda ms: lib.weida_bus_member_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_bus_member_recv, self, ms, out)
 
     def _incoming(self, ptr) -> "IncomingTransfer":
         return self._IncomingTransfer(ptr, lib.weida_incoming_transfer_drop, self)
@@ -1403,7 +1398,7 @@ class Radio(_Handle):
     layers and never waiting. Dropping it releases the path."""
 
     def path(self) -> str:
-        return _text(lib.weida_radio_path, self._p())
+        return held(_text, lib.weida_radio_path, self)
 
     def segment(
         self,
@@ -1425,7 +1420,7 @@ class Radio(_Handle):
         `LimitExceeded`."""
         out = ffi.new("weida_segment **")
         terms = _SegmentTerms(max_age=max_age, priority=priority, follows_upstream=follows_upstream)
-        _with_terms(terms, lambda t: check(lib.weida_radio_segment(self._p(), topic.encode(), t, out)))
+        _with_terms(terms, lambda t: check(held(lib.weida_radio_segment, self, topic.encode(), t, out)))
         return Segment(out[0], lib.weida_segment_drop, self)
 
     def datagram(self, topic: str, payload) -> int:
@@ -1434,29 +1429,29 @@ class Radio(_Handle):
         dish that carries no datagrams counts a `no_datagrams` drop."""
         data = ffi.from_buffer("uint8_t[]", payload)
         out = ffi.new("size_t *")
-        check(lib.weida_radio_datagram(self._p(), topic.encode(), data, len(data), out))
+        check(held(lib.weida_radio_datagram, self, topic.encode(), data, len(data), out))
         return out[0]
 
     def dish_count(self) -> int:
         """The dishes joined."""
-        return lib.weida_radio_dish_count(self._p())
+        return held(lib.weida_radio_dish_count, self)
 
     def dropped(self) -> int:
         """The copies dropped, over every topic and cause."""
-        return lib.weida_radio_dropped(self._p())
+        return held(lib.weida_radio_dropped, self)
 
     def dropped_on(self, topic: str) -> Optional[TopicDrops]:
         """What was dropped on `topic`, a frozen record, or `None` when
         nothing was."""
         out = ffi.new("weida_topic_drops **")
-        check(lib.weida_radio_dropped_on(self._p(), topic.encode(), out))
+        check(held(lib.weida_radio_dropped_on, self, topic.encode(), out))
         records = _take_topic_drops(out[0])
         return records[0] if records else None
 
     def drops(self) -> Tuple[TopicDrops, ...]:
         """One frozen record per topic that lost a copy."""
         out = ffi.new("weida_topic_drops **")
-        check(lib.weida_radio_drops(self._p(), out))
+        check(held(lib.weida_radio_drops, self, out))
         return _take_topic_drops(out[0])
 
     def evict(self, fingerprint: str, filter: str) -> int:
@@ -1464,14 +1459,14 @@ class Radio(_Handle):
         `fingerprint` (`sha256:` text) and frees their subscription slots;
         returns how many went. Malformed text raises `InvalidFingerprint`."""
         out = ffi.new("size_t *")
-        check(lib.weida_radio_evict(self._p(), fingerprint.encode(), filter.encode(), out))
+        check(held(lib.weida_radio_evict, self, fingerprint.encode(), filter.encode(), out))
         return out[0]
 
     def dish_drops(self) -> Tuple[DishDrops, ...]:
         """One frozen record per joined dish connection; a record goes when
         its connection closes."""
         out = ffi.new("weida_dish_drops **")
-        check(lib.weida_radio_dish_drops(self._p(), out))
+        check(held(lib.weida_radio_dish_drops, self, out))
         return _take_dish_drops(out[0])
 
 
@@ -1481,16 +1476,16 @@ class Segment(_Handle):
 
     def number(self) -> int:
         """Its number on its topic; the first is 0."""
-        return lib.weida_segment_number(self._p())
+        return held(lib.weida_segment_number, self)
 
     def topic(self) -> str:
-        return _text(lib.weida_segment_topic, self._p())
+        return held(_text, lib.weida_segment_topic, self)
 
     def write(self, chunk) -> int:
         """`write_layer(0, chunk)`."""
         data = ffi.from_buffer("uint8_t[]", chunk)
         out = ffi.new("size_t *")
-        check(lib.weida_segment_write(self._p(), data, len(data), out))
+        check(held(lib.weida_segment_write, self, data, len(data), out))
         return out[0]
 
     def write_layer(self, layer: int, chunk) -> int:
@@ -1503,13 +1498,13 @@ class Segment(_Handle):
         n = _count("layer", layer)
         data = ffi.from_buffer("uint8_t[]", chunk)
         out = ffi.new("size_t *")
-        check(lib.weida_segment_write_layer(self._p(), n, data, len(data), out))
+        check(held(lib.weida_segment_write_layer, self, n, data, len(data), out))
         return out[0]
 
     def finish_layer(self, layer: int) -> None:
         """Finishes `layer`; a layer of `MAX_SEGMENT_LAYERS` or above is
         ignored."""
-        check(lib.weida_segment_finish_layer(self._p(), _count("layer", layer)))
+        check(held(lib.weida_segment_finish_layer, self, _count("layer", layer)))
 
     def finish(self) -> int:
         """Finishes every open layer; returns how many copies still hold
@@ -1542,17 +1537,17 @@ class Dish(_Handle):
     _fd_of = lib.weida_dish_fd
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_dish_connect, "weida_dish_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_dish_connect, "weida_dish_connect_op", self, url.encode())
 
     def _start_join(self, filter: str, max_age: Optional[float], max_layer: Optional[int]):
         terms = _JoinTerms(max_age=max_age, max_layer=max_layer)
         return _with_terms(
             terms,
-            lambda t: _start(lib.weida_dish_join, "weida_dish_join_op", self._p(), filter.encode(), t),
+            lambda t: held(_start, lib.weida_dish_join, "weida_dish_join_op", self, filter.encode(), t),
         )
 
     def _start_leave(self, filter: str):
-        return _start(lib.weida_dish_leave, "weida_dish_leave_op", self._p(), filter.encode())
+        return held(_start, lib.weida_dish_leave, "weida_dish_leave_op", self, filter.encode())
 
     def connect(self, url: str, timeout: Optional[float] = None) -> None:
         """Dials the radio at `url` and joins there every filter joined so
@@ -1562,20 +1557,20 @@ class Dish(_Handle):
 
     def peer_count(self) -> int:
         """The connected radios."""
-        return lib.weida_dish_peer_count(self._p())
+        return held(lib.weida_dish_peer_count, self)
 
     def connection_stats(self) -> Tuple[ConnectionStats, ...]:
         """One frozen record per live connection, in dial order; an address
         being redialled has none. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_dish_connection_stats(self._p(), out))
+        check(held(lib.weida_dish_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def events(self) -> "PeerEvents":
         """A new reader of this dish's peer events, from now on; each call
         is an independent reader."""
         out = ffi.new("weida_peer_events **")
-        check(lib.weida_dish_events(self._p(), out))
+        check(held(lib.weida_dish_events, self, out))
         # No parent, as Pusher.events: the events end once the dish is gone,
         # which holding it would prevent.
         return self._PeerEvents(out[0], lib.weida_peer_events_drop)
@@ -1604,9 +1599,8 @@ class Dish(_Handle):
         _op_sync(op, lib.weida_dish_leave_op_wait, lib.weida_dish_leave_op_drop, timeout)
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_received **")
-        return out, lambda ms: lib.weida_dish_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_dish_recv, self, ms, out)
 
     def _received(self, ptr) -> Received:
         """Copies a `weida_received` out, taking a stream segment's
@@ -1645,11 +1639,11 @@ class Dish(_Handle):
     def stale(self) -> int:
         """Segments discarded because a newer one on their topic was already
         delivered."""
-        return lib.weida_dish_stale(self._p())
+        return held(lib.weida_dish_stale, self)
 
     def overflow(self) -> int:
         """Segments discarded because the receive queue was full."""
-        return lib.weida_dish_overflow(self._p())
+        return held(lib.weida_dish_overflow, self)
 
 
 class Peer(_Handle):
@@ -1658,38 +1652,38 @@ class Peer(_Handle):
     round-robin."""
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_peer_connect, "weida_peer_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_peer_connect, "weida_peer_connect_op", self, url.encode())
 
     def _start_open_flow(self, meta: Optional[FlowMeta]):
         return _with_flow_meta(
             meta,
-            lambda m: _start(lib.weida_peer_open_flow, "weida_peer_open_flow_op", self._p(), m),
+            lambda m: held(_start, lib.weida_peer_open_flow, "weida_peer_open_flow_op", self, m),
         )
 
     def _start_open(self, meta: Optional[TransferMeta]):
         return _with_transfer_meta(
             meta,
-            lambda h: _start(lib.weida_peer_open, "weida_peer_open_op", self._p(), h),
+            lambda h: held(_start, lib.weida_peer_open, "weida_peer_open_op", self, h),
         )
 
     def _start_open_bi(self, meta: Optional[TransferMeta]):
         return _with_transfer_meta(
             meta,
-            lambda h: _start(lib.weida_peer_open_bi, "weida_peer_open_bi_op", self._p(), h),
+            lambda h: held(_start, lib.weida_peer_open_bi, "weida_peer_open_bi_op", self, h),
         )
 
     def _start_send(self, meta: Optional[TransferMeta], body):
         data = ffi.from_buffer("uint8_t[]", body)
         return _with_transfer_meta(
             meta,
-            lambda h: _start(lib.weida_peer_send, "weida_peer_send_op", self._p(), h, data, len(data)),
+            lambda h: held(_start, lib.weida_peer_send, "weida_peer_send_op", self, h, data, len(data)),
         )
 
     def _start_segment(self, topic: str, max_age: Optional[float], priority: int, follows_upstream: bool):
         terms = _SegmentTerms(max_age=max_age, priority=priority, follows_upstream=follows_upstream)
         return _with_terms(
             terms,
-            lambda t: _start(lib.weida_peer_segment, "weida_peer_segment_op", self._p(), topic.encode(), t),
+            lambda t: held(_start, lib.weida_peer_segment, "weida_peer_segment_op", self, topic.encode(), t),
         )
 
     def _flow(self, ptr) -> "Flow":
@@ -1716,27 +1710,27 @@ class Peer(_Handle):
     def disconnect(self, url: str) -> bool:
         """Forgets a dialled address, closing its connection: whether it was
         dialled."""
-        return check(lib.weida_peer_disconnect(self._p(), url.encode())) == 1
+        return check(held(lib.weida_peer_disconnect, self, url.encode())) == 1
 
     def peer_count(self) -> int:
-        return lib.weida_peer_peer_count(self._p())
+        return held(lib.weida_peer_peer_count, self)
 
     def dropped(self) -> int:
         """The bodies the outbox discarded."""
-        return lib.weida_peer_dropped(self._p())
+        return held(lib.weida_peer_dropped, self)
 
     def connection_stats(self) -> Tuple[ConnectionStats, ...]:
         """One frozen record per live connection, in dial order; an address
         being redialled has none. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_peer_connection_stats(self._p(), out))
+        check(held(lib.weida_peer_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def events(self) -> "PeerEvents":
         """A new reader of this peer's peer events, from now on; each call
         is an independent reader."""
         out = ffi.new("weida_peer_events **")
-        check(lib.weida_peer_peer_events(self._p(), out))
+        check(held(lib.weida_peer_peer_events, self, out))
         # No parent: the events end once the peer is gone, which holding it
         # would prevent.
         return self._PeerEvents(out[0], lib.weida_peer_events_drop)
@@ -1816,7 +1810,7 @@ class Peer(_Handle):
         """What the segments on `topic` lost, a frozen record, or `None`
         when nothing was."""
         out = ffi.new("weida_topic_drops **")
-        check(lib.weida_peer_segment_drops(self._p(), topic.encode(), out))
+        check(held(lib.weida_peer_segment_drops, self, topic.encode(), out))
         records = _take_topic_drops(out[0])
         return records[0] if records else None
 
@@ -1866,12 +1860,11 @@ class Acceptor(_Handle):
     _fd_of = lib.weida_acceptor_fd
 
     def path(self) -> str:
-        return _text(lib.weida_acceptor_path, self._p())
+        return held(_text, lib.weida_acceptor_path, self)
 
     def _accept_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_incoming **")
-        return out, lambda ms: lib.weida_acceptor_accept(handle, ms, out)
+        return out, lambda ms: held(lib.weida_acceptor_accept, self, ms, out)
 
     def _incoming(self, ptr) -> Incoming:
         """Copies a `weida_incoming` out, taking what it carries, and drops
@@ -1932,15 +1925,15 @@ class Consumer(_Handle):
     def _start_open(self, meta: Optional[TransferMeta]):
         return _with_transfer_meta(
             meta,
-            lambda h: _start(lib.weida_consumer_open, "weida_consumer_open_op", self._p(), h),
+            lambda h: held(_start, lib.weida_consumer_open, "weida_consumer_open_op", self, h),
         )
 
     def _start_deliver(self, meta: Optional[TransferMeta], body):
         data = ffi.from_buffer("uint8_t[]", body)
         return _with_transfer_meta(
             meta,
-            lambda h: _start(
-                lib.weida_consumer_deliver, "weida_consumer_deliver_op", self._p(), h, data, len(data)
+            lambda h: held(
+                _start, lib.weida_consumer_deliver, "weida_consumer_deliver_op", self, h, data, len(data)
             ),
         )
 
@@ -1952,13 +1945,13 @@ class Consumer(_Handle):
         subscription of that connection, never reused while the process
         lives; a credit grant and an unsubscription name it as
         `Incoming.id`."""
-        return lib.weida_consumer_id(self._p())
+        return held(lib.weida_consumer_id, self)
 
     def filter(self) -> str:
-        return _text(lib.weida_consumer_filter, self._p())
+        return held(_text, lib.weida_consumer_filter, self)
 
     def path(self) -> str:
-        return _text(lib.weida_consumer_path, self._p())
+        return held(_text, lib.weida_consumer_path, self)
 
     def open(self, meta: Optional[TransferMeta] = None, timeout: Optional[float] = None) -> "OutgoingTransfer":
         """One delivery addressed to the subscribed path, written like a
@@ -1995,7 +1988,7 @@ class Consumer(_Handle):
             raise ValueError("code must be below 2**64")
         if not isinstance(reason, str):
             raise TypeError("reason is a str")
-        check(lib.weida_consumer_close(self._p(), n, reason.encode()))
+        check(held(lib.weida_consumer_close, self, n, reason.encode()))
 
 
 class Flow(_Handle):
@@ -2010,28 +2003,27 @@ class Flow(_Handle):
         names the limit) above `max_payload()`, and on an ended flow the
         error that ended it, e.g. `Rejected` once the receiver refused it."""
         data = ffi.from_buffer("uint8_t[]", payload)
-        check(lib.weida_flow_send(self._p(), data, len(data)))
+        check(held(lib.weida_flow_send, self, data, len(data)))
 
     def max_payload(self) -> Optional[int]:
         """The largest payload `send` takes now, or `None` when the
         connection carries no datagrams."""
         out = ffi.new("size_t *")
-        return out[0] if lib.weida_flow_max_payload(self._p(), out) == 1 else None
+        return out[0] if held(lib.weida_flow_max_payload, self, out) == 1 else None
 
     def stats(self) -> FlowStats:
         """The sender's counters, a frozen `FlowStats`."""
-        handle = self._p()
         return FlowStats(
-            sent=lib.weida_flow_sent(handle),
-            too_large=lib.weida_flow_too_large(handle),
-            discarded=lib.weida_flow_discarded(handle),
-            not_live=lib.weida_flow_not_live(handle),
+            sent=held(lib.weida_flow_sent, self),
+            too_large=held(lib.weida_flow_too_large, self),
+            discarded=held(lib.weida_flow_discarded, self),
+            not_live=held(lib.weida_flow_not_live, self),
         )
 
     def path_stats(self) -> Optional[PathStats]:
         """The path under the flow, a frozen `PathStats`, or `None` on a
         local transport."""
-        return _path_stats(lib.weida_flow_path_stats, self._p())
+        return held(_path_stats, lib.weida_flow_path_stats, self)
 
     def abort(self) -> None:
         """Resets the flow `CANCELED`. Consumes the flow."""
@@ -2052,13 +2044,12 @@ class IncomingFlow(_Handle):
         `topic`, `content_type`, `trace`, `peer_fingerprint`, `peer_chain`
         and `peer_local`; every other field reads absent."""
         out = ffi.new("weida_incoming_meta **")
-        check(lib.weida_incoming_flow_info(self._p(), out))
+        check(held(lib.weida_incoming_flow_info, self, out))
         return IncomingMeta._take(out[0])
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_datagram **")
-        return out, lambda ms: lib.weida_incoming_flow_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_incoming_flow_recv, self, ms, out)
 
     @staticmethod
     def _datagram(ptr) -> Optional[bytes]:
@@ -2087,16 +2078,15 @@ class IncomingFlow(_Handle):
 
     def stats(self) -> IncomingFlowStats:
         """The receiver's counters, a frozen `IncomingFlowStats`."""
-        handle = self._p()
         return IncomingFlowStats(
-            received=lib.weida_incoming_flow_received(handle),
-            overflow=lib.weida_incoming_flow_overflow(handle),
+            received=held(lib.weida_incoming_flow_received, self),
+            overflow=held(lib.weida_incoming_flow_overflow, self),
         )
 
     def path_stats(self) -> Optional[PathStats]:
         """The path under the flow, a frozen `PathStats`, or `None` on a
         local transport."""
-        return _path_stats(lib.weida_incoming_flow_path_stats, self._p())
+        return held(_path_stats, lib.weida_incoming_flow_path_stats, self)
 
     def refuse(self) -> None:
         """Stops the flow `REJECTED`, which the sender's next `send` raises
@@ -2127,7 +2117,7 @@ class Swarm(_Handle):
     every seeder it connected, each piece verified against the blob's root."""
 
     def _start_connect(self, url: str):
-        return _start(lib.weida_swarm_connect, "weida_swarm_connect_op", self._p(), url.encode())
+        return held(_start, lib.weida_swarm_connect, "weida_swarm_connect_op", self, url.encode())
 
     def connect(self, url: str, timeout: Optional[float] = None) -> None:
         """Dials the seeder at `url`; a seeder connected during a fetch joins
@@ -2139,23 +2129,23 @@ class Swarm(_Handle):
     def disconnect(self, url: str) -> bool:
         """Forgets a dialled address, closing its connection: whether it was
         dialled."""
-        return check(lib.weida_swarm_disconnect(self._p(), url.encode())) == 1
+        return check(held(lib.weida_swarm_disconnect, self, url.encode())) == 1
 
     def peer_count(self) -> int:
-        return lib.weida_swarm_peer_count(self._p())
+        return held(lib.weida_swarm_peer_count, self)
 
     def connection_stats(self) -> Tuple[ConnectionStats, ...]:
         """One frozen record per live connection, in dial order; an address
         being redialled has none. Never blocks."""
         out = ffi.new("weida_connection_stats **")
-        check(lib.weida_swarm_connection_stats(self._p(), out))
+        check(held(lib.weida_swarm_connection_stats, self, out))
         return _take_connection_stats(out[0])
 
     def events(self) -> "PeerEvents":
         """A new reader of this swarm's peer events, from now on; each call
         is an independent reader."""
         out = ffi.new("weida_peer_events **")
-        check(lib.weida_swarm_events(self._p(), out))
+        check(held(lib.weida_swarm_events, self, out))
         # No parent: the events end once the swarm is gone, which holding it
         # would prevent.
         return self._PeerEvents(out[0], lib.weida_peer_events_drop)
@@ -2206,7 +2196,7 @@ class Swarm(_Handle):
         out = ffi.new("weida_fetch **")
 
         def start(options) -> None:
-            check(lib.weida_swarm_fetch(self._p(), b, h, options, out))
+            check(held(lib.weida_swarm_fetch, self, b, h, options, out))
 
         if given:
             _with_terms(_FetchOptions(**given), start)
@@ -2227,7 +2217,7 @@ class Fetch(_Handle):
         """The blob being fetched. Answers while a `next` is in flight; that
         read is stopped and starts again at the next call, losing nothing."""
         out = ffi.new("weida_blob **")
-        check(lib.weida_fetch_blob(self._p(), out))
+        check(held(lib.weida_fetch_blob, self, out))
         return Blob._wrap(out[0])
 
     def list(self) -> Optional[PieceList]:
@@ -2236,13 +2226,13 @@ class Fetch(_Handle):
         in flight; that read is stopped and starts again at the next call,
         losing nothing."""
         out = ffi.new("weida_piece_list **")
-        if check(lib.weida_fetch_list(self._p(), out)) == 0:
+        if check(held(lib.weida_fetch_list, self, out)) == 0:
             return None
         return PieceList._wrap(out[0])
 
     def _bits(self, getter: Callable) -> Bits:
         out = ffi.new("weida_bits **")
-        check(getter(self._p(), out))
+        check(held(getter, self, out))
         return Bits._wrap(out[0])
 
     def delivered(self) -> Bits:
@@ -2268,8 +2258,8 @@ class Fetch(_Handle):
         a `next` is in flight; that read is stopped and starts again at the
         next call, losing nothing."""
         check(
-            lib.weida_fetch_prioritize(
-                self._p(), _bounded("start", start, _U32_MAX), _bounded("end", end, _U32_MAX)
+            held(
+                lib.weida_fetch_prioritize, self, _bounded("start", start, _U32_MAX), _bounded("end", end, _U32_MAX)
             )
         )
 
@@ -2277,12 +2267,11 @@ class Fetch(_Handle):
         """Drops the priority `prioritize` set. Answers while a `next` is in
         flight; that read is stopped and starts again at the next call,
         losing nothing."""
-        check(lib.weida_fetch_clear_priority(self._p()))
+        check(held(lib.weida_fetch_clear_priority, self))
 
     def _next_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_piece **")
-        return out, lambda ms: lib.weida_fetch_next(handle, ms, out)
+        return out, lambda ms: held(lib.weida_fetch_next, self, ms, out)
 
     @staticmethod
     def _piece(ptr) -> Optional[Piece]:
@@ -2320,12 +2309,11 @@ class Seeder(_Handle):
     _fd_of = lib.weida_seeder_fd
 
     def path(self) -> str:
-        return _text(lib.weida_seeder_path, self._p())
+        return held(_text, lib.weida_seeder_path, self)
 
     def _accept_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_seed_session **")
-        return out, lambda ms: lib.weida_seeder_accept(handle, ms, out)
+        return out, lambda ms: held(lib.weida_seeder_accept, self, ms, out)
 
     def _session(self, ptr) -> "SeedSession":
         return self._SeedSession(ptr, lib.weida_seed_session_drop, self)
@@ -2351,7 +2339,7 @@ class SeedSession(_Handle):
     def blob(self) -> Blob:
         """The blob the fetch asks for."""
         out = ffi.new("weida_blob **")
-        check(lib.weida_seed_session_blob(self._p(), out))
+        check(held(lib.weida_seed_session_blob, self, out))
         return Blob._wrap(out[0])
 
     def meta(self) -> IncomingMeta:
@@ -2359,17 +2347,16 @@ class SeedSession(_Handle):
         `peer_fingerprint` names the fetching side where its connection
         proved a key."""
         out = ffi.new("weida_incoming_meta **")
-        check(lib.weida_seed_session_meta(self._p(), out))
+        check(held(lib.weida_seed_session_meta, self, out))
         return IncomingMeta._take(out[0])
 
     def connection(self) -> int:
         """The id of the connection the session runs on."""
-        return lib.weida_seed_session_connection(self._p())
+        return held(lib.weida_seed_session_connection, self)
 
     def _next_attempt(self):
-        handle = self._p()
         ask, index = ffi.new("int *"), ffi.new("uint32_t *")
-        return (ask, index), lambda ms: lib.weida_seed_session_next(handle, ms, ask, index)
+        return (ask, index), lambda ms: held(lib.weida_seed_session_next, self, ms, ask, index)
 
     @staticmethod
     def _order(rc: int, outs) -> Optional[Order]:
@@ -2389,36 +2376,40 @@ class SeedSession(_Handle):
         return self._order(rc, outs)
 
     def _start_answer_list(self, list: PieceList):
-        return _start(
+        return held(
+            _start,
             lib.weida_seed_session_answer_list,
             "weida_seed_session_answer_list_op",
-            self._p(),
+            self,
             _of("list", list, PieceList),
         )
 
     def _start_answer_have(self, have: Bits):
-        return _start(
+        return held(
+            _start,
             lib.weida_seed_session_answer_have,
             "weida_seed_session_answer_have_op",
-            self._p(),
+            self,
             _of("have", have, Bits),
         )
 
     def _start_answer_piece(self, data):
         src = ffi.from_buffer("uint8_t[]", data)
-        return _start(
+        return held(
+            _start,
             lib.weida_seed_session_answer_piece,
             "weida_seed_session_answer_piece_op",
-            self._p(),
+            self,
             src,
             len(src),
         )
 
     def _start_answer_gone(self, index: int):
-        return _start(
+        return held(
+            _start,
             lib.weida_seed_session_answer_gone,
             "weida_seed_session_answer_gone_op",
-            self._p(),
+            self,
             _bounded("index", index, _U32_MAX),
         )
 
@@ -2503,12 +2494,11 @@ class Replier(_Handle):
     _fd_of = lib.weida_replier_fd
 
     def path(self) -> str:
-        return _text(lib.weida_replier_path, self._p())
+        return held(_text, lib.weida_replier_path, self)
 
     def _accept_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_incoming_request **")
-        return out, lambda ms: lib.weida_replier_accept(handle, ms, out)
+        return out, lambda ms: held(lib.weida_replier_accept, self, ms, out)
 
     def _request(self, ptr) -> "IncomingRequest":
         return self._IncomingRequest(ptr, lib.weida_incoming_request_drop, self)
@@ -2528,9 +2518,8 @@ class Relay(_Handle):
     _fd_of = lib.weida_relay_fd
 
     def _accept_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_relay_request **")
-        return out, lambda ms: lib.weida_relay_accept(handle, ms, out)
+        return out, lambda ms: held(lib.weida_relay_accept, self, ms, out)
 
     def _request(self, ptr) -> "RelayRequest":
         return self._RelayRequest(ptr, lib.weida_relay_request_drop, self)
@@ -2551,12 +2540,12 @@ class RelayRequest(_Handle):
     def peer_fingerprint(self) -> Optional[str]:
         """The key (`sha256:` text) the asker proved; `None` for an
         anonymous dialler, always a key for a registration."""
-        return _text(lib.weida_relay_request_peer_fingerprint, self._p())
+        return held(_text, lib.weida_relay_request_peer_fingerprint, self)
 
     def target(self) -> Optional[str]:
         """`None` for a registration; for a tunnel, the key of the peer it
         reaches."""
-        return _text(lib.weida_relay_request_target, self._p())
+        return held(_text, lib.weida_relay_request_target, self)
 
     def _start_admit(self):
         return _start(lib.weida_relay_request_admit, "weida_relay_request_admit_op", self._consume())
@@ -2604,13 +2593,13 @@ class IncomingRequest(_Handle):
 
     def meta(self) -> IncomingMeta:
         out = ffi.new("weida_incoming_meta **")
-        check(lib.weida_incoming_request_meta(self._p(), out))
+        check(held(lib.weida_incoming_request_meta, self, out))
         return IncomingMeta._take(out[0])
 
     def take_body(self) -> "IncomingTransfer":
         """The request body, read like a socket. Once only."""
         out = ffi.new("weida_incoming_transfer **")
-        check(lib.weida_incoming_request_take_body(self._p(), out))
+        check(held(lib.weida_incoming_request_take_body, self, out))
         return self._IncomingTransfer(out[0], lib.weida_incoming_transfer_drop, self)
 
     def connection(self) -> int:
@@ -2618,7 +2607,7 @@ class IncomingRequest(_Handle):
         one connection, never shared by two in this process. Not an
         address."""
         out = ffi.new("uint64_t *")
-        check(lib.weida_incoming_request_connection(self._p(), out))
+        check(held(lib.weida_incoming_request_connection, self, out))
         return out[0]
 
     def _start_reply(self, meta: Optional[TransferMeta]):
@@ -2676,10 +2665,11 @@ class IncomingRequest(_Handle):
         )
 
     def _start_canceled(self):
-        return _start(
+        return held(
+            _start,
             lib.weida_incoming_request_canceled,
             "weida_incoming_request_canceled_op",
-            self._p(),
+            self,
         )
 
     def canceled(self, timeout: Optional[float] = None) -> None:
@@ -2704,7 +2694,7 @@ class IncomingTransfer(_Handle):
 
     def meta(self) -> IncomingMeta:
         out = ffi.new("weida_incoming_meta **")
-        check(lib.weida_incoming_transfer_meta(self._p(), out))
+        check(held(lib.weida_incoming_transfer_meta, self, out))
         return IncomingMeta._take(out[0])
 
     def connection(self) -> int:
@@ -2712,7 +2702,7 @@ class IncomingTransfer(_Handle):
         one connection, never shared by two in this process. Not an
         address."""
         out = ffi.new("uint64_t *")
-        check(lib.weida_incoming_transfer_connection(self._p(), out))
+        check(held(lib.weida_incoming_transfer_connection, self, out))
         return out[0]
 
     def reporter(self) -> Optional["Reporter"]:
@@ -2721,17 +2711,17 @@ class IncomingTransfer(_Handle):
         report, so take one, and take it before `collect`, which raises
         `Closed` for it afterwards; the reporter outlives the transfer."""
         out = ffi.new("weida_reporter **")
-        if check(lib.weida_incoming_transfer_reporter(self._p(), out)) == 0:
+        if check(held(lib.weida_incoming_transfer_reporter, self, out)) == 0:
             return None
         return self._Reporter(out[0], lib.weida_reporter_drop, self._parent)
 
     def _read_attempt(self, buffer):
-        handle = self._p()
+        if self._pointer_closed:
+            # An empty buffer never reaches C: the refusal is said here.
+            raise self._refusal()
         view = ffi.from_buffer("uint8_t[]", buffer, require_writable=True)
         count = ffi.new("size_t *")
-        return count, len(view), lambda ms: lib.weida_incoming_transfer_read(
-            handle, view, len(view), ms, count
-        )
+        return count, len(view), lambda ms: held(lib.weida_incoming_transfer_read, self, view, len(view), ms, count)
 
     def readinto(self, buffer, timeout: Optional[float] = None) -> int:
         """Reads into `buffer`; 0 is the end of the payload."""
@@ -2776,10 +2766,9 @@ class OutgoingTransfer(_Handle):
     _fd_of = lib.weida_outgoing_transfer_fd
 
     def _write_attempt(self, data):
-        handle = self._p()
         view = ffi.from_buffer("uint8_t[]", data)
         count = ffi.new("size_t *")
-        return count, lambda ms: lib.weida_outgoing_transfer_write(handle, view, len(view), ms, count)
+        return count, lambda ms: held(lib.weida_outgoing_transfer_write, self, view, len(view), ms, count)
 
     def write(self, data, timeout: Optional[float] = None) -> int:
         """Writes some of `data`; returns how much flow control took."""
@@ -2798,17 +2787,17 @@ class OutgoingTransfer(_Handle):
     def trace(self) -> Optional[str]:
         """The W3C traceparent this transfer carries; a reply inherits its
         request's."""
-        return _text(lib.weida_outgoing_transfer_trace, self._p())
+        return held(_text, lib.weida_outgoing_transfer_trace, self)
 
     def set_priority(self, priority: int) -> None:
         """Higher is sent first; 0 by default, a no-op on local transports."""
-        check(lib.weida_outgoing_transfer_set_priority(self._p(), priority))
+        check(held(lib.weida_outgoing_transfer_set_priority, self, priority))
 
     def expire_after(self, seconds: float) -> None:
         """Past the deadline, `write` and `finish` raise `Expired` and the
         reader sees `Canceled`; on QUIC the deadline also holds after
         `finish`."""
-        check(lib.weida_outgoing_transfer_expire_after_ms(self._p(), _millis("seconds", seconds)))
+        check(held(lib.weida_outgoing_transfer_expire_after_ms, self, _millis("seconds", seconds)))
 
     def cursors(self) -> Optional["Cursors"]:
         """The queue of cursor sets the receiver reports for this transfer:
@@ -2816,7 +2805,7 @@ class OutgoingTransfer(_Handle):
         ordered no levels. Take it before `finish`, which raises `Closed` for
         it afterwards; the queue outlives the transfer."""
         out = ffi.new("weida_cursors **")
-        if check(lib.weida_outgoing_transfer_cursors(self._p(), out)) == 0:
+        if check(held(lib.weida_outgoing_transfer_cursors, self, out)) == 0:
             return None
         # No parent: the queue ends once the connection is gone, which
         # holding the dialler would prevent.
@@ -2853,9 +2842,8 @@ class Cursors(_Handle):
     _fd_of = lib.weida_cursors_fd
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_cursor_set **")
-        return out, lambda ms: lib.weida_cursors_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_cursors_recv, self, ms, out)
 
     @staticmethod
     def _set(ptr) -> Optional[CursorSet]:
@@ -2881,11 +2869,11 @@ class Reporter(_Handle):
 
     def levels(self) -> Tuple[Union[Acknowledgement, int], ...]:
         """The levels the sender ordered, ascending."""
-        return _levels(lib.weida_reporter_levels, self._p())
+        return held(_levels, lib.weida_reporter_levels, self)
 
     def mode(self) -> ReportMode:
         """The `ReportMode` the sender asked for."""
-        return ReportMode(check(lib.weida_reporter_mode(self._p())))
+        return ReportMode(check(held(lib.weida_reporter_mode, self)))
 
     def set_granularity(self, bytes: int, interval: float) -> None:
         """Progress records are written when a level advanced `bytes` or
@@ -2893,16 +2881,17 @@ class Reporter(_Handle):
         first; 0 and 0 write every report. No effect in final-only mode;
         `InvalidArgument` while a report runs."""
         check(
-            lib.weida_reporter_set_granularity(
-                self._p(), _count("bytes", bytes), _millis("interval", interval)
+            held(
+                lib.weida_reporter_set_granularity, self, _count("bytes", bytes), _millis("interval", interval)
             )
         )
 
     def _start_report(self, level, offset):
-        return _start(
+        return held(
+            _start,
             lib.weida_reporter_report,
             "weida_reporter_report_op",
-            self._p(),
+            self,
             _cursor_level("level", level),
             _count("offset", offset),
         )
@@ -2937,9 +2926,8 @@ class PeerEvents(_Handle):
     _fd_of = lib.weida_peer_events_fd
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_peer_event **")
-        return out, lambda ms: lib.weida_peer_events_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_peer_events_recv, self, ms, out)
 
     @staticmethod
     def _event(ptr) -> Optional[PeerEvent]:
@@ -2969,9 +2957,8 @@ class IdentityEvents(_Handle):
     _fd_of = lib.weida_identity_events_fd
 
     def _recv_attempt(self):
-        handle = self._p()
         out = ffi.new("weida_identity_event **")
-        return out, lambda ms: lib.weida_identity_events_recv(handle, ms, out)
+        return out, lambda ms: held(lib.weida_identity_events_recv, self, ms, out)
 
     @staticmethod
     def _event(ptr) -> Optional[IdentityEvent]:

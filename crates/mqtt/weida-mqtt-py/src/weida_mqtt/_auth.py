@@ -31,7 +31,7 @@ from weida_mqtt._convert import binary, byte_args, raw
 from weida_mqtt._errors import AGAIN, INTERRUPTED, MqttError, check, error
 from weida_mqtt._handle import Handle
 from weida_mqtt._native import ffi, lib
-from weida_mqtt._wait import SLICE_MS, WINDOWS, proactor, run_in_thread, run_signal_handlers
+from weida_mqtt._wait import SLICE_MS, WINDOWS, held, proactor, run_in_thread, run_signal_handlers
 from weida_mqtt._wait import call_async as _call_async
 
 # How long a request waits for its answer before the library refuses it. The
@@ -105,19 +105,19 @@ class Serving:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     @property
-    def queue(self):
-        """The C queue, for the connect that takes it."""
-        return self._queue._p()
+    def queue(self) -> Handle:
+        """The queue's handle, for the connect that takes it (`held`)."""
+        return self._queue
 
     def fileno(self) -> int:
         out = ffi.new("int64_t *")
-        check(lib.weida_mqtt_auth_queue_fd(self.queue, out))
+        check(held(lib.weida_mqtt_auth_queue_fd, self._queue, out))
         return out[0]
 
     def _take(self) -> Optional[AuthRequest]:
         """The next request, or `None` when none is waiting."""
         out = ffi.new("weida_mqtt_auth_request **")
-        rc = lib.weida_mqtt_auth_queue_recv(self.queue, 0, out)
+        rc = held(lib.weida_mqtt_auth_queue_recv, self._queue, 0, out)
         if rc == AGAIN:
             return None
         check(rc)

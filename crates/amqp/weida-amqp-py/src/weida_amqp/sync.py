@@ -294,7 +294,7 @@ class Connection(ConnectionBase):
         return self._closed_text(self._closed_op().result())
 
     def __repr__(self) -> str:
-        if self._ptr is None:
+        if self._pointer_closed:
             return "<sync.Connection dropped>"
         return f"<sync.Connection {self.state()}>"
 

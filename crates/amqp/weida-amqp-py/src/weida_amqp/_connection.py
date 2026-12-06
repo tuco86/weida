@@ -73,6 +73,7 @@ from weida_amqp._values import (
     receiver_settle_mode,
     sender_settle_mode,
 )
+from weida_amqp._wait import held
 
 _U16 = 0xFFFF
 _U32 = 0xFFFFFFFF
@@ -136,10 +137,10 @@ class Read:
         return self._finish(check(rc))
 
 
-def _read_out(getter, ptr, ctype: str, finish: Callable[[Any, int], Any]) -> Read:
-    """A `Read` of `getter(ptr, out)` for an out-parameter of `ctype`."""
+def _read_out(getter, handle: Handle, ctype: str, finish: Callable[[Any, int], Any]) -> Read:
+    """A `Read` of `getter(handle, out)` for an out-parameter of `ctype`."""
     out = ffi.new(ctype + " *")
-    return Read(lambda: getter(ptr, out), lambda rc: finish(out[0], rc))
+    return Read(lambda: held(getter, handle, out), lambda rc: finish(out[0], rc))
 
 
 def _condition_text(ptr) -> str:
@@ -298,7 +299,7 @@ def start_connect(
         out = ffi.new("weida_amqp_context **")
         check(lib.weida_amqp_context_owned(threads, out))
         context = Handle(out[0], lib.weida_amqp_context_drop)
-        op = Op.start(CONNECT, context._p(), c_string("host", host), port, options)
+        op = held(Op.start, CONNECT, context, c_string("host", host), port, options)
     finally:
         lib.weida_amqp_connection_options_drop(options)
     return op, context
@@ -320,7 +321,7 @@ class ConnectionBase(Handle):
         are bounded by, and `channel_max` the number that decides how many
         sessions it may begin."""
         out = ffi.new("weida_amqp_remote_open **")
-        check(lib.weida_amqp_connection_remote(self._p(), out))
+        check(held(lib.weida_amqp_connection_remote, self, out))
         remote = out[0]
         try:
             idle = lib.weida_amqp_remote_open_idle_time_out_ms(remote)
@@ -345,7 +346,7 @@ class ConnectionBase(Handle):
 
     def _state(self):
         out = ffi.new("weida_amqp_state **")
-        check(lib.weida_amqp_connection_state(self._p(), out))
+        check(held(lib.weida_amqp_connection_state, self, out))
         return out[0]
 
     def state(self) -> str:
@@ -378,7 +379,7 @@ class ConnectionBase(Handle):
         outgoing = None if outgoing_window is None else integer("outgoing_window", outgoing_window, _U32)
         handles = None if handle_max is None else integer("handle_max", handle_max, _U32)
         if incoming is None and outgoing is None and handles is None and not offered and not desired:
-            return Op.start(BEGIN, self._p(), ffi.NULL)
+            return held(Op.start, BEGIN, self, ffi.NULL)
         options = _made(lib.weida_amqp_session_options_new, "weida_amqp_session_options *")
 
         def settings(options) -> None:
@@ -395,7 +396,7 @@ class ConnectionBase(Handle):
 
         _configured(options, lib.weida_amqp_session_options_drop, settings)
         try:
-            return Op.start(BEGIN, self._p(), options)
+            return held(Op.start, BEGIN, self, options)
         finally:
             lib.weida_amqp_session_options_drop(options)
 
@@ -403,15 +404,16 @@ class ConnectionBase(Handle):
         return self._session_class(outs[0], self)
 
     def _close_op(self, condition: Optional[str], description: Optional[str]) -> Op:
-        return Op.start(
+        return held(
+            Op.start,
             CLOSE,
-            self._p(),
+            self,
             optional_c_string("condition", condition),
             optional_c_string("description", description),
         )
 
     def _closed_op(self) -> Op:
-        return Op.start(CLOSED, self._p())
+        return held(Op.start, CLOSED, self)
 
     @staticmethod
     def _closed_text(outs: tuple) -> str:
@@ -429,7 +431,7 @@ class ConnectionBase(Handle):
             lib.weida_amqp_state_drop(ptr)
 
     def __repr__(self) -> str:
-        if self._ptr is None:
+        if self._pointer_closed:
             return "<Connection dropped>"
         return f"<Connection {self.state()}>"
 
@@ -509,15 +511,15 @@ class SessionBase(Handle):
         super().__init__(ptr, lib.weida_amqp_session_drop, connection)
 
     def _outgoing_channel(self) -> int:
-        return lib.weida_amqp_session_outgoing_channel(self._p())
+        return held(lib.weida_amqp_session_outgoing_channel, self)
 
     def _incoming_channel(self) -> Read:
         return _read_out(
-            lib.weida_amqp_session_incoming_channel, self._p(), "uint16_t", lambda value, rc: value if rc == 1 else None
+            lib.weida_amqp_session_incoming_channel, self, "uint16_t", lambda value, rc: value if rc == 1 else None
         )
 
     def _windows(self) -> Read:
-        return _read_out(lib.weida_amqp_session_windows, self._p(), "weida_amqp_windows *", lambda ptr, rc: Windows._take(ptr))
+        return _read_out(lib.weida_amqp_session_windows, self, "weida_amqp_windows *", lambda ptr, rc: Windows._take(ptr))
 
     def _state(self) -> Read:
         def finish(ptr, rc) -> str:
@@ -526,11 +528,10 @@ class SessionBase(Handle):
             finally:
                 lib.weida_amqp_session_state_drop(ptr)
 
-        return _read_out(lib.weida_amqp_session_get_state, self._p(), "weida_amqp_session_state *", finish)
+        return _read_out(lib.weida_amqp_session_get_state, self, "weida_amqp_session_state *", finish)
 
     def _may_send(self) -> Read:
-        ptr = self._p()
-        return Read(lambda: lib.weida_amqp_session_may_send(ptr), lambda rc: bool(rc))
+        return Read(lambda: held(lib.weida_amqp_session_may_send, self), lambda rc: bool(rc))
 
     def _attach_op(
         self,
@@ -548,7 +549,7 @@ class SessionBase(Handle):
             name, role, address, snd_settle_mode, rcv_settle_mode, max_message_size, dynamic, source, target
         )
         try:
-            return Op.start(ATTACH, self._p(), options)
+            return held(Op.start, ATTACH, self, options)
         finally:
             lib.weida_amqp_link_options_drop(options)
 
@@ -556,12 +557,13 @@ class SessionBase(Handle):
         return self._link_class(outs[0], self)
 
     def _flow_op(self, echo: bool) -> Op:
-        return Op.start(FLOW, self._p(), 1 if echo else 0)
+        return held(Op.start, FLOW, self, 1 if echo else 0)
 
     def _end_op(self, condition: Optional[str], description: Optional[str]) -> Op:
-        return Op.start(
+        return held(
+            Op.start,
             END,
-            self._p(),
+            self,
             optional_c_string("condition", condition),
             optional_c_string("description", description),
         )
@@ -584,27 +586,27 @@ class LinkBase(DeliveryStream):
     # -- getters
 
     def _name(self) -> str:
-        return text(lib.weida_amqp_link_name, self._p()) or ""
+        return held(text, lib.weida_amqp_link_name, self) or ""
 
     def _role(self) -> str:
-        return _name_of(ROLES, lib.weida_amqp_link_role(self._p()))
+        return _name_of(ROLES, held(lib.weida_amqp_link_role, self))
 
     def _output_handle(self) -> int:
-        return lib.weida_amqp_link_output_handle(self._p())
+        return held(lib.weida_amqp_link_output_handle, self)
 
     def _input_handle(self) -> Read:
-        return _read_out(lib.weida_amqp_link_input_handle, self._p(), "uint32_t", lambda value, rc: value if rc == 1 else None)
+        return _read_out(lib.weida_amqp_link_input_handle, self, "uint32_t", lambda value, rc: value if rc == 1 else None)
 
     def _negotiated(self) -> Read:
         return _read_out(
             lib.weida_amqp_link_negotiated,
-            self._p(),
+            self,
             "weida_amqp_negotiated *",
             lambda ptr, rc: Negotiated._take(ptr) if rc == 1 else None,
         )
 
     def _credit(self) -> Read:
-        return _read_out(lib.weida_amqp_link_credit, self._p(), "weida_amqp_credit *", lambda ptr, rc: Credit._take(ptr))
+        return _read_out(lib.weida_amqp_link_credit, self, "weida_amqp_credit *", lambda ptr, rc: Credit._take(ptr))
 
     def _state(self) -> Read:
         def finish(ptr, rc) -> str:
@@ -613,11 +615,10 @@ class LinkBase(DeliveryStream):
             finally:
                 lib.weida_amqp_link_state_drop(ptr)
 
-        return _read_out(lib.weida_amqp_link_get_state, self._p(), "weida_amqp_link_state *", finish)
+        return _read_out(lib.weida_amqp_link_get_state, self, "weida_amqp_link_state *", finish)
 
     def _may_send(self) -> Read:
-        ptr = self._p()
-        return Read(lambda: lib.weida_amqp_link_may_send(ptr), lambda rc: bool(rc))
+        return Read(lambda: held(lib.weida_amqp_link_may_send, self), lambda rc: bool(rc))
 
     def _unsettled(self) -> Read:
         def finish(ptr, rc) -> List[Tuple[int, bytes, Optional[str], Optional[str], bool]]:
@@ -642,33 +643,34 @@ class LinkBase(DeliveryStream):
             finally:
                 lib.weida_amqp_unsettled_drop(ptr)
 
-        return _read_out(lib.weida_amqp_link_unsettled, self._p(), "weida_amqp_unsettled *", finish)
+        return _read_out(lib.weida_amqp_link_unsettled, self, "weida_amqp_unsettled *", finish)
 
     # -- operations
 
     def _grant_credit_op(self, credit: int) -> Op:
-        return Op.start(GRANT_CREDIT, self._p(), integer("credit", credit, _U32))
+        return held(Op.start, GRANT_CREDIT, self, integer("credit", credit, _U32))
 
     def _drain_op(self) -> Op:
-        return Op.start(DRAIN, self._p())
+        return held(Op.start, DRAIN, self)
 
     def _stop_op(self) -> Op:
-        return Op.start(STOP, self._p())
+        return held(Op.start, STOP, self)
 
     def _replenish_op(self) -> Op:
-        return Op.start(REPLENISH, self._p())
+        return held(Op.start, REPLENISH, self)
 
     def _accept_op(self, delivery_id: int) -> Op:
-        return Op.start(ACCEPT, self._p(), integer("delivery_id", delivery_id, _U32))
+        return held(Op.start, ACCEPT, self, integer("delivery_id", delivery_id, _U32))
 
     def _release_op(self, delivery_id: int) -> Op:
-        return Op.start(RELEASE, self._p(), integer("delivery_id", delivery_id, _U32))
+        return held(Op.start, RELEASE, self, integer("delivery_id", delivery_id, _U32))
 
     def _reject_op(self, delivery_id: int, condition: Optional[str], description: Optional[str]) -> Op:
         integer("delivery_id", delivery_id, _U32)
-        return Op.start(
+        return held(
+            Op.start,
             REJECT,
-            self._p(),
+            self,
             delivery_id,
             optional_c_string("condition", condition),
             optional_c_string("description", description),
@@ -676,9 +678,10 @@ class LinkBase(DeliveryStream):
 
     def _modify_op(self, delivery_id: int, delivery_failed: Optional[bool], undeliverable_here: Optional[bool]) -> Op:
         integer("delivery_id", delivery_id, _U32)
-        return Op.start(
+        return held(
+            Op.start,
             MODIFY,
-            self._p(),
+            self,
             delivery_id,
             -1 if delivery_failed is None else int(bool(delivery_failed)),
             -1 if undeliverable_here is None else int(bool(undeliverable_here)),
@@ -699,12 +702,12 @@ class LinkBase(DeliveryStream):
         integer("last", last, _U32)
         handle = build_outcome(outcome, condition, description, delivery_failed, undeliverable_here, message_annotations)
         try:
-            return Op.start(SETTLE, self._p(), first, last, handle)
+            return held(Op.start, SETTLE, self, first, last, handle)
         finally:
             lib.weida_amqp_outcome_drop(handle)
 
     def _settled_op(self, delivery_id: int) -> Op:
-        return Op.start(SETTLED, self._p(), integer("delivery_id", delivery_id, _U32))
+        return held(Op.start, SETTLED, self, integer("delivery_id", delivery_id, _U32))
 
     def _salvage_outcome(self, delivery_id: int) -> Callable[[tuple], None]:
         """What a cancelled `settled` does with an outcome it took: keeps it
@@ -718,7 +721,7 @@ class LinkBase(DeliveryStream):
 
     def _send_op(self, message: Message) -> Op:
         with message._native() as native:
-            return Op.start(SEND, self._p(), native)
+            return held(Op.start, SEND, self, native)
 
     @staticmethod
     def _message(body, fields: Dict[str, Any]) -> Message:
@@ -746,9 +749,10 @@ class LinkBase(DeliveryStream):
             lib.weida_amqp_sent_drop(ptr)
 
     def _detach_op(self, closed: bool, condition: Optional[str], description: Optional[str]) -> Op:
-        return Op.start(
+        return held(
+            Op.start,
             DETACH,
-            self._p(),
+            self,
             1 if closed else 0,
             optional_c_string("condition", condition),
             optional_c_string("description", description),

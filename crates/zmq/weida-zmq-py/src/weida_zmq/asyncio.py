@@ -56,7 +56,7 @@ from weida_zmq._native import ffi, lib
 from weida_zmq._ops import Op, Spec, expired
 from weida_zmq._sockets import HALVES, SOCKETS, Port, SocketBase, SocketShape, endpoint_text, peers_of
 from weida_zmq._values import Discarded, MonitorEvent, Multipart, ProxyStatistics, Published, Sent, from_c, to_c
-from weida_zmq._wait import in_thread, proactor, run_in_thread
+from weida_zmq._wait import held, in_thread, proactor, run_in_thread
 
 __all__ = ["Context", "Monitor", "proxy", "proxy_steerable"]
 
@@ -93,7 +93,7 @@ class _Awaiting:
 
     async def _start(self, spec: Spec, *args) -> Op:
         out = ffi.new(spec.type + " **")
-        await self._ready(lambda: spec.start(*args, out))
+        await self._ready(lambda: held(spec.start, *args, out))
         return Op(spec, out[0])
 
     async def _take_async(self, limit: Optional[float]) -> Multipart:
@@ -134,12 +134,12 @@ class _Transmit:
         is `EAGAIN` and the message is still the caller's."""
         limit = checked_timeout(timeout)
         handle = to_c(message)
-        op = await self._start(self._spec("send"), self._p(), handle)
+        op = await self._start(self._spec("send"), self, handle)
         await op.result_async(limit)
 
     def send_nowait(self, message) -> None:
         """`ZMQ_DONTWAIT`: queues the message or reports `EAGAIN`."""
-        check(self._fn("try_send")(self._p(), to_c(message)))
+        check(held(self._fn("try_send"), self, to_c(message)))
 
 
 class _Report:
@@ -150,7 +150,7 @@ class _Report:
         saying `dropped` rather than an exception or a wait: libzmq returns
         success for both and this does not."""
         handle = to_c(message)
-        op = await self._start(self._spec("send", ("int *",)), self._p(), handle)
+        op = await self._start(self._spec("send", ("int *",)), self, handle)
         (sent,) = await op.result_async()
         return Sent(sent == lib.WEIDA_ZMQ_SENT_QUEUED)
 
@@ -161,7 +161,7 @@ class _ReportNow:
         form: its reply is delivered to the peer that asked or discarded
         because that peer is gone, so it never waits for room."""
         sent = ffi.new("int *")
-        check(self._fn("try_send")(self._p(), to_c(message), sent))
+        check(held(self._fn("try_send"), self, to_c(message), sent))
         return Sent(sent[0] == lib.WEIDA_ZMQ_SENT_QUEUED)
 
 
@@ -174,14 +174,14 @@ class _Publish:
         subscribers that took a copy and the ones whose queue was full, which
         is the only place that number exists."""
         handle, out = to_c(message), ffi.new("weida_zmq_published *")
-        await self._ready(lambda: self._fn(self._publishes_as)(self._p(), handle, out))
+        await self._ready(lambda: held(self._fn(self._publishes_as), self, handle, out))
         return Published._of(out[0])
 
     def send_nowait(self, message) -> Published:
         """The same thing without the coroutine, since a publish never waits.
         `EAGAIN` only if a send holds the socket."""
         out = ffi.new("weida_zmq_published *")
-        check(self._fn(self._publishes_as)(self._p(), to_c(message), out))
+        check(held(self._fn(self._publishes_as), self, to_c(message), out))
         return Published._of(out[0])
 
 
@@ -193,12 +193,12 @@ class _Subscribe:
         29/PUBSUB's rule: two subscriptions to one prefix need two
         cancellations."""
         data, length = byte_args(binary("prefix", prefix))
-        await self._ready(lambda: self._fn("subscribe")(self._p(), data, length))
+        await self._ready(lambda: held(self._fn("subscribe"), self, data, length))
 
     async def unsubscribe(self, prefix) -> None:
         """Cancels one subscription to a prefix."""
         data, length = byte_args(binary("prefix", prefix))
-        await self._ready(lambda: self._fn("unsubscribe")(self._p(), data, length))
+        await self._ready(lambda: held(self._fn("unsubscribe"), self, data, length))
 
 
 class _Split:
@@ -213,16 +213,13 @@ class _Split:
         **This object is retired by the call**: every later method on it
         raises `ENOTSOCK` naming the split, because the socket now lives in
         its halves."""
-        pointer = self._p()
         send, receive = ffi.new(f"weida_zmq_{self._halves[0]} **"), ffi.new(f"weida_zmq_{self._halves[1]} **")
         split = self._fn("split")
-        try:
-            # It waits for an op in flight, so not on the loop's thread.
-            await run_in_thread(lambda: check(split(pointer, send, receive)))
-        finally:
-            self._consumed(
-                "this socket was split into a sending and a receiving half; use the halves split() returned"
-            )
+        pointer = self._consume(
+            "this socket was split into a sending and a receiving half; use the halves split() returned"
+        )
+        # It waits for an op in flight, so not on the loop's thread.
+        await run_in_thread(lambda: check(split(pointer, send, receive)))
         return _HALF_CLASSES[self._half_names[0]](send[0]), _HALF_CLASSES[self._half_names[1]](receive[0])
 
 
@@ -268,7 +265,7 @@ class _Socket(SocketBase, _Awaiting):
         `tcp://127.0.0.1:0` comes back with the port the kernel chose, which
         is the only way to learn a wildcard port: libzmq's `ZMQ_LAST_ENDPOINT`."""
         spec = self._spec("bind", ("weida_zmq_endpoint **",))
-        op = await self._start(spec, self._p(), c_string("endpoint", endpoint))
+        op = await self._start(spec, self, c_string("endpoint", endpoint))
         (bound,) = await op.result_async()
         return endpoint_text(bound)
 
@@ -277,31 +274,31 @@ class _Socket(SocketBase, _Awaiting):
         `zmq_connect`: the queue is there and the dialling happens behind
         it."""
         name = c_string("endpoint", endpoint)
-        await self._ready(lambda: self._fn("connect")(self._p(), name))
+        await self._ready(lambda: held(self._fn("connect"), self, name))
 
     async def unbind(self, endpoint: str) -> None:
         """Stops accepting on an endpoint. Peers already accepted there keep
         their connections."""
         name = c_string("endpoint", endpoint)
-        await self._ready(lambda: self._fn("unbind")(self._p(), name))
+        await self._ready(lambda: held(self._fn("unbind"), self, name))
 
     async def disconnect(self, endpoint: str) -> Discarded:
         """Disconnects an endpoint and reports what its queues held."""
         name, out = c_string("endpoint", endpoint), ffi.new("weida_zmq_discarded *")
-        await self._ready(lambda: self._fn("disconnect")(self._p(), name, out))
+        await self._ready(lambda: held(self._fn("disconnect"), self, name, out))
         return Discarded(out.outgoing, out.incoming)
 
     async def last_endpoint(self) -> Optional[str]:
         """`ZMQ_LAST_ENDPOINT`: the last endpoint bound or connected, or
         `None` when there has been neither."""
         out = ffi.new("weida_zmq_endpoint **")
-        found = await self._ready(lambda: self._fn("last_endpoint")(self._p(), out))
+        found = await self._ready(lambda: held(self._fn("last_endpoint"), self, out))
         return endpoint_text(out[0]) if found == 1 else None
 
     async def peer_count(self) -> int:
         """Peers this socket may send to right now."""
         out = ffi.new("uint64_t *")
-        await self._ready(lambda: self._fn("peer_count")(self._p(), out))
+        await self._ready(lambda: held(self._fn("peer_count"), self, out))
         return out[0]
 
     async def peers(self) -> list:
@@ -309,7 +306,7 @@ class _Socket(SocketBase, _Awaiting):
         snapshot: what the peer announced, what a ZAP handler said about it,
         and what the kernel says about a local one."""
         out = ffi.new("weida_zmq_peers **")
-        await self._ready(lambda: self._fn("connections")(self._p(), out))
+        await self._ready(lambda: held(self._fn("connections"), self, out))
         return peers_of(out[0])
 
     async def monitor(self, events: Optional[int] = None) -> "Monitor":
@@ -323,7 +320,7 @@ class _Socket(SocketBase, _Awaiting):
         if isinstance(mask, bool) or not isinstance(mask, int) or not 0 <= mask <= 0xFFFF:
             raise ValueError("events is a mask of ZMQ_EVENT_* bits, 0 to 65535")
         out = ffi.new("weida_zmq_monitor **")
-        await self._ready(lambda: self._fn("monitor")(self._p(), mask, out))
+        await self._ready(lambda: held(self._fn("monitor"), self, mask, out))
         return Monitor(out[0])
 
     async def close(self) -> None:
@@ -332,7 +329,7 @@ class _Socket(SocketBase, _Awaiting):
         `ENOTSOCK`, as every later one does. The socket's slot under
         `ZMQ_MAX_SOCKETS` is returned when Python collects the object (or
         `drop()` releases it)."""
-        check(self._fn("close")(self._p()))
+        check(held(self._fn("close"), self))
 
 
 def _socket(shape: SocketShape):
@@ -409,7 +406,7 @@ class Monitor(MonitorBase):
         the task gives the PAIR socket back."""
         if not isinstance(pair, _Socket) or pair._kind != "PAIR":
             raise TypeError("serve_pair takes a PairSocket")
-        op = Op.start(SERVE_PAIR, self._p(), pair._p())
+        op = held(Op.start, SERVE_PAIR, self, pair)
         await op.result_async()
 
 

@@ -273,6 +273,12 @@ def check(rc: int) -> int:
     return rc
 
 
+def closed() -> Closed:
+    """The refusal of a call on an object that was dropped, raised without
+    calling C (`_wait.Owner`)."""
+    return Closed("the object was dropped")
+
+
 def would_block() -> EAGAIN:
     """`EAGAIN` as NNG says it, for a receive made with `recv_nowait` that has
     nothing to take (the ABI's own `EAGAIN`, 100, is the caller's wait giving

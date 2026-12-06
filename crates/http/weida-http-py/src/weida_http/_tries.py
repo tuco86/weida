@@ -15,7 +15,7 @@ from typing import Any, Callable, Deque, Optional
 
 from weida_http._handle import Handle
 from weida_http._native import ffi
-from weida_http._wait import call_sync, in_thread, proactor
+from weida_http._wait import call_sync, held, in_thread, proactor
 
 
 class Tries(Handle):
@@ -42,9 +42,8 @@ class Tries(Handle):
 
     def _attempt(self):
         out = ffi.new(self._out_type + " *")
-        ptr = self._p()
         take = type(self)._take_fn
-        return out, (lambda ms: take(ptr, ms, out))
+        return out, (lambda ms: held(take, self, ms, out))
 
     def _next(self, timeout: Optional[float]) -> Optional[Any]:
         """The next item, blocking for at most `timeout` seconds (`None`

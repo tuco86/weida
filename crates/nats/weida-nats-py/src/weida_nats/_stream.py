@@ -18,7 +18,7 @@ from weida_nats._errors import AGAIN, check
 from weida_nats._handle import Handle
 from weida_nats._native import ffi, lib
 from weida_nats._values import Message, Refusal
-from weida_nats._wait import call_sync, in_thread, proactor
+from weida_nats._wait import call_sync, held, in_thread, proactor
 
 
 class StreamBase(Handle):
@@ -53,8 +53,8 @@ class StreamBase(Handle):
 
     def _attempt(self):
         out = ffi.new(self._item_type)
-        ptr, take = self._p(), type(self)._take_fn
-        return out, (lambda ms: take(ptr, ms, out))
+        take = type(self)._take_fn
+        return out, (lambda ms: held(take, self, ms, out))
 
     def _next(self, timeout: Optional[float]):
         """The next item, blocking for at most `timeout` seconds (`None` waits
@@ -153,24 +153,22 @@ class SubscriptionBase(StreamBase):
         is in flight; while one is, the value as of the last one that began
         or finished."""
         out = ffi.new("uint64_t *")
-        check(lib.weida_nats_subscription_dropped(self._p(), out))
+        check(held(lib.weida_nats_subscription_dropped, self, out))
         return out[0]
 
     def refusal(self) -> Optional[Refusal]:
         """The refusal that ended this subscription (the server's `-ERR`), or
         `None` where it did not end that way."""
         out = ffi.new("weida_nats_refusal **")
-        if check(lib.weida_nats_subscription_refusal(self._p(), out)) == 0:
+        if check(held(lib.weida_nats_subscription_refusal, self, out)) == 0:
             return None
         return Refusal._take(out[0])
 
     def _unsubscribe_attempt(self):
-        ptr = self._p()
-        return lambda ms: lib.weida_nats_subscription_unsubscribe(ptr, ms)
+        return lambda ms: held(lib.weida_nats_subscription_unsubscribe, self, ms)
 
     def _unsubscribe_after_attempt(self, max_msgs: int):
-        ptr = self._p()
-        return lambda ms: lib.weida_nats_subscription_unsubscribe_after(ptr, max_msgs, ms)
+        return lambda ms: held(lib.weida_nats_subscription_unsubscribe_after, self, max_msgs, ms)
 
     def _repr(self, module: str) -> str:
         group = ""
@@ -198,6 +196,6 @@ class RefusalsBase(StreamBase):
         """How many refusals were not kept because the reader was too far
         behind (`refusal_queue`)."""
         out = ffi.new("uint64_t *")
-        check(lib.weida_nats_refusals_lost(self._p(), out))
+        check(held(lib.weida_nats_refusals_lost, self, out))
         return out[0]
 

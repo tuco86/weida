@@ -11,7 +11,7 @@ from typing import Callable, Optional, Tuple
 from weida_mqtt._auth import Serving
 from weida_mqtt._errors import check
 from weida_mqtt._native import ffi, lib
-from weida_mqtt._wait import Waiters, call_async, call_sync
+from weida_mqtt._wait import Owner, Waiters, call_async, call_sync, held
 
 
 class Spec:
@@ -35,14 +35,14 @@ DISCONNECT = Spec("client_disconnect", "client_disconnect_with")
 REAUTHENTICATE = Spec("client_reauthenticate", "client_reauthenticate")
 
 
-class Op:
+class Op(Owner):
     """One started op. Its result is taken once, by `result` or
     `result_async`, which drop the op; dropping an op that did not finish
     cancels it, and withdraws a publish that is not yet on the wire."""
 
     def __init__(self, spec: Spec, ptr) -> None:
+        Owner.__init__(self, ptr, spec.drop)
         self._spec = spec
-        self._ptr = ptr
 
     @classmethod
     def start(cls, spec: Spec, *args) -> "Op":
@@ -54,8 +54,8 @@ class Op:
 
     def _attempt(self) -> Tuple[Callable[[int], int], tuple]:
         outs = tuple(ffi.new(ctype) for ctype in self._spec.outs)
-        wait, ptr = self._spec.wait, self._ptr
-        return (lambda ms: wait(ptr, ms, *outs)), outs
+        wait = self._spec.wait
+        return (lambda ms: held(wait, self, ms, *outs)), outs
 
     def result(self, serving: Optional[Serving] = None) -> tuple:
         """Blocks until the op finished and returns what its wait wrote, one
@@ -69,7 +69,7 @@ class Op:
                 serving.call_sync(attempt, self._fd)
             return tuple(out[0] for out in outs)
         finally:
-            self._drop()
+            self._drop_pointer()
 
     async def result_async(self, serving: Optional[Serving] = None) -> tuple:
         """`result` on the running loop, through the op's descriptor.
@@ -78,20 +78,15 @@ class Op:
         waiters = Waiters(self._fd)
         try:
             if serving is None:
-                await call_async(waiters, attempt, self._drop)
+                await call_async(waiters, attempt, self._drop_pointer)
             else:
-                await serving.call_async(waiters, attempt, self._drop, self._fd)
+                await serving.call_async(waiters, attempt, self._drop_pointer, self._fd)
             return tuple(out[0] for out in outs)
         finally:
             waiters.close()
-            self._drop()
+            self._drop_pointer()
 
     def _fd(self) -> int:
         out = ffi.new("int64_t *")
-        check(self._spec.fd(self._ptr, out))
+        check(held(self._spec.fd, self, out))
         return out[0]
-
-    def _drop(self) -> None:
-        ptr, self._ptr = self._ptr, None
-        if ptr is not None:
-            self._spec.drop(ptr)

@@ -10,7 +10,7 @@ from typing import Callable, Optional, Tuple
 
 from weida_amqp._errors import check
 from weida_amqp._native import ffi, lib
-from weida_amqp._wait import Waiters, call_async, call_sync
+from weida_amqp._wait import Owner, Waiters, call_async, call_sync, held
 
 
 class Spec:
@@ -48,14 +48,14 @@ SEND = Spec("link_send", "link_send", ("weida_amqp_sent **",))
 DETACH = Spec("link_detach", "link_detach")
 
 
-class Op:
+class Op(Owner):
     """One started op. Its result is taken once, by `result` or
     `result_async`, which drop the op; dropping an op that did not finish
     cancels it."""
 
     def __init__(self, spec: Spec, ptr) -> None:
+        Owner.__init__(self, ptr, spec.drop)
         self._spec = spec
-        self._ptr = ptr
 
     @classmethod
     def start(cls, spec: Spec, *args) -> "Op":
@@ -67,8 +67,8 @@ class Op:
 
     def _attempt(self) -> Tuple[Callable[[int], int], tuple]:
         outs = tuple(ffi.new(ctype) for ctype in self._spec.outs)
-        wait, ptr = self._spec.wait, self._ptr
-        return (lambda ms: wait(ptr, ms, *outs)), outs
+        wait = self._spec.wait
+        return (lambda ms: held(wait, self, ms, *outs)), outs
 
     def result(self) -> tuple:
         """Blocks until the op finished and returns what its wait wrote, one
@@ -78,7 +78,7 @@ class Op:
             call_sync(attempt, None)
             return tuple(out[0] for out in outs)
         finally:
-            self._drop()
+            self._drop_pointer()
 
     async def result_async(self, salvage: Optional[Callable[[tuple], None]] = None) -> tuple:
         """`result` on the running loop, through the op's descriptor.
@@ -90,7 +90,7 @@ class Op:
         attempt, outs = self._attempt()
         waiters = Waiters(self._fd)
         try:
-            await call_async(waiters, attempt, self._drop)
+            await call_async(waiters, attempt, self._drop_pointer)
             return tuple(out[0] for out in outs)
         except BaseException:
             written = tuple(out[0] for out in outs)
@@ -103,14 +103,9 @@ class Op:
             raise
         finally:
             waiters.close()
-            self._drop()
+            self._drop_pointer()
 
     def _fd(self) -> int:
         out = ffi.new("int64_t *")
-        check(self._spec.fd(self._ptr, out))
+        check(held(self._spec.fd, self, out))
         return out[0]
-
-    def _drop(self) -> None:
-        ptr, self._ptr = self._ptr, None
-        if ptr is not None:
-            self._spec.drop(ptr)

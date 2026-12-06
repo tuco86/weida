@@ -47,7 +47,7 @@ from weida_zmq._native import ffi, lib
 from weida_zmq._ops import Op, Spec
 from weida_zmq._sockets import SOCKETS, SocketBase, endpoint_text
 from weida_zmq._values import Discarded, Multipart, Published, Sent, from_c, to_c
-from weida_zmq._wait import call_sync
+from weida_zmq._wait import call_sync, held
 
 __all__ = ["Context"] + [shape.name for shape in SOCKETS]
 
@@ -67,7 +67,7 @@ class _Blocking:
 
     def _start(self, spec: Spec, *args) -> Op:
         out = ffi.new(spec.type + " **")
-        self._ready(lambda: spec.start(*args, out))
+        self._ready(lambda: held(spec.start, *args, out))
         return Op(spec, out[0])
 
     def _take(self, limit: Optional[float]) -> Multipart:
@@ -102,12 +102,12 @@ class _Transmit:
         thread, and `close()` from another thread ends it with `ENOTSOCK`."""
         limit = checked_timeout(timeout)
         handle = to_c(message)
-        op = self._start(self._spec("send"), self._p(), handle)
+        op = self._start(self._spec("send"), self, handle)
         op.result(limit)
 
     def send_nowait(self, message) -> None:
         """`ZMQ_DONTWAIT`: queues the message or reports `EAGAIN`."""
-        check(self._fn("try_send")(self._p(), to_c(message)))
+        check(held(self._fn("try_send"), self, to_c(message)))
 
 
 class _Report:
@@ -117,7 +117,7 @@ class _Report:
         where `ZMQ_ROUTER_MANDATORY` says to, a wait that ends as `recv`'s
         does."""
         handle = to_c(message)
-        op = self._start(self._spec("send", ("int *",)), self._p(), handle)
+        op = self._start(self._spec("send", ("int *",)), self, handle)
         (sent,) = op.result()
         return Sent(sent == lib.WEIDA_ZMQ_SENT_QUEUED)
 
@@ -128,7 +128,7 @@ class _ReportNow:
         form: its reply is delivered to the peer that asked or discarded
         because that peer is gone, so it never waits for room."""
         sent = ffi.new("int *")
-        check(self._fn("try_send")(self._p(), to_c(message), sent))
+        check(held(self._fn("try_send"), self, to_c(message), sent))
         return Sent(sent[0] == lib.WEIDA_ZMQ_SENT_QUEUED)
 
 
@@ -139,14 +139,14 @@ class _Publish:
         what an XSUB sends upstream is a subscription as often as a
         message."""
         handle, out = to_c(message), ffi.new("weida_zmq_published *")
-        self._ready(lambda: self._fn(self._publishes_as)(self._p(), handle, out))
+        self._ready(lambda: held(self._fn(self._publishes_as), self, handle, out))
         return Published._of(out[0])
 
     def send_nowait(self, message) -> Published:
         """`send` that reports `EAGAIN` instead of waiting for a send that
         holds the socket."""
         out = ffi.new("weida_zmq_published *")
-        check(self._fn(self._publishes_as)(self._p(), to_c(message), out))
+        check(held(self._fn(self._publishes_as), self, to_c(message), out))
         return Published._of(out[0])
 
 
@@ -157,12 +157,12 @@ class _Subscribe:
         Subscriptions are additive and **not** idempotent: two subscriptions
         to one prefix need two cancellations."""
         data, length = byte_args(binary("prefix", prefix))
-        self._ready(lambda: self._fn("subscribe")(self._p(), data, length))
+        self._ready(lambda: held(self._fn("subscribe"), self, data, length))
 
     def unsubscribe(self, prefix) -> None:
         """Cancels one subscription to a prefix."""
         data, length = byte_args(binary("prefix", prefix))
-        self._ready(lambda: self._fn("unsubscribe")(self._p(), data, length))
+        self._ready(lambda: held(self._fn("unsubscribe"), self, data, length))
 
 
 _MIXINS = {
@@ -182,30 +182,30 @@ class _Socket(SocketBase, _Blocking):
 
     def bind(self, endpoint: str) -> str:
         """Binds an endpoint and returns the one actually bound."""
-        op = self._start(self._spec("bind", ("weida_zmq_endpoint **",)), self._p(), c_string("endpoint", endpoint))
+        op = self._start(self._spec("bind", ("weida_zmq_endpoint **",)), self, c_string("endpoint", endpoint))
         (bound,) = op.result()
         return endpoint_text(bound)
 
     def connect(self, endpoint: str) -> None:
         """Connects an endpoint, dialling behind it."""
         name = c_string("endpoint", endpoint)
-        self._ready(lambda: self._fn("connect")(self._p(), name))
+        self._ready(lambda: held(self._fn("connect"), self, name))
 
     def unbind(self, endpoint: str) -> None:
         """Stops accepting on an endpoint."""
         name = c_string("endpoint", endpoint)
-        self._ready(lambda: self._fn("unbind")(self._p(), name))
+        self._ready(lambda: held(self._fn("unbind"), self, name))
 
     def disconnect(self, endpoint: str) -> Discarded:
         """Disconnects an endpoint and reports what its queues held."""
         name, out = c_string("endpoint", endpoint), ffi.new("weida_zmq_discarded *")
-        self._ready(lambda: self._fn("disconnect")(self._p(), name, out))
+        self._ready(lambda: held(self._fn("disconnect"), self, name, out))
         return Discarded(out.outgoing, out.incoming)
 
     def last_endpoint(self) -> Optional[str]:
         """`ZMQ_LAST_ENDPOINT`."""
         out = ffi.new("weida_zmq_endpoint **")
-        found = self._ready(lambda: self._fn("last_endpoint")(self._p(), out))
+        found = self._ready(lambda: held(self._fn("last_endpoint"), self, out))
         return endpoint_text(out[0]) if found == 1 else None
 
     def close(self) -> None:
@@ -214,7 +214,7 @@ class _Socket(SocketBase, _Blocking):
         Ends a `recv()` or `send()` that another thread is parked in, which
         raises `ENOTSOCK` there, and returns at once: the library closes
         the socket without waiting for what holds it."""
-        check(self._fn("close")(self._p()))
+        check(held(self._fn("close"), self))
 
 
 def _build(shape):

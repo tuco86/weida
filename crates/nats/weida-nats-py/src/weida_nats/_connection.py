@@ -57,6 +57,7 @@ from weida_nats._ops import (
     Op,
 )
 from weida_nats._values import Message, RemoteInfo, State, TlsConfig, headers_native, headers_of
+from weida_nats._wait import held
 
 
 def new_core(worker_threads: int) -> Handle:
@@ -89,10 +90,10 @@ def start_connect(
     queue = ffi.NULL if serving is None else serving.queue
     try:
         if tls is None:
-            op = Op.start(CONNECT, core._p(), c_host, c_port, native._p(), queue)
+            op = held(Op.start, CONNECT, core, c_host, c_port, native, queue)
         else:
             with tls._native() as terms:
-                op = Op.start(CONNECT_TLS, core._p(), c_host, c_port, native._p(), terms, queue)
+                op = held(Op.start, CONNECT_TLS, core, c_host, c_port, native, terms, queue)
     except BaseException:
         if serving is not None:
             serving.drop()
@@ -132,7 +133,7 @@ class ConnectionBase(Handle):
         this rather than replacing it, so a topology notice that mentions no
         `max_payload` does not change one."""
         out = ffi.new("weida_nats_info **")
-        check(lib.weida_nats_connection_info(self._p(), out))
+        check(held(lib.weida_nats_connection_info, self, out))
         return RemoteInfo._take(out[0])
 
     def max_payload(self) -> int:
@@ -140,21 +141,21 @@ class ConnectionBase(Handle):
         The check against it is the library's, before anything is written;
         this is here to be read, not to be re-applied."""
         out = ffi.new("uint64_t *")
-        check(lib.weida_nats_connection_max_payload(self._p(), out))
+        check(held(lib.weida_nats_connection_max_payload, self, out))
         return out[0]
 
     def headers_supported(self) -> bool:
         """Whether headers were negotiated, which is what `HPUB` needs."""
-        return bool(check(lib.weida_nats_connection_headers_supported(self._p())))
+        return bool(check(held(lib.weida_nats_connection_headers_supported, self)))
 
     def is_lame_duck(self) -> bool:
         """Whether the server has said it is draining (`INFO.ldm`)."""
-        return bool(check(lib.weida_nats_connection_is_lame_duck(self._p())))
+        return bool(check(held(lib.weida_nats_connection_is_lame_duck, self)))
 
     def state(self) -> State:
         """Where this connection is, now."""
         out = ffi.new("weida_nats_state **")
-        check(lib.weida_nats_connection_state(self._p(), out))
+        check(held(lib.weida_nats_connection_state, self, out))
         return State._take(out[0])
 
     def refusals(self):
@@ -164,7 +165,7 @@ class ConnectionBase(Handle):
         Publishing succeeds when the operation was queued, and nothing more:
         this is where an application learns that a publish was not accepted."""
         out = ffi.new("weida_nats_refusals **")
-        check(lib.weida_nats_connection_refusals(self._p(), out))
+        check(held(lib.weida_nats_connection_refusals, self, out))
         return self._refusals_class(out[0], self)
 
     # -- starts -----------------------------------------------------------
@@ -172,7 +173,7 @@ class ConnectionBase(Handle):
     def _publish_op(self, subject_: Any, payload: Any) -> Op:
         c_subject = subject("subject", subject_)
         data, length = byte_args(binary("payload", payload))
-        return Op.start(PUBLISH, self._p(), c_subject, data, length)
+        return held(Op.start, PUBLISH, self, c_subject, data, length)
 
     def _publish_with_op(self, subject_: Any, reply_to: Any, headers: Any, payload: Any) -> Op:
         c_subject = subject("subject", subject_)
@@ -180,42 +181,43 @@ class ConnectionBase(Handle):
         pairs = None if headers is None else headers_of(headers)
         data, length = byte_args(b"" if payload is None else binary("payload", payload))
         if pairs is None:
-            return Op.start(PUBLISH_WITH, self._p(), c_subject, c_reply, ffi.NULL, data, length)
+            return held(Op.start, PUBLISH_WITH, self, c_subject, c_reply, ffi.NULL, data, length)
         with headers_native(pairs) as block:
-            return Op.start(PUBLISH_WITH, self._p(), c_subject, c_reply, block, data, length)
+            return held(Op.start, PUBLISH_WITH, self, c_subject, c_reply, block, data, length)
 
     def _subscribe_op(self, subject_: Any) -> Op:
-        return Op.start(SUBSCRIBE, self._p(), subject("subject", subject_))
+        return held(Op.start, SUBSCRIBE, self, subject("subject", subject_))
 
     def _subscribe_with_queue_group_op(self, subject_: Any, queue_group: Any) -> Op:
-        return Op.start(
-            SUBSCRIBE_WITH_QUEUE_GROUP, self._p(), subject("subject", subject_), subject("queue_group", queue_group)
+        return held(
+            Op.start,
+            SUBSCRIBE_WITH_QUEUE_GROUP, self, subject("subject", subject_), subject("queue_group", queue_group)
         )
 
     def _request_op(self, subject_: Any, payload: Any, timeout: float) -> Op:
         c_subject = subject("subject", subject_)
         data, length = byte_args(binary("payload", payload))
         window = millis("timeout", timeout)
-        return Op.start(REQUEST, self._p(), c_subject, data, length, window)
+        return held(Op.start, REQUEST, self, c_subject, data, length, window)
 
     def _request_many_op(self, subject_: Any, payload: Any, timeout: float, max_replies: int) -> Op:
         c_subject = subject("subject", subject_)
         data, length = byte_args(binary("payload", payload))
         window = millis("timeout", timeout)
         most = integer("max_replies", max_replies, MAX_QUEUE)
-        return Op.start(REQUEST_MANY, self._p(), c_subject, data, length, window, most)
+        return held(Op.start, REQUEST_MANY, self, c_subject, data, length, window, most)
 
     def _flush_op(self) -> Op:
-        return Op.start(FLUSH, self._p())
+        return held(Op.start, FLUSH, self)
 
     def _close_op(self) -> Op:
-        return Op.start(CLOSE, self._p())
+        return held(Op.start, CLOSE, self)
 
     def _lame_duck_notice_op(self) -> Op:
-        return Op.start(LAME_DUCK_NOTICE, self._p())
+        return held(Op.start, LAME_DUCK_NOTICE, self)
 
     def _closed_op(self) -> Op:
-        return Op.start(CLOSED, self._p())
+        return held(Op.start, CLOSED, self)
 
     # -- decodes ----------------------------------------------------------
 

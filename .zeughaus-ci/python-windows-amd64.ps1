@@ -102,10 +102,12 @@ foreach ($p in $pythons) {
         }
     }
 
-    # The combination.
+    # The combination. --no-cache: a wheel found through --find-links is cached
+    # by its file name, which a -dev version keeps from one pipeline to the
+    # next, so uv would install an earlier pipeline's wheel.
     Run 'uv' @('venv', '--clear', '--python', $p[1], $venv)
     Run 'uv' (@('pip', 'install', '--python', $venv, 'cffi') + $tools + $extra)
-    Run 'uv' @('pip', 'install', '--python', $venv, '--no-index', '--find-links', $wheels, 'weida[full]')
+    Run 'uv' @('pip', 'install', '--python', $venv, '--no-cache', '--no-index', '--find-links', $wheels, 'weida[full]')
     $fresh = Join-Path $cache 'combination'
     if (Test-Path -LiteralPath $fresh) { Remove-Item -Recurse -Force -LiteralPath $fresh }
     New-Item -ItemType Directory -Force -Path $fresh | Out-Null

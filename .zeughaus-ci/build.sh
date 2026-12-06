@@ -386,10 +386,12 @@ python_check() {
             fi
         done
 
-        # The combination.
+        # The combination. `--no-cache`: a wheel found through --find-links is
+        # cached by its file name, which a `-dev` version keeps from one
+        # pipeline to the next, so uv would install an earlier pipeline's wheel.
         step uv venv --clear --python "$request" "$venv"
         step uv pip install --python "$venv" cffi $tools $extra
-        step uv pip install --python "$venv" --no-index --find-links "$wheels" "weida[full]"
+        step uv pip install --python "$venv" --no-cache --no-index --find-links "$wheels" "weida[full]"
         version=$("$venv/bin/python" -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
         here=$(pwd)
         fresh=$(mktemp -d)
