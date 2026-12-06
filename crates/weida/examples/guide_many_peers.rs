@@ -498,6 +498,9 @@ pub struct Width {
     pub subscribers: usize,
     /// Time one `publish` call took, averaged over the run.
     pub per_publish: Duration,
+    /// Copies the `publish` calls queued, summed over the run: one per
+    /// subscriber and message, which is the work the width costs a publish.
+    pub enqueued: usize,
     /// Copies that arrived, which must be `subscribers * messages`.
     pub copies: usize,
     /// Copies the publisher dropped.
@@ -549,10 +552,10 @@ pub async fn width(widths: &[usize], messages: usize) -> Result<Vec<Width>, Erro
         }
 
         let payload = vec![0x7au8; PAYLOAD];
+        let mut enqueued = 0;
         let started = Instant::now();
         for _ in 0..messages {
-            let reached = publisher.publish("px.eur", payload.clone())?;
-            debug_assert_eq!(reached, count);
+            enqueued += publisher.publish("px.eur", payload.clone())?;
         }
         let per_publish = started.elapsed() / messages as u32;
 
@@ -563,6 +566,7 @@ pub async fn width(widths: &[usize], messages: usize) -> Result<Vec<Width>, Erro
         found.push(Width {
             subscribers: count,
             per_publish,
+            enqueued,
             copies,
             dropped: publisher.dropped(),
         });
