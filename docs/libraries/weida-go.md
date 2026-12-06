@@ -112,7 +112,7 @@ argument with a NUL in it is `ErrInval`, where C would see it cut short; a nil `
 | macOS | present on the workstation only: `develop.sh` builds `libweida_full.a` and runs `check.sh` on darwin-arm64, both tiers; no CI job builds or runs the package there (README §5 answer 7 of the plans) |
 | Windows | absent: no Windows Go job, and the package waits on POSIX descriptors |
 | The module is used by path or a `replace` directive | present; `develop.sh` and the jobs build in the checkout |
-| A tagged Go module release: the forge release of `v<version>` with the archives, and the module tag `crates/go/weida/v<version>` that pins them (Publishing, below) | present as the dry run (`run_jobs` #830 and #833 of `publish-go` with the c-abi and go jobs it needs); a release needs the owner's token, and the repository is private (below) |
+| A tagged Go module release: the forge release of `v<version>` with the archives, and the module tag `crates/go/weida/v<version>` that pins them (Publishing, below) | present as the dry run (`run_jobs` #879 of `publish-go` with the c-abi and go jobs it needs, the module's seven packages); a release needs the owner's token, and the repository is private (below) |
 | A build with no Rust: `cmd/weida-fetch` puts the archive of the release in place (Fetching without Rust, below) | present; the dry run's consumer with a fresh module cache and no cargo on `PATH` |
 | Archives for darwin-arm64 and Windows | absent: no job builds `libweida_full.a` for macOS or Windows (README §5 answer 7 of the plans), so a release carries Linux archives only and `weida-fetch` says so on other platforms. A Mach-O archive would also need its LLVM bitcode (`__LLVM,__bitcode`) removed (below), which GNU objcopy cannot do and Xcode's `bitcode_strip` failed to do on the archive |
 
@@ -160,8 +160,11 @@ package would require, switching it) would save a program of weida alone about 0
 4. **Before anything is uploaded**, the fetch-and-build test: a GOPROXY directory serves the module
    tree of the pin commit as `v<version>`, and a consumer with a fresh module and build cache,
    `PATH` without cargo or rustc and the assets as a file URL requires the module, runs
-   `go generate` (`weida-fetch`), and builds and runs a program importing `weida` and `mqtt`; then
-   `weida-fetch` by hand and `cmd/weida-combination` built with its `CGO_LDFLAGS`, linked and run.
+   `go generate` (`weida-fetch`), and builds and runs a program importing `weida` and every
+   protocol package of the module (each directory with a `cgo.go`), which must all report one
+   version; then `weida-fetch` by hand and `cmd/weida-combination` built with its `CGO_LDFLAGS`,
+   linked and run, which must report the part of every package (one file per package beside its
+   `main.go`).
 5. **A rerun** leaves an asset with the same bytes, replaces one with other bytes while no module
    tag pins the checksums (a run that failed before pushing it), and once the module tag is on the
    forge it must pin the same checksums, else the job fails before uploading anything: a
@@ -216,9 +219,10 @@ changes), or publish the Go module from GitHub, which changes its path to
 release assets there too, pushed the way its other tags are or by a GitHub token with contents
 write access in the job, and `weida-fetch`'s default base.
 
-**Sizes** (dry run #833, `0.1.0-alpha.18-dev`): `libweida_full-linux-amd64.a.gz` 18,559,667 B
-(17.70 MiB; the archive 105,233,204 B, built 107,591,284 B), `libweida_full-linux-arm64.a.gz`
-18,670,900 B (17.81 MiB; 107,314,758 B, built 109,569,782 B), `SHA256SUMS.txt` 194 B: 35.5 MiB a
+**Sizes** (dry run #879, `0.1.0-alpha.18-dev`, seven packages): `libweida_full-linux-amd64.a.gz`
+18,559,897 B (17.70 MiB; the archive 105,233,436 B, built 107,591,476 B),
+`libweida_full-linux-arm64.a.gz` 18,670,845 B (17.81 MiB; 107,314,634 B, built 109,569,674 B),
+`SHA256SUMS.txt` 194 B: 35.5 MiB a
 release. The forge (Forgejo 16.0.3) keeps its defaults, which its `app.ini` does not change: a
 release attachment of at most 2048 MB (`[repository.release] FILE_MAX_SIZE`, and `[attachment]
 MAX_SIZE`, which the API reports as 2048), no restriction of a release attachment's type, and the
