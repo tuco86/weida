@@ -143,6 +143,19 @@ native_static() {
     step cargo rustc --release --locked -p weida-c --lib --crate-type staticlib
 }
 
+# libweida_full.a as the Go module links and publishes it: the built archive
+# without its LTO and embedded linker-option sections, by the platform's own
+# GNU objcopy. The go command refuses a #cgo -L directory that holds an
+# archive with such sections (Go 1.27's checkLinkerFlags), which a program
+# built with weida-fetch's link file has (docs/libraries/weida-go.md,
+# "Packaging"), and Rust's standard library objects carry LLVM bitcode
+# (.llvmbc, .llvmcmd), which only LTO reads. $1 is the archive, $2 the copy.
+go_static() {
+    step objcopy --remove-section=.llvmbc --remove-section=.llvmcmd --remove-section='.llvm.lto*' \
+        --remove-section='.gnu.lto_*' --remove-section=.linker-options --remove-section=.deplibs "$1" "$2"
+    step ls -l "$1" "$2"
+}
+
 # The C ABI and the Python package on it (docs/decisions/0045): every native
 # library's committed header matches what cbindgen derives, the Python tests
 # run against an editable install, and the native libraries and the wheel are
@@ -150,7 +163,8 @@ native_static() {
 #   lib/         every dynamic library (libweida, libweida_<p> for p in
 #                mqtt nats amqp nng zmq http, libweida_full)
 #   lib-static/  libweida_full.a and libweida.a (the names differ, so one -L
-#                serves, and a -L to lib/ cannot pick a static one)
+#                serves, and a -L to lib/ cannot pick a static one);
+#                libweida_full.a without its LTO sections (go_static)
 #   include/     every header (weida.h, weida_easy.h, weida_<p>.h)
 #   wheels/      one wheel per Python distribution (python_dists)
 # The python-linux- jobs retag the wheel manylinux and install it, the js-,
@@ -184,7 +198,8 @@ c_abi() {
     for n in $native_libs; do
         cp "$CARGO_TARGET_DIR/release/lib$n.$ext" "$CI_OUTPUT/lib/"
     done
-    cp "$CARGO_TARGET_DIR/release/libweida_full.a" "$CARGO_TARGET_DIR/release/libweida.a" "$CI_OUTPUT/lib-static/"
+    go_static "$CARGO_TARGET_DIR/release/libweida_full.a" "$CI_OUTPUT/lib-static/libweida_full.a"
+    cp "$CARGO_TARGET_DIR/release/libweida.a" "$CI_OUTPUT/lib-static/"
     # libweida_full's include/ holds a verified copy of every header.
     cp crates/weida-full-c/include/*.h "$CI_OUTPUT/include/"
     echo "== hand-off in $CI_OUTPUT"

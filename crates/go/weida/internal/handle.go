@@ -251,12 +251,19 @@ func (l leftovers) close() {
 
 // release marks the handle closed, ends every park on it and stops its
 // cleanup; the write lock is held.
+//
+// A park is ended by a read deadline in the past, never by closing its
+// descriptor here: closing an *os.File waits for the I/O in flight on it,
+// and a goroutine woken in that instant is inside its attempt (holding
+// the descriptor in raw.Read) on its way to the read lock this write lock
+// keeps it from, which would deadlock. The wait closes its own descriptor
+// once it has seen the handle closed (unwatch).
 func (h *Handle) release() leftovers {
 	h.closed = true
 	h.cleanup.Stop()
 	h.wmu.Lock()
 	for p := range h.parks {
-		p.f.Close()
+		p.f.SetReadDeadline(aLongTimeAgo)
 	}
 	h.parks = nil
 	rest := leftovers{attached: h.own.attached, kept: h.kept}
