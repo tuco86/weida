@@ -8,7 +8,8 @@
  * resolves paths and, on darwin, lists the images dyld loaded (Linux has
  * /proc/self/maps). Test code: combine.sh builds it; never in a package.
  */
-#define _POSIX_C_SOURCE 200809L
+/* realpath is XSI: glibc declares it only with _XOPEN_SOURCE. */
+#define _XOPEN_SOURCE 700
 #define _DARWIN_C_SOURCE
 
 #include <erl_nif.h>
