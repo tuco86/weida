@@ -1,0 +1,26 @@
+# The C handle types the NIF hands out, without the weida_http_ prefix
+# (crates/beam/shared/README.md, "Kind tables"). The values the NIF builds
+# for one call (fields, limits, TLS terms, options) are dropped in that
+# call and are no kind; so are a response and an exchange, whose heads are
+# copied out and whose body and responder are taken in the call that
+# received them, and a parsed URL, a chunk and a text.
+context
+client
+client_request_op
+client_open_op
+open_request
+open_request_write_op
+open_request_finish_op
+body_reader
+body_reader_collect_op
+server
+server_bind_tcp_op
+server_bind_tls_op
+server_bind_quic_op
+server_close_op
+responder
+responder_respond_op
+responder_respond_bytes_op
+body_writer
+body_writer_write_op
+body_writer_finish_op
