@@ -210,27 +210,30 @@ def test_headers_cross_in_both_directions(server):
 
 
 def test_the_gil_is_released_while_a_call_blocks(server):
-    """A second Python thread runs while the first is parked in `next_msg`."""
+    """This thread runs while another is parked in `next_msg`: it publishes
+    what that `next_msg` waits for. A `next_msg` that held the GIL would keep
+    this thread, and the scripted server's with it, from running again.
+
+    Nothing here counts on how long a sleep takes: macOS stretches a 10 ms
+    sleep to 80 ms on a busy host, so a rate is no proof either way.
+    """
     nats = connected(server)
-    quiet = nats.subscribe("orders.>")
-    ticks = []
-    stop = threading.Event()
+    orders = nats.subscribe("orders.created")
+    waiting = threading.Event()
+    received = []
 
-    def ticker():
-        while not stop.is_set():
-            ticks.append(time.monotonic())
-            time.sleep(0.01)
+    def receive():
+        waiting.set()
+        received.append(orders.next_msg(waits.PATIENT))
 
-    thread = threading.Thread(target=ticker)
+    thread = threading.Thread(target=receive, daemon=True)
     thread.start()
-    try:
-        with pytest.raises(weida_nats.RequestTimeout):
-            quiet.next_msg(0.3)
-    finally:
-        stop.set()
-        thread.join()
-    # Had `next_msg` held the GIL for its 300 ms, the ticker could not run.
-    assert len(ticks) > 5, ticks
+    waits.wait_set(waiting, "the receiving thread to start")
+    # Long past the few bytecodes between `set` and the parked call.
+    time.sleep(0.05)
+    nats.publish("orders.created", b"from the other thread")
+    waits.join(thread, "the parked next_msg to return")
+    assert [message.payload for message in received] == [b"from the other thread"]
     nats.close()
 
 
