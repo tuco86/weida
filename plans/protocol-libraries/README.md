@@ -275,22 +275,23 @@ From the survey of 2026-12-05 (paths at that commit):
 
 ## 7. Run state and director notes
 
-**State (2026-12-05, after the JavaScript wave).** The Python and JavaScript waves are complete.
-JavaScript: WP-02 (the loader stubs) and WP-40 phases A, B (`weida-mqtt`, `-http`, `-nats`,
-`-nng`, `-amqp`, `-zmq`) and C are merged into `main`, beside `weida` and `weida-native-full`.
-Fixes the wave found and merged on the way: try-handle descriptors raise only at the first ask
-(`Tried::fd_raised_once`); libweida_zmq send and receive on a closed socket end with ENOTSOCK
-(Rust API: PUB/XPUB/XSUB `publish` returns `Result<Published>`, a new `Closer`; Python's close
-workaround removed); the Python TLS test material shared in `crates/py/shared/testing/` with a
-Windows `openssl` lookup (the TLS tests skipped on Windows before), the Python http name check
-without 127.0.0.2, the Python nats interop fixture for nats-server 2.15, the Python steerable
-proxy race. The wave gate passed on `4f7227e` (fmt, workspace clippy, the feature rows, nextest
-unit tier 2510 passed, the doc step, doctests; the `libzmq-interop` clippy through `run_jobs`
-#722). A forced `ci`-tier run of all js jobs (#721) passed every package on four platforms, the
-combination, and the `publish-npm` dry run of all eight packages with four prebuilds each. Push
-pipeline #723 on `f4151dc` passed. Next: JVM and Android (WP-50), then Erlang/Elixir (60), Go
-(70), Swift (80), then the release (run policy 2). The todo list a director keeps: per wave, its
-WPs, then "docs pass, gate, push, green".
+**State (2026-12-06, after the JVM wave).** The Python, JavaScript and JVM waves are complete.
+JVM: WP-50 phases A (run-time loading, `weida-jvm-core`, `weida-native-full`, natives inside
+the jars, generated kind tables, CI discovery by the package contract in `crates/jvm/shared/`),
+B (`weida-mqtt-jvm`, `-nats-`, `-nng-`, `-http-`, `-amqp-`, `-zmq-jvm`) and C (`publish-maven`:
+jars with Linux x86-64 and arm64 natives and `-android` AARs, a dry run until the Maven Central
+account exists) are merged into `main`. Fixes the wave found and merged on the way: a result a
+cancelled receive gave back now wakes the next take (a lost wakeup in `core.Wait`), `Wait.get`
+surfaces the library's exception at the timeout, closing any socket of a running zmq proxy ends
+it with ENOTSOCK (Rust API: `Device::closer()`, `Closer::closed()`). rumqttd 0.20.0 can drop a
+QoS 0 message when concurrent runs share it (B-401). The wave gate passed on `42ca487`
+(nextest unit tier 2513 passed; `libzmq-interop` clippy through `run_jobs` #765). A forced
+`ci`-tier run of both jvm jobs, `android-libweida` and `publish-maven` (#764) passed every
+package on both Linux architectures, every combination, all 28 JNI libraries for four Android
+ABIs without a `NEEDED` weida library, and the dry run of nine packages as jar and AAR. Push
+pipeline #766 on `ec5efb1` passed all jobs. Next: Erlang/Elixir (WP-60), Go (70), Swift (80),
+then the release (run policy 2). The todo list a director keeps: per wave, its WPs, then "docs
+pass, gate, push, green".
 
 **Where decisions are recorded.** Decision 0049; `docs/c/implementing.md` (the core, the
 reference crate, "What the other libraries found", "Candidates for the core": amqp and zmq
@@ -356,6 +357,12 @@ as a dry run and fails at the release, reported to the owner (run policy 3).
   list) passed on clang and failed only on gcc x86-64, in `js-linux-amd64` at the forced `ci`
   tier (mqtt and amqp); MSVC macro clashes with `windows.h` (`OPTIONAL`, `TEXT`) failed only on
   Windows. So the per-package acceptance is all js jobs at the default and the forced `ci` tier.
+- JVM wave lessons: the protocol workers needed four shared changes mid fan-out (kind-table
+  fallbacks for `_recv_fd` and `_events_fd`, the JNI `held` helpers, `Wait.Attempt.unclaimed`),
+  each made by the worker who found it as a standalone commit and cherry-picked onto `main`; a
+  wave's phase A should survey every protocol header for such shapes first. A hang in a local
+  run that the CI does not show is investigated, not retried: it was a lost wakeup in the core
+  that every receive shared. Concurrent local runs share one rumqttd and can disturb each other.
 - After every merge: `cargo fmt --all --check` (it failed twice after clean merges). Cargo
   conflicts: keep both sides, `cargo update -w --offline`.
 - Owner preferences: pause and report after each wave's push pipeline is green, before the next
