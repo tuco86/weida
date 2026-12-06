@@ -18,6 +18,8 @@ Java infrastructure the packages share is the package `weida-jvm-core`
 | `check.sh` | the CI's check of every package by the package contract below (`check.sh <default\|ci> <lib-dir> [<out-dir>]`, called by `jvm_check` of `.zeughaus-ci/build.sh`) |
 | `combine.sh` | the combination: every package's jar on one class path, each package's `combination/Combination.java` |
 | `android.sh` | every package for Android (`android.sh <out-dir>`, called by `.zeughaus-ci/android-libweida.sh`) |
+| `maven.sh` | the Maven Central components of every package (`stage`, `sign`, `check`, `bundle`, `components`), called by `.zeughaus-ci/publish-maven.sh` (Publishing, below) |
+| `consumer-rules.pro` | the R8/ProGuard rules every AAR carries |
 | `develop.sh` | what a developer runs for one package: its C library with cargo, its build and its tests |
 | `testing/` | test code for the packages' tests, compiled into each package's test classes by `test.sh` and never into a jar: `Waits` (the waits that report instead of killing: `within`, `join`, `until`, `EXPECTED_SECONDS`, and `WAIT`/`UNIT`, the timeout tests pass to an API's blocking forms), `StillWaiting` (the JUnit extension, registered through `META-INF/services` and JUnit's autodetection, that reports a test running past its expected time) and `TlsMaterial` (throwaway authorities and server, client and other-name certificates made with the `openssl` command line, and `CLIENT_SUBJECT`) |
 
@@ -33,13 +35,14 @@ this contract needs no job edit.
 
 | File | Required | What the CI does with it |
 | --- | --- | --- |
-| `package.properties` | yes | `name`, the artifact name (Maven `artifactId`) and the jar's file name; `library`, cargo's lib name of the native library the jar carries (`weida`, `weida_<p>`, `weida_full`; none for `weida-jvm-core`); `crate`, the C crate that builds it, from the workspace root (`crates/mqtt/weida-mqtt-c`: its `include/<library>.h`, `src/<library>_dyn.c`, and its cargo name for the Android build); `java.package`, where the generated classes go; `version.class`, optional, a class of `java.package` generated with the workspace version as `VERSION` |
+| `package.properties` | yes | `name`, the artifact name (Maven `artifactId`) and the jar's file name; `library`, cargo's lib name of the native library the jar carries (`weida`, `weida_<p>`, `weida_full`; none for `weida-jvm-core`); `crate`, the C crate that builds it, from the workspace root (`crates/mqtt/weida-mqtt-c`: its `include/<library>.h`, `src/<library>_dyn.c`, and its cargo name for the Android build); `java.package`, where the generated classes go and the package of the AAR's manifest; `description`, the POM's; `version.class`, optional, a class of `java.package` generated with the workspace version as `VERSION`. `maven.sh stage` refuses a package without `description` or `java.package` |
 | `build.sh` | yes | run with `WEIDA_LIB_DIR` (the directory holding all eight native libraries); one line: `exec ../shared/build.sh <dir>`, which writes `build/<name>.jar` |
 | `test.sh` | yes | `test.sh unit` on every push, `test.sh all` on the nightly and a release tag; one line: `exec ../shared/test.sh <dir> "$@"` |
 | `package.sh` | yes | the nightly and a release tag; one line: `exec ../shared/package.sh <dir>` |
 | `src/main/java/` | yes | the Java sources, compiled for Java 17 (`--release 17`) and, by `android.sh`, at language level 8 against Android API 24's `android.jar`: no lambdas or method references (API 24 has no `java.lang.invoke`), no `java.time`, `java.nio.file`, `java.util.Base64`, `java.lang.ref.Cleaner` or records |
 | `src/main/c/` | with a JNI library | its C sources: `glue.h` (below) and the glue, one function per static native of its `Native` class |
 | `src/main/kinds.txt` | with a JNI library | the C handle types the package maps, one per line without the prefix: the kind tables (below) |
+| `src/main/consumer-rules.pro` | with classes its C side finds by name beyond its exception | appended to `consumer-rules.pro` in the AAR's `proguard.txt`: `-keep` of each such class's constructors |
 | `src/test/java/` | if it has tests | JUnit 6 tests; those that need sockets, files or processes are `@Tag("io")` and run only in `test.sh all`. No test has a time limit (`AGENTS.md`): waits go through `testing/Waits`, a blocking API call takes `Waits.WAIT, Waits.UNIT` |
 | `smoke/Smoke.java` | with a native library | run by `package.sh` in the fresh directory, with the package's jar and `weida-jvm-core`'s on the class path, `PATH` reduced to `$JAVA_HOME/bin:/usr/bin:/bin` and `WEIDA_WORKSPACE_VERSION` set: it uses the jar as a dependency would |
 | `combination/Combination.java` | for a JNI library over `libweida_full` | run by `combine.sh` with every package's jar on the class path: proves the package opens weida-native-full's library and shares its one instance with weida |
@@ -52,11 +55,12 @@ first when it is missing or older than one of its sources. The build order is `w
 
 **Handing on.** Each `jvm-linux-*` job hands each package's jar on as
 `$CI_OUTPUT/jars/<name>.jar`: its classes and its natives for that one platform, as
-`native/<platform>/`. A publish job reads them as `$CI_INPUTS/jvm-linux-<arch>/jars/<name>.jar`
-and merges the `native/` trees of both into one jar per package. `android-libweida` hands on
-per package `$CI_OUTPUT/android/<name>/jni/<abi>/*.so` (its library and its JNI library for
-arm64-v8a, armeabi-v7a, x86_64 and x86) and `$CI_OUTPUT/android/<name>/classes.jar` (its
-classes at Java 8 bytecode, compiled against `android.jar`): what its AAR is made of.
+`native/<platform>/`. `publish-maven` reads them as `$CI_INPUTS/jvm-linux-<arch>/jars/<name>.jar`
+and merges the `native/` trees of both into one jar per package (Publishing, below).
+`android-libweida` hands on per package `$CI_OUTPUT/android/<name>/jni/<abi>/*.so` (its library
+and its JNI library for arm64-v8a, armeabi-v7a, x86_64 and x86) and
+`$CI_OUTPUT/android/<name>/classes.jar` (its classes at Java 8 bytecode, compiled against
+`android.jar`): what its AAR is made of.
 
 ## The loader rule
 
@@ -157,15 +161,14 @@ otherwise never see it.
 `combine.sh` (the nightly and a release tag, after every package's tests) puts every package's
 jar on one class path in a fresh directory and runs each package's
 `combination/Combination.java` there. weida-jvm's checks weida opens weida-native-full's
-`libraryPath()`, makes a round trip over an in-process bus, and proves a second consumer of that
-path shares the one instance: the JDK's foreign function API opens the same file and reads, on
-the same thread, the error record a failing call of weida left there (a second instance would
-hold none); the process maps exactly one weida library. **Each protocol package has its own
-`combination/Combination.java`**: its JNI library and weida's open the one `libweida_full` (both
-`libraryPath()`s equal `NativeFull.libraryPath()`) and work over it at once (weida's round trip
-runs while the package's own operation waits on its descriptor), the foreign function API reads
-the error record a failing call of the protocol library left on the same thread, and the process
-maps one weida library. A new protocol package joins by adding its own.
+`libraryPath()` and makes a round trip over an in-process bus; a protocol package's checks its
+JNI library and weida's open the one `libweida_full` (both `libraryPath()`s equal
+`NativeFull.libraryPath()`) and work over it at once (weida's round trip runs while the
+package's own operation waits on its descriptor). Each proves the one instance the same way:
+the JDK's foreign function API opens the same path and reads, on the same thread, the error
+record a failing call of the package's library left there (a second instance would hold none),
+and the process maps exactly one weida library besides the JNI libraries. **A new protocol
+package joins by adding its own `combination/Combination.java`.**
 
 ## Publishing
 
@@ -177,7 +180,7 @@ group `net.doodleshnookie`, at the workspace version:
 | Component | What |
 | --- | --- |
 | `<name>`, packaging `jar` | the jar of `jvm-linux-amd64`'s `jars/<name>.jar` with the `native/` tree of `jvm-linux-arm64`'s merged in (every other entry must be equal in both): classes for Java 17 and the natives of `linux-amd64` and `linux-arm64`. No job hands on a macOS or Windows jar (README §5 answer 7 of the plans), so on other platforms the loader takes `<prefix>.jni.path`, `<prefix>.native.path` or `java.library.path` |
-| `<name>-android`, packaging `aar` | an AAR of `android-libweida`'s `android/<name>/`: `classes.jar` (Java 8 classes compiled against API 24's `android.jar`), `jni/<abi>/` (the library and the JNI library for arm64-v8a, armeabi-v7a, x86_64, x86), `AndroidManifest.xml` (package `java.package`, `minSdkVersion` 24), an empty `R.txt` and `proguard.txt`: `consumer-rules.pro`, then the package's own `src/main/consumer-rules.pro` if it has one (classes its C side finds by name beyond its exception) |
+| `<name>-android`, packaging `aar` | an AAR of `android-libweida`'s `android/<name>/`: `classes.jar` (Java 8 classes compiled against API 24's `android.jar`), `jni/<abi>/` (the library and the JNI library for arm64-v8a, armeabi-v7a, x86_64, x86), `AndroidManifest.xml` (package `java.package`, `minSdkVersion` 24), an empty `R.txt` and `proguard.txt`: `consumer-rules.pro`, then the package's own `src/main/consumer-rules.pro` |
 
 The AAR is a component of its own (`-android`), not a classifier of the jar: an Android build
 resolves it with its own POM and dependencies, and neither variant carries what the other's
@@ -194,9 +197,6 @@ in: an application that wants the one `libweida_full` adds weida-native-full its
 version, which the loader rule needs. The consumer rules keep what the native side and the loader
 find by name: `NativeFull`'s public statics, every native method with its class's name, and the
 constructors of every `NativeException` subclass.
-
-For publishing, `package.properties` also has **`description`** (the POM's) and
-**`java.package`** (the AAR manifest's package), which `maven.sh stage` refuses to go without.
 
 A `v*` tag uploads one bundle of every component Central does not have yet
 (`GET .../published`) to the Central Portal's publisher API (`publishingType=AUTOMATIC`) and
