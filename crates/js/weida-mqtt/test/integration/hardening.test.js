@@ -23,6 +23,12 @@ scenario("getters and disconnect do not wait for a stalled publish", async () =>
   const context = new mqtt.Context();
   const { client, events } = await context.connect(server.address, new mqtt.ConnectOptions({ clientId: "blocked-1" }));
   const stalled = client.publish(new mqtt.Message("t", peer.bytes("x"), { qos: 1 }));
+  // The disconnect ends the publish, and which of the two reaches this
+  // thread first is open: each op has its own descriptor. So the assertion
+  // holds the publish from here; awaited only after the disconnect, a
+  // rejection that came first had no handler, and node:test fails the
+  // running test with an unhandled rejection.
+  const ended = assert.rejects(stalled, mqtt.MqttError, "the disconnect ends the publish");
   // If a getter or the disconnect waited for the stalled publish this would
   // hang, and the CI job's budget is the guard.
   assert.equal(client.clientId, "blocked-1");
@@ -30,7 +36,7 @@ scenario("getters and disconnect do not wait for a stalled publish", async () =>
   assert.equal(client.isEncrypted, false);
   assert.equal(client.session.clientId, "blocked-1");
   await client.disconnect();
-  await assert.rejects(stalled, mqtt.MqttError, "the disconnect ends the publish");
+  await ended;
   assert.equal(await events.recv(), null);
   server.close();
   context.drop();
