@@ -11,8 +11,6 @@ crates/py/weida-py/src/weida/libweida.*
 crates/py/weida-py/src/weida/weida.dll
 # Any npm install; each package of crates/js ignores its own build outputs.
 node_modules/
-# What crates/jvm/weida-jvm/build.sh and test.sh build.
-crates/jvm/weida-jvm/build/
 # What crates/beam/weida's rebar3 and c_src/build.sh build.
 crates/beam/weida/_build/
 crates/beam/weida/priv/
