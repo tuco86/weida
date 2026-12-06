@@ -638,11 +638,10 @@ struct EngineInner {
     /// `zmq_close()`'s accounting.
     slot: SocketSlot,
     state: Mutex<EngineState>,
-    /// Whether the socket is closed. Set under `state`'s lock, so that
-    /// admission reads it in step with the peer table, and read without the
-    /// lock by a send or a receive that found nothing ([`Engine::ensure_open`]),
-    /// so the message path never takes a lock for it.
-    closed: AtomicBool,
+    /// Whether the socket is closed, and the bell its close rings; shared
+    /// with every [`Closer`], so that a wait for the close holds this and not
+    /// the socket.
+    closing: Arc<Closing>,
     /// The per-address counts and the handshakes that eviction may end; see
     /// [`Admission`]. Locked after `state`, and never before it.
     admission: Mutex<Admission>,
@@ -677,6 +676,11 @@ impl Drop for EngineInner {
         for (_, peer) in state.peers.drain() {
             peer.pipe.close();
         }
+        drop(state);
+        // A socket that is let go is closed too, and a wait for its close
+        // ends with it.
+        self.closing.closed.store(true, Ordering::SeqCst);
+        self.closing.bell.notify_waiters();
     }
 }
 
@@ -727,7 +731,7 @@ impl Engine {
                     last_endpoint: None,
                     next_peer: 1,
                 }),
-                closed: AtomicBool::new(false),
+                closing: Arc::default(),
                 admission: Mutex::new(Admission::default()),
                 refusals: LogGate::new(LOG_PERIOD),
                 refused: AtomicU64::new(0),
@@ -797,7 +801,7 @@ impl Engine {
         let monitor = self.inner.monitor.install(events);
         // Installed before the look: a close after the look stops this
         // monitor itself, and one before it is seen here.
-        if self.inner.closed.load(Ordering::SeqCst) {
+        if self.inner.closing.is_closed() {
             self.inner.monitor.stop();
         }
         monitor
@@ -1160,10 +1164,11 @@ impl Engine {
     /// Idempotent. The engine's own drop does the same thing, so a socket
     /// that is simply let go closes its connections too. Every send and
     /// receive from then on is `ENOTSOCK`, and one parked on the socket wakes
-    /// into it: the flag is set before the bells ring.
+    /// into it: the flag is set before the bells ring. A wait for the close
+    /// ([`Closer::closed`]) wakes last, to a socket that is closed through.
     pub fn close(&self) {
         let mut state = self.lock();
-        self.inner.closed.store(true, Ordering::SeqCst);
+        self.inner.closing.closed.store(true, Ordering::SeqCst);
         for bound in state.binds.drain(..) {
             bound.task.abort();
         }
@@ -1183,6 +1188,7 @@ impl Engine {
         // as they end; what closing the socket adds is the last event a
         // monitor will ever see.
         self.inner.monitor.stop();
+        self.inner.closing.bell.notify_waiters();
     }
 
     /// A handle that closes this socket from wherever it is held, without
@@ -1190,6 +1196,7 @@ impl Engine {
     pub fn closer(&self) -> Closer {
         Closer {
             engine: Arc::downgrade(&self.inner),
+            closing: Arc::clone(&self.inner.closing),
         }
     }
 
@@ -1203,7 +1210,7 @@ impl Engine {
     /// sets the flag before it rings the bells, so a wait parked on the
     /// socket wakes into this answer.
     pub(crate) fn ensure_open(&self) -> Result<()> {
-        if self.inner.closed.load(Ordering::SeqCst) {
+        if self.inner.closing.is_closed() {
             return Err(Error::ENOTSOCK("this socket is closed".into()));
         }
         Ok(())
@@ -1269,13 +1276,16 @@ impl std::fmt::Debug for Engine {
 /// Closes a socket from wherever it is held: `zmq_close` for a caller whose
 /// own thread or task is parked in a send or a receive on the socket, which
 /// then ends with `ENOTSOCK`. Every socket type hands one out
-/// (`closer()`); the socket's `close` is the same call.
+/// (`closer()`); the socket's `close` is the same call. It also waits for
+/// the close ([`Closer::closed`]), which is how a device notices the close
+/// of a socket it is not parked on.
 ///
 /// A closer does not keep the socket alive: once the socket is gone, closing
 /// does nothing, because its drop already closed it.
 #[derive(Clone, Debug)]
 pub struct Closer {
     engine: Weak<EngineInner>,
+    closing: Arc<Closing>,
 }
 
 impl Closer {
@@ -1284,6 +1294,45 @@ impl Closer {
         if let Some(inner) = self.engine.upgrade() {
             Engine { inner }.close();
         }
+    }
+
+    /// Waits until the socket is closed: by its `close`, by a closer or by
+    /// its drop, and at once for a socket that already is. The close wakes
+    /// the wait, which looks at nothing in between, and the wait does not
+    /// keep the socket alive.
+    ///
+    /// What a device waits on beside its work ([`crate::proxy()`]): a
+    /// socket it only writes to, or does not read while paused, has no
+    /// receive or send parked on it that the close could end.
+    pub async fn closed(&self) {
+        // Created before the look: a close after the look rings it, and one
+        // before the look is seen there.
+        let bell = self.closing.bell.notified();
+        if self.closing.is_closed() {
+            return;
+        }
+        bell.await;
+    }
+}
+
+/// Whether a socket is closed, and the bell its close rings: apart from the
+/// engine, so that a [`Closer`] waiting for the close does not keep the
+/// socket alive.
+#[derive(Debug, Default)]
+struct Closing {
+    /// Set under the engine's `state` lock, so that admission reads it in
+    /// step with the peer table, and read without the lock by a send or a
+    /// receive that found nothing ([`Engine::ensure_open`]), so the message
+    /// path never takes a lock for it. Set by the engine's drop too.
+    closed: AtomicBool,
+    /// Rung once the flag is set and the close is done: wakes every
+    /// [`Closer::closed`].
+    bell: Notify,
+}
+
+impl Closing {
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 }
 
@@ -1372,7 +1421,7 @@ impl EngineInner {
         now: Instant,
     ) -> Admitted {
         let mut state = lock_unpoisoned(&self.state);
-        if self.closed.load(Ordering::SeqCst) {
+        if self.closing.is_closed() {
             return Admitted::SocketClosed;
         }
         let mut admission = lock_unpoisoned(&self.admission);

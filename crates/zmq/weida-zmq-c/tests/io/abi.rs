@@ -1206,6 +1206,102 @@ fn a_device_end_is_one_socket_once_and_a_steerable_device_answers_statistics() {
     }
 }
 
+/// Claim: the `_close` of any socket of a running device ends it with
+/// `-WEIDA_ZMQ_ENOTSOCK`, whichever way the device uses the socket: the PUSH
+/// frontend it only writes to, the PULL backend it reads, the capture socket
+/// it writes a copy to and, steerable, the control socket and the backend of
+/// a paused device. A device used to run on after the close of a socket it
+/// only writes to.
+#[test]
+fn the_close_of_any_socket_of_a_device_ends_it() {
+    let ctx = context();
+    let cases = [
+        (false, "frontend", false),
+        (false, "backend", false),
+        (false, "capture", false),
+        (true, "frontend", false),
+        (true, "backend", false),
+        (true, "capture", false),
+        (true, "control", false),
+        (true, "backend", true),
+    ];
+    for (steerable, end, paused) in cases {
+        let frontend = Push::new(ctx);
+        frontend.bind(&format!("inproc://{}", unique("device-front")));
+        let backend = Pull::new(ctx);
+        backend.bind(&format!("inproc://{}", unique("device-back")));
+        let capture = Push::new(ctx);
+        let control = Pair::new(ctx);
+        let control_endpoint = control.bind(&format!("inproc://{}", unique("device-control")));
+        let ends = [
+            frontend.as_device(),
+            backend.as_device(),
+            capture.as_device(),
+            control.as_device(),
+        ];
+        let mut op = null_mut();
+        // SAFETY: live devices and a writable out-parameter.
+        ok(unsafe {
+            if steerable {
+                weida_zmq_proxy_steerable(ends[0], ends[1], ends[2], ends[3], &mut op)
+            } else {
+                weida_zmq_proxy(ends[0], ends[1], ends[2], &mut op)
+            }
+        });
+        // A device takes its sockets in order, so it runs once it holds the
+        // last one.
+        weida_testkit::poll_until("the device takes the sockets", WAIT, || {
+            let mut n = 0;
+            // SAFETY: live handles and a writable out-parameter.
+            let rc = unsafe {
+                if steerable {
+                    weida_zmq_pair_socket_peer_count(control.0, &mut n)
+                } else {
+                    weida_zmq_push_socket_peer_count(capture.0, &mut n)
+                }
+            };
+            rc == -WEIDA_ZMQ_EAGAIN
+        });
+        if paused {
+            let steer = Pair::new(ctx);
+            steer.connect(&control_endpoint);
+            // The reply to a STATISTICS sent after the PAUSE says that the
+            // device read the PAUSE: it reads its control socket in order.
+            for command in [WEIDA_ZMQ_STEER_PAUSE, WEIDA_ZMQ_STEER_STATISTICS] {
+                // SAFETY: a static string.
+                let command = unsafe { std::ffi::CStr::from_ptr(weida_zmq_steer_command(command)) };
+                assert_eq!(steer.send(&[command.to_bytes()]), 0);
+            }
+            assert_eq!(steer.next().len(), 8, "the eight counters");
+        }
+        match end {
+            "frontend" => frontend.close(),
+            "backend" => backend.close(),
+            "capture" => capture.close(),
+            _ => control.close(),
+        }
+        let mut statistics = weida_zmq_proxy_statistics::default();
+        // SAFETY: a live op and a writable out-parameter.
+        let rc = settle("the device ends", |t| unsafe {
+            weida_zmq_proxy_op_wait(op, t, &mut statistics)
+        });
+        assert_eq!(
+            rc,
+            -WEIDA_ZMQ_ENOTSOCK,
+            "the close of the {end} (steerable {steerable}, paused {paused}): {}",
+            last_message()
+        );
+        assert_eq!(last_errno().as_deref(), Some("ENOTSOCK"));
+        // SAFETY: live handles, dropped once.
+        unsafe {
+            weida_zmq_proxy_op_drop(op);
+            for end in ends {
+                weida_zmq_device_drop(end);
+            }
+        }
+    }
+}
+
 /// The REP echo peer of the `zeromq` crate, and its REQ client: an
 /// independent implementation as the other end, the C smoke's model.
 mod interop {

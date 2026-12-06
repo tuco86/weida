@@ -247,9 +247,9 @@ serialises", without changing the Rust library (`src/held.rs`):
   `_split`, which waits for an op in flight because the handle it consumes cannot be given back.
 - **A close needs no lock.** `_close(s)` closes the Rust socket through the `Closer` the handle
   keeps beside the lock, so it never answers `-WEIDA_ZMQ_EAGAIN` and never waits: a take or an op
-  in flight on the socket (a send, a proxy holding it) ends with `-WEIDA_ZMQ_ENOTSOCK`, the take's
-  descriptor raised (R11), and so does every send and receive after it. That is how a thread
-  parked in a receive with no deadline is stopped from another
+  in flight on the socket (a send, a proxy holding it, whichever way the proxy uses it) ends with
+  `-WEIDA_ZMQ_ENOTSOCK`, the take's descriptor raised (R11), and so does every send and receive
+  after it. That is how a thread parked in a receive with no deadline is stopped from another
   (`abi::a_close_ends_the_receive_in_flight_and_raises_its_descriptor`).
 - **A call that needs the socket goes first.** A send, an access or a split takes a ticket before it
   cancels the take, and a receive try that finds a ticket outstanding neither starts nor resumes a take: it
@@ -387,13 +387,16 @@ XSUB, PUSH, PULL or PAIR socket (REQ and REP are not device ends: their alternat
 application's to drive; nor are halves). `weida_zmq_proxy(front, back, capture_or_NULL, &op)` and
 `weida_zmq_proxy_steerable(front, back, capture_or_NULL, control, &op)` run `proxy` and
 `proxy_steerable` as an op: each socket is held for the op's time (calls on it answer
-`-WEIDA_ZMQ_EAGAIN`, except `_close`, which ends the device), dropping the op ends the device and
-gives the sockets back, and the sockets are not consumed. The wait writes a
-`weida_zmq_proxy_statistics`. A device ends with `-WEIDA_ZMQ_ETERM` or `-WEIDA_ZMQ_ENOTSOCK` when
-its sockets go away (the ordinary endings) and, steerable, with 0 on
-`TERMINATE`; the control messages are `weida_zmq_steer_command(WEIDA_ZMQ_STEER_*)` and the reply to
-`STATISTICS` is read with `weida_zmq_proxy_statistics_decode`. One socket cannot be two ends of
-one device (`-WEIDA_ZMQ_EINVAL`).
+`-WEIDA_ZMQ_EAGAIN`, except `_close`), dropping the op ends the device and gives the sockets back,
+and the sockets are not consumed. The wait writes a `weida_zmq_proxy_statistics`. A device ends
+with `-WEIDA_ZMQ_ETERM` or `-WEIDA_ZMQ_ENOTSOCK` when its sockets go away (the ordinary endings)
+and, steerable, with 0 on `TERMINATE`. The `_close` of any of its sockets ends it with
+`-WEIDA_ZMQ_ENOTSOCK` at once, whichever way the device uses the socket: a side it only writes to
+(a PUSH, a PUB), the capture socket, the control socket, and the data sockets of a paused device,
+which it does not read (`abi::the_close_of_any_socket_of_a_device_ends_it`). The control messages
+are `weida_zmq_steer_command(WEIDA_ZMQ_STEER_*)` and the reply to `STATISTICS` is read with
+`weida_zmq_proxy_statistics_decode`. One socket cannot be two ends of one device
+(`-WEIDA_ZMQ_EINVAL`).
 
 ## Readiness
 
@@ -423,8 +426,10 @@ wake R11 allows. A try on a socket another call has cancelled raises it again.
   waited for ever. A close has to reach the socket that a waiting call holds, because ending that
   call is what a close from another thread is for, so the handle keeps the Rust socket's `Closer`
   (`closer()`, a weak handle that closes without the socket) and `_close` takes no lock. The Rust
-  library ends every send and receive of a closed socket with `ENOTSOCK`, so what was in flight
-  ends there and not in this layer.
+  library ends every send and receive of a closed socket with `ENOTSOCK`, and a device at the close
+  of any of its sockets (it waits on each socket's close beside its loop, so one it only writes to
+  is no exception), so what was in flight ends there and not in this layer. A device end hands the
+  device its socket's own `Closer` for that.
 - **Halves are handles of their own.** The Rust `split` gives two values that share the connections
   and not the pattern state; each is a handle with its own lock, which is how concurrent send and
   receive is offered. A half has no endpoint functions (the Rust halves have none).
