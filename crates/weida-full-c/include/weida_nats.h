@@ -1649,8 +1649,8 @@ int weida_nats_headers_new(weida_nats_headers **out);
 
 /**
  * Sets `OwnedHeaders::status`, the three-digit status after `NATS/1.0`, or
- * none for a negative value (R7). A value above 999 is `-WEIDA_NATS_EINVAL`;
- * whether it can be encoded is decided when it is published.
+ * none for a negative value (R7). A value above 999, which three digits
+ * cannot write, is `-WEIDA_NATS_EINVAL` and leaves the block as it was.
  *
  * # Safety
  *
