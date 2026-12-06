@@ -3266,7 +3266,7 @@ dependencies = [
 
 [[package]]
 name = "weida"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "aws-lc-rs",
  "blake3",
@@ -3300,7 +3300,7 @@ dependencies = [
 
 [[package]]
 name = "weida-amqp"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "bytes",
  "fe2o3-amqp",
@@ -3316,7 +3316,7 @@ dependencies = [
 
 [[package]]
 name = "weida-amqp-c"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "fe2o3-amqp",
  "rcgen",
@@ -3332,11 +3332,11 @@ dependencies = [
 
 [[package]]
 name = "weida-amqp-codec"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 
 [[package]]
 name = "weida-broker"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "tokio",
  "tracing",
@@ -3347,7 +3347,7 @@ dependencies = [
 
 [[package]]
 name = "weida-c"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "bytes",
  "nix",
@@ -3363,7 +3363,7 @@ dependencies = [
 
 [[package]]
 name = "weida-c-core"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "nix",
  "rcgen",
@@ -3379,11 +3379,11 @@ dependencies = [
 
 [[package]]
 name = "weida-core"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 
 [[package]]
 name = "weida-full-c"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "weida-amqp-c",
  "weida-c",
@@ -3397,7 +3397,7 @@ dependencies = [
 
 [[package]]
 name = "weida-http"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "bytes",
  "h3",
@@ -3420,7 +3420,7 @@ dependencies = [
 
 [[package]]
 name = "weida-http-c"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "bytes",
  "rcgen",
@@ -3435,11 +3435,11 @@ dependencies = [
 
 [[package]]
 name = "weida-http-codec"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 
 [[package]]
 name = "weida-mqtt"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "bytes",
  "futures",
@@ -3454,7 +3454,7 @@ dependencies = [
 
 [[package]]
 name = "weida-mqtt-c"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "rcgen",
  "rustls",
@@ -3467,11 +3467,11 @@ dependencies = [
 
 [[package]]
 name = "weida-mqtt-codec"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 
 [[package]]
 name = "weida-nats"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "async-nats",
  "bytes",
@@ -3489,7 +3489,7 @@ dependencies = [
 
 [[package]]
 name = "weida-nats-c"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "bytes",
  "rcgen",
@@ -3504,11 +3504,11 @@ dependencies = [
 
 [[package]]
 name = "weida-nats-codec"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 
 [[package]]
 name = "weida-nng"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "bytes",
  "futures",
@@ -3529,7 +3529,7 @@ dependencies = [
 
 [[package]]
 name = "weida-nng-c"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "rcgen",
  "tokio",
@@ -3543,7 +3543,7 @@ dependencies = [
 
 [[package]]
 name = "weida-openbao"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "rcgen",
  "rustls",
@@ -3561,7 +3561,7 @@ dependencies = [
 
 [[package]]
 name = "weida-protocol"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "criterion",
  "minicbor",
@@ -3570,7 +3570,7 @@ dependencies = [
 
 [[package]]
 name = "weida-raft"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "minicbor",
  "openraft",
@@ -3583,7 +3583,7 @@ dependencies = [
 
 [[package]]
 name = "weida-runtime"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "futures",
  "nix",
@@ -3595,18 +3595,18 @@ dependencies = [
 
 [[package]]
 name = "weida-sp"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 
 [[package]]
 name = "weida-testkit"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "weida-winpipe"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "tokio",
  "windows-sys 0.61.2",
@@ -3614,7 +3614,7 @@ dependencies = [
 
 [[package]]
 name = "weida-zmq"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "bytes",
  "crypto_box",
@@ -3636,7 +3636,7 @@ dependencies = [
 
 [[package]]
 name = "weida-zmq-c"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 dependencies = [
  "tokio",
  "weida-c-core",
@@ -3648,11 +3648,11 @@ dependencies = [
 
 [[package]]
 name = "weida-zmtp"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 
 [[package]]
 name = "weida-zz-full-link"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20-dev"
 
 [[package]]
 name = "win_uds"
