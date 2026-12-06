@@ -32,11 +32,11 @@ def options(**kwargs):
     return weida_nng.SocketOptions(**kwargs)
 
 
-def endpoints(tmp_path):
+def endpoints(ipc_dir):
     """One endpoint per transport this binding exposes."""
     return {
         "tcp": "tcp://127.0.0.1:0",
-        "ipc": f"ipc://{tmp_path}/round-trip.sock",
+        "ipc": f"ipc://{ipc_dir}/round-trip.sock",
         "inproc": "inproc://round-trip",
     }
 
@@ -49,12 +49,12 @@ def endpoints(tmp_path):
         "inproc",
     ],
 )
-def test_a_request_reaches_a_replier_and_the_reply_comes_back(tmp_path, transport):
+def test_a_request_reaches_a_replier_and_the_reply_comes_back(ipc_dir, transport):
     async def exchange():
         ctx = weida_nng.Context()
         server = weida_nng.RepSocket(ctx, options())
         client = weida_nng.ReqSocket(ctx, options())
-        url = await server.listen(endpoints(tmp_path)[transport])
+        url = await server.listen(endpoints(ipc_dir)[transport])
         await client.dial(url)
 
         await client.send(b"ping")

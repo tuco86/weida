@@ -51,12 +51,12 @@ def test_a_pipe_says_who_it_is_and_where_it_goes(run):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="ipc:// credentials are what the kernel says on Unix")
-def test_an_ipc_pipe_carries_the_peer_credentials_the_kernel_reported(run, tmp_path):
+def test_an_ipc_pipe_carries_the_peer_credentials_the_kernel_reported(run, ipc_dir):
     async def scenario():
         ctx = weida_nng.Context()
         server = weida_nng.PullSocket(ctx)
         client = weida_nng.PushSocket(ctx)
-        await connected(ctx, server, client, f"ipc://{tmp_path}/credentials.sock")
+        await connected(ctx, server, client, f"ipc://{ipc_dir}/credentials.sock")
 
         (accepted,) = server.pipes()
         assert accepted.uid == os.getuid()

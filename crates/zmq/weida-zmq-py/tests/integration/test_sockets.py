@@ -32,6 +32,15 @@ def run(coroutine):
     return waits.run(coroutine, DEADLINE)
 
 
+@pytest.fixture
+def ipc_dir():
+    """A directory for `ipc://` sockets. Not `tmp_path`: with the test's name
+    in it, pytest's path under macOS's temporary directory passes the 113-byte
+    limit of an ipc endpoint."""
+    with tempfile.TemporaryDirectory(prefix="weida-zmq-") as directory:
+        yield pathlib.Path(directory)
+
+
 ALL_SOCKET_TYPES = [
     ("ReqSocket", "REQ"),
     ("RepSocket", "REP"),
@@ -47,11 +56,11 @@ ALL_SOCKET_TYPES = [
 ]
 
 
-def endpoints(tmp_path):
+def endpoints(ipc_dir):
     """One endpoint per transport, all three of which the library implements."""
     return {
         "tcp": "tcp://127.0.0.1:0",
-        "ipc": f"ipc://{tmp_path}/round-trip.sock",
+        "ipc": f"ipc://{ipc_dir}/round-trip.sock",
         "inproc": "inproc://round-trip",
     }
 
@@ -64,7 +73,7 @@ def endpoints(tmp_path):
         "inproc",
     ],
 )
-def test_req_rep_round_trip(transport, tmp_path):
+def test_req_rep_round_trip(transport, ipc_dir):
     """The round trip, over every transport."""
 
     async def exchange():
@@ -72,7 +81,7 @@ def test_req_rep_round_trip(transport, tmp_path):
         server = weida_zmq.RepSocket(context)
         client = weida_zmq.ReqSocket(context)
 
-        bound = await server.bind(endpoints(tmp_path)[transport])
+        bound = await server.bind(endpoints(ipc_dir)[transport])
         await client.connect(bound)
 
         await client.send(b"Hello")
@@ -133,7 +142,7 @@ def test_a_multipart_message_crosses_whole():
 
 @pytest.mark.skipif(sys.platform == "win32", reason="ipc:// is Unix only")
 @pytest.mark.parametrize("name,kind", ALL_SOCKET_TYPES)
-def test_every_socket_type_binds_connects_and_disconnects(name, kind, tmp_path):
+def test_every_socket_type_binds_connects_and_disconnects(name, kind, ipc_dir):
     """All eleven, with the endpoint surface every socket has."""
 
     async def endpoints_of_one():
@@ -142,7 +151,7 @@ def test_every_socket_type_binds_connects_and_disconnects(name, kind, tmp_path):
         assert socket.socket_type == kind
         assert await socket.last_endpoint() is None
 
-        bound = await socket.bind(f"ipc://{tmp_path}/{name}.sock")
+        bound = await socket.bind(f"ipc://{ipc_dir}/{name}.sock")
         assert await socket.last_endpoint() == bound
         await socket.unbind(bound)
 
@@ -226,11 +235,11 @@ def test_an_ipc_endpoint_is_a_path_that_exists():
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="ipc:// is Unix only")
-def test_a_peer_snapshot_says_what_the_handshake_and_the_kernel_say(tmp_path):
+def test_a_peer_snapshot_says_what_the_handshake_and_the_kernel_say(ipc_dir):
     async def snapshot():
         context = weida_zmq.Context()
         router = weida_zmq.RouterSocket(context)
-        endpoint = await router.bind(f"ipc://{tmp_path}/peers.sock")
+        endpoint = await router.bind(f"ipc://{ipc_dir}/peers.sock")
         options = weida_zmq.SocketOptions()
         options.set("ZMQ_ROUTING_ID", b"worker-1")
         dealer = weida_zmq.DealerSocket(context, options)
