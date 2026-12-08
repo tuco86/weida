@@ -23,7 +23,7 @@ let root = "crates/swift/weida"
 /// because SwiftPM caches a manifest's result by its text and environment and
 /// would not see the build appear. release.sh rewrites the line below, which
 /// stays one line.
-let release: (url: String, checksum: String)? = nil
+let release: (url: String, checksum: String)? = (url: "https://github.com/tuco86/weida/releases/download/v0.1.0-alpha.21/CWeida.xcframework.zip", checksum: "21765ff60b6d86babf8233ba9695810430f57b7b1ac377ccc0c22dea3eed0c91")
 
 let cweida: Target =
     if let release, Context.environment["WEIDA_SWIFT_LOCAL"] != "1" {
