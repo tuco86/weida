@@ -15,8 +15,13 @@
 //! next(timeout)  -- takes value, polls     turn() / lease() / now()
 //!                   its event future   <--  drops the flight: the value is home,
 //!                   (no result yet)         and takes it for its own call
-//! next(timeout)  -- starts a new flight
+//! next(timeout)  -- waits for the value to come home, then starts a new flight
 //! ```
+//!
+//! The drop of the flight and the taking of the value are one step under the
+//! take's mutex, the only place a take is polled: a reader that tried again
+//! in between (the drop wakes it) would start a new flight with the value
+//! and leave the call that dropped the old one without it.
 //!
 //! An operation takes its turn (`turn`) in the thread that starts it, before
 //! its work is spawned on the reactor, and the value (`lease`) once the turn
@@ -70,6 +75,18 @@ impl<T> Home<T> {
         };
         for waker in wakers {
             waker.wake();
+        }
+    }
+
+    /// The value once it is home, else `cx` is woken when it comes back.
+    fn poll_take(&self, cx: &mut Context<'_>) -> Poll<T> {
+        let mut slot = self.lock();
+        match slot.item.take() {
+            Some(item) => Poll::Ready(item),
+            None => {
+                slot.wakers.push(cx.waker().clone());
+                Poll::Pending
+            }
         }
     }
 }
@@ -157,21 +174,14 @@ impl<T, E> Takes<T, E> {
             return Poll::Ready(done);
         }
         if self.flight.is_none() {
-            let mut slot = self.home.lock();
-            match slot.item.take() {
-                Some(item) => {
-                    drop(slot);
-                    self.flight = Some(start(Holder {
-                        item: Some(item),
-                        home: Arc::clone(&self.home),
-                    }));
-                }
-                None => {
-                    // An operation has it; its return wakes this take.
-                    slot.wakers.push(cx.waker().clone());
-                    return Poll::Pending;
-                }
-            }
+            // An operation has the value; its return wakes this take.
+            let Poll::Ready(item) = self.home.poll_take(cx) else {
+                return Poll::Pending;
+            };
+            self.flight = Some(start(Holder {
+                item: Some(item),
+                home: Arc::clone(&self.home),
+            }));
         }
         let flight = self.flight.as_mut().expect("a flight was just started");
         match flight.as_mut().poll(cx) {
@@ -234,14 +244,26 @@ impl<T: Send + 'static, E: Send + 'static> Held<T, E> {
         }
     }
 
-    /// Drops the take in flight, if any. A closed handle has none.
-    fn yield_flight(&self) {
-        // A reader waiting on the descriptor armed this flight: with the
-        // flight gone nothing would wake it, so it is woken to start again
-        // (it then waits for the value to come home, whose return wakes it).
-        if self.takes.with(Takes::cancel).is_ok() {
-            self.takes.wake();
+    /// The value, taken from its home, or from the take in flight, which is
+    /// dropped and so gives it back, in one step with the drop (the module
+    /// doc). `None` only once the take was closed: the close drops the
+    /// flight it took out after it let go of the take's mutex, and the value
+    /// comes home with that drop.
+    fn reclaim(&self) -> Option<T> {
+        if let Some(item) = self.home.lock().item.take() {
+            return Some(item);
         }
+        let Ok(item) = self.takes.with(|takes| {
+            takes.cancel();
+            self.home.lock().item.take()
+        }) else {
+            return self.home.lock().item.take();
+        };
+        // A reader waiting on the descriptor armed the flight just dropped:
+        // nothing else would wake it, so it is woken to start again (it then
+        // waits for the value to come home, whose return wakes it).
+        self.takes.wake();
+        item
     }
 
     /// The turn of an operation being started, taken now, in the starting
@@ -267,40 +289,27 @@ impl<T: Send + 'static, E: Send + 'static> Held<T, E> {
     }
 
     /// The value, for the operation whose turn `turn` is, once the turn
-    /// came. `None` when the value is gone (a take's future panicked).
-    pub(crate) async fn lease(&self, turn: Turn) -> Option<Lease<T>> {
+    /// came.
+    pub(crate) async fn lease(&self, turn: Turn) -> Lease<T> {
         let turn = match turn {
             Turn::Now(permit) => permit,
             Turn::Queued(queued) => queued.await.expect("the gate is never closed"),
         };
-        let item = {
-            let taken = self.home.lock().item.take();
-            match taken {
-                Some(item) => Some(item),
-                None => {
-                    self.yield_flight();
-                    self.home.lock().item.take()
-                }
-            }
-        }?;
-        Some(Lease {
+        let item = match self.reclaim() {
+            Some(item) => item,
+            None => std::future::poll_fn(|cx| self.home.poll_take(cx)).await,
+        };
+        Lease {
             item: Some(item),
             home: Arc::clone(&self.home),
             _turn: turn,
-        })
+        }
     }
 
     /// The value, for one accessor: `-EAGAIN` while an operation runs.
     pub(crate) fn now<R>(&self, f: impl FnOnce(&T) -> R) -> Result<R, c_int> {
         let _turn = self.home.gate.try_acquire().map_err(|_| busy())?;
-        let taken = self.home.lock().item.take();
-        let item = match taken {
-            Some(item) => item,
-            None => {
-                self.yield_flight();
-                self.home.lock().item.take().ok_or_else(busy)?
-            }
-        };
+        let item = self.reclaim().ok_or_else(busy)?;
         let out = f(&item);
         self.home.put_back(item);
         Ok(out)
@@ -331,6 +340,7 @@ impl<T: Send + 'static, E: Send + 'static> Held<T, E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tokio::sync::mpsc;
     use weida_c_core::ECLOSED;
 
@@ -383,10 +393,7 @@ mod tests {
         let (held, tx) = held();
         assert_eq!(held.take(0), Err(-EAGAIN));
 
-        let lease = held
-            .lease(held.turn())
-            .await
-            .expect("the take yields the value");
+        let lease = held.lease(held.turn()).await;
         assert_eq!(lease.id, 7);
         // While the operation runs an accessor is refused, and a take waits.
         assert_eq!(held.now(|s| s.id), Err(-EAGAIN));
@@ -399,6 +406,30 @@ mod tests {
             Ok(Some(9)),
             "the value came home with the event"
         );
+    }
+
+    #[tokio::test]
+    async fn a_reader_that_tries_again_at_once_cannot_keep_the_value_from_an_operation() {
+        // A reader whose take was dropped tries again at once (a descriptor
+        // that turned readable, a loop with a timeout): between the drop
+        // and the taking of the value it would start a new flight with it,
+        // and the operation would find it gone, unless the two are one step.
+        let (held, _tx) = held();
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader = std::thread::spawn({
+            let (held, stop) = (Arc::clone(&held), Arc::clone(&stop));
+            move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let _ = held.take(0);
+                }
+            }
+        });
+        for _ in 0..1000 {
+            assert_eq!(held.lease(held.turn()).await.id, 7, "an operation");
+            assert_eq!(held.now(|s| s.id), Ok(7), "an accessor");
+        }
+        stop.store(true, Ordering::Relaxed);
+        reader.join().expect("the reader ran");
     }
 
     #[test]
@@ -420,7 +451,7 @@ mod tests {
         let op = tokio::spawn({
             let held = Arc::clone(&held);
             async move {
-                let _lease = held.lease(turn).await.expect("home");
+                let _lease = held.lease(turn).await;
                 leased.send(()).expect("the test waits");
                 std::future::pending::<()>().await;
             }
@@ -435,7 +466,7 @@ mod tests {
     async fn operations_take_turns_in_the_order_they_were_started() {
         let (held, _tx) = held();
         let order = Arc::new(Mutex::new(Vec::new()));
-        let first = held.lease(held.turn()).await.expect("home");
+        let first = held.lease(held.turn()).await;
         let mut turns: Vec<Option<Turn>> = (0..3).map(|_| Some(held.turn())).collect();
         // An op released before its turn came gives its place up.
         turns[1] = None;
@@ -446,7 +477,7 @@ mod tests {
             let Some(turn) = turn else { continue };
             let (held, order) = (Arc::clone(&held), Arc::clone(&order));
             tasks.push(tokio::spawn(async move {
-                let lease = held.lease(turn).await.expect("home");
+                let lease = held.lease(turn).await;
                 order.lock().expect("unpoisoned").push(n);
                 drop(lease);
             }));
@@ -466,7 +497,7 @@ mod tests {
         held.close();
         assert_eq!(held.take(0), Err(-ECLOSED));
         assert_eq!(held.now(|s| s.id), Ok(7), "the flight gave the value back");
-        let lease = held.lease(held.turn()).await.expect("home");
+        let lease = held.lease(held.turn()).await;
         assert_eq!(lease.id, 7);
     }
 }

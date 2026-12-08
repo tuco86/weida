@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use weida_amqp_codec::{ReceiverSettleMode, SenderSettleMode};
 use weida_amqp_rs::link::{LinkEvent, LinkState, Negotiated};
-use weida_amqp_rs::{Delivery, Error, Link};
+use weida_amqp_rs::{Delivery, Link};
 use weida_c_core::value::Builder;
 use weida_c_core::{
     AsOp, CText, Reactor, borrow, bytes, gave_up, guard, guard_or, guard_ptr, guard_void,
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn weida_amqp_link_grant_credit(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.grant_credit(credit).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn weida_amqp_link_drain(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.drain().await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn weida_amqp_link_stop(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.stop().await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn weida_amqp_link_replenish_session_window(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.replenish_session_window().await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -540,7 +540,7 @@ pub unsafe extern "C" fn weida_amqp_link_accept(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.accept(delivery_id).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -636,7 +636,7 @@ pub unsafe extern "C" fn weida_amqp_link_reject(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.reject(delivery_id, condition).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -726,7 +726,7 @@ pub unsafe extern "C" fn weida_amqp_link_release(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.release(delivery_id).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -822,7 +822,7 @@ pub unsafe extern "C" fn weida_amqp_link_modify(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease
                 .modify(delivery_id, delivery_failed, undeliverable_here)
                 .await
@@ -917,7 +917,7 @@ pub unsafe extern "C" fn weida_amqp_link_settle(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.settle(first, last, &outcome).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -1011,7 +1011,7 @@ pub unsafe extern "C" fn weida_amqp_link_settled(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let mut lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let mut lease = link.held.lease(turn).await;
             lease.settled(delivery_id).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -1108,7 +1108,7 @@ pub unsafe extern "C" fn weida_amqp_link_send(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.send(&message.to_message()).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -1204,7 +1204,7 @@ pub unsafe extern "C" fn weida_amqp_link_send_payload(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.send_payload(&payload).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -1313,7 +1313,7 @@ pub unsafe extern "C" fn weida_amqp_link_detach(
         let reactor = link.reactor.clone();
         let turn = link.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = link.held.lease(turn).await.ok_or(Error::ConnectionGone)?;
+            let lease = link.held.lease(turn).await;
             lease.detach_with(closed, condition).await
         });
         // SAFETY: `out` passed `out_ptr`.

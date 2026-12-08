@@ -9,8 +9,8 @@
 use std::ffi::{c_char, c_int};
 use std::sync::Arc;
 
+use weida_amqp_rs::Session;
 use weida_amqp_rs::session::{SessionEvent, SessionState};
-use weida_amqp_rs::{Error, Session};
 use weida_c_core::value::Builder;
 use weida_c_core::{
     AsOp, Reactor, borrow, guard, guard_or, guard_void, into_handle, out_ptr, release, share,
@@ -116,11 +116,7 @@ pub unsafe extern "C" fn weida_amqp_session_attach(
         let reactor = session.reactor.clone();
         let turn = session.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = session
-                .held
-                .lease(turn)
-                .await
-                .ok_or(Error::ConnectionGone)?;
+            let lease = session.held.lease(turn).await;
             lease.attach(options).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -226,11 +222,7 @@ pub unsafe extern "C" fn weida_amqp_session_flow(
         let reactor = session.reactor.clone();
         let turn = session.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = session
-                .held
-                .lease(turn)
-                .await
-                .ok_or(Error::ConnectionGone)?;
+            let lease = session.held.lease(turn).await;
             lease.flow(echo != 0).await
         });
         // SAFETY: `out` passed `out_ptr`.
@@ -325,11 +317,7 @@ pub unsafe extern "C" fn weida_amqp_session_end(
         let reactor = session.reactor.clone();
         let turn = session.held.turn();
         let op = Op::start(reactor.exec(), async move {
-            let lease = session
-                .held
-                .lease(turn)
-                .await
-                .ok_or(Error::ConnectionGone)?;
+            let lease = session.held.lease(turn).await;
             lease.end_with(condition).await
         });
         // SAFETY: `out` passed `out_ptr`.
