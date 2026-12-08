@@ -18,11 +18,11 @@
 # alone, so a rerun is safe. A manual run (`run_jobs`) is the dry run: all
 # of that, and nothing published. The tarballs are handed on as hex/.
 #
-# The owner provides, before the first release: a hex.pm user account that
-# owns the package names (the first publish of a name makes its publisher
-# the owner), its API key with the `api:write` permission, stored as
-# HEX_API_KEY in secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell,
-# and HEX_API_KEY = ["tag v*"] in [repos.weida.grants] of the CI's ci.toml.
+# HEX_API_KEY is the hex.pm key `zeughaus-weida-publish` of the user tuco86
+# (2FA on), with the Publish permission only (a first publish of a name
+# makes its publisher the owner), expiring 2027-12-08, stored in
+# secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell and granted
+# ["tag v*"] in [repos.weida.grants] of the CI's ci.toml.
 set -euo pipefail
 
 . "$CI_WORKSPACE/.zeughaus-ci/build.sh"
