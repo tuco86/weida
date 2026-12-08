@@ -74,7 +74,7 @@ run(["publish", Tarball]) ->
                 [filename:basename(Tarball), lists:join(", ", Missing)]),
             halt(4)
     end,
-    Config = maps:put(api_key, Key, hex_core:default_config()),
+    Config = maps:put(api_key, Key, config()),
     case hex_api_release:publish(Config, Package) of
         {ok, {Status, _, #{<<"status">> := <<"staged">>} = Staged}} when Status >= 200, Status < 300 ->
             io:format("staged ~s: hex.pm holds it until an owner approves it with 2FA at ~s (expires at ~s)~n",
@@ -101,7 +101,7 @@ missing_requirements(Tarball, Package) ->
         not released(Dep, Version)].
 
 released(Name, Version) ->
-    case hex_api_release:get(hex_core:default_config(), Name, Version) of
+    case hex_api_release:get(config(), Name, Version) of
         {ok, {200, _, _}} -> true;
         {ok, {404, _, _}} -> false;
         Other -> fail("hex.pm answered ~p for ~s ~s", [Other, Name, Version])
@@ -206,6 +206,18 @@ report(Path, #{<<"requirements">> := Requirements} = Metadata, Files, Size) ->
 started() ->
     {ok, _} = application:ensure_all_started([inets, ssl]),
     ok.
+
+%% hex_core's configuration with TLS that verifies hex.pm's certificate
+%% against the system's CA certificates. hex_core's default verifies nothing
+%% and says so on standard output, where it also spoilt `exists`'s answer.
+config() ->
+    TLS = [
+        {verify, verify_peer},
+        {cacerts, public_key:cacerts_get()},
+        {customize_hostname_check, [{match_fun, public_key:pkix_verify_hostname_match_fun(https)}]}
+    ],
+    Adapter = {hex_http_httpc, #{profile => default, http_options => [{ssl, TLS}]}},
+    maps:put(http_adapter, Adapter, hex_core:default_config()).
 
 read(Path) ->
     case file:read_file(Path) of

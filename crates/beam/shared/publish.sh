@@ -117,9 +117,16 @@ for app in $list; do
     IFS=$saved_ifs
     name=$(app_name "$app")
     tarball="$out/$name-$version.tar"
-    if [ "$(hex exists "$name" "$version")" = yes ]; then
-        echo "$name $version: on hex.pm already, left alone"
-    elif [ "$mode" = dry-run ]; then
+    on_hex=$(hex exists "$name" "$version")
+    case $on_hex in
+        yes)
+            echo "$name $version: on hex.pm already, left alone"
+            continue
+            ;;
+        no) ;;
+        *) fail "weida_hex exists $name $version answered neither yes nor no: $on_hex" ;;
+    esac
+    if [ "$mode" = dry-run ]; then
         echo "$name $version: $(basename "$tarball") ($(wc -c <"$tarball" | tr -d ' ') bytes)"
     else
         code=0

@@ -151,7 +151,10 @@ Every application is one Hex package of its own name, published by the `publish-
   `HEX_API_KEY`; without the secret the job fails, naming it. The key is `zeughaus-weida-publish`
   of the user tuco86, with the Publish permission only (`.zeughaus-ci/publish-hex.sh`); it lives
   in `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and is granted to `tag v*` in
-  the CI's `ci.toml`. The first publish of a name makes that user its owner.
+  the CI's `ci.toml`. The first publish of a name makes that user its owner. `weida_hex` talks
+  to hex.pm over TLS verified against the system's CA certificates and the host name (hex_core's
+  default verifies neither), and `publish.sh` fails when its `exists` answers anything but
+  `yes` or `no`.
 - **Staged releases.** hex.pm holds a release that a key publishes as a staged release when its
   package requires approval, which every new public package does by default (Settings > Staged
   publishing of the package, which an owner can turn off once the package exists). A staged
