@@ -5,7 +5,7 @@
 # platform = "linux-amd64"
 # image = "beam"
 # secrets = ["HEX_API_KEY"]
-# timeout_minutes = 20
+# timeout_minutes = 210
 # ///
 # Publishes every application of crates/beam (crates/beam/shared/README.md,
 # "Publishing": weida_core, weida_native_full, the protocol applications,
@@ -15,8 +15,14 @@
 # crates/beam/shared/publish.sh builds every tarball over hex_core, checks it,
 # lists its metadata and files, and installs it here as Hex would, with its
 # smoke, before anything is published; a version hex.pm already has is left
-# alone, so a rerun is safe. A manual run (`run_jobs`) is the dry run: all
-# of that, and nothing published. The tarballs are handed on as hex/.
+# alone, so a rerun is safe. When hex.pm stages a release for approval, the
+# job prints its approval page in a block of `#` lines, asks hex.pm every
+# 30 s until it is released, then publishes the packages that require it.
+# timeout_minutes is that wait's 180 minutes (publish.sh,
+# HEX_APPROVAL_MINUTES) and the build's few. A manual run (`run_jobs`) is
+# the dry run: all of that, and nothing published, the rounds of a release
+# whose every release is staged listed in order. The tarballs are handed on
+# as hex/.
 #
 # HEX_API_KEY is the hex.pm key `zeughaus-weida-publish` of the user tuco86
 # (2FA on), with the Publish permission only (a first publish of a name

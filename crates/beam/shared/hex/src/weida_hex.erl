@@ -22,15 +22,20 @@
 %%       The contents of a package into <dir>, as Hex installs it.
 %%   exists <name> <version>
 %%       Prints `yes` when hex.pm has that release, `no` when it has not.
-%%   publish <tarball>
-%%       Publishes it to hex.pm with the API key in HEX_API_KEY. A package
-%%       one of whose requirements is not in hex.pm's registry yet is not
-%%       sent, since hex.pm refuses it: this names what it waits for and
-%%       halts with status 4. hex.pm holds a release published with a key
-%%       as a staged release when the package requires approval (every new
-%%       public package does, by default): it is not in the registry until
-%%       an owner approves it with 2FA on hex.pm. Then this prints where and
-%%       until when, and halts with status 3.
+%%   requires <tarball> [<name>...]
+%%       Prints `<name> <version>` for each requirement of the package that
+%%       hex.pm's registry does not have, one per line, nothing when it has
+%%       them all; hex.pm refuses a package whose requirement is not there.
+%%       A requirement on one of the <name>s counts as there: a dry run's
+%%       packages it would have published in an earlier round.
+%%   publish <tarball> <staged-file>
+%%       Publishes it to hex.pm with the API key in HEX_API_KEY. hex.pm holds
+%%       a release published with a key as a staged release when the package
+%%       requires approval (every new public package does, by default): it is
+%%       not in the registry until an owner approves it with 2FA on hex.pm.
+%%       Then this prints where and until when, writes the approval page,
+%%       the expiry and the expiry in Unix seconds to <staged-file>, one per
+%%       line, and halts with status 3.
 -module(weida_hex).
 
 -export([main/1]).
@@ -57,7 +62,12 @@ run(["exists", Name, Version]) ->
         true -> io:format("yes~n");
         false -> io:format("no~n")
     end;
-run(["publish", Tarball]) ->
+run(["requires", Tarball | Taken]) ->
+    started(),
+    [io:format("~s~n", [Missing])
+     || Missing <- missing_requirements(Tarball, read(Tarball), [list_to_binary(T) || T <- Taken])],
+    ok;
+run(["publish", Tarball, StagedFile]) ->
     Key =
         case os:getenv("HEX_API_KEY") of
             false -> fail("HEX_API_KEY is not set", []);
@@ -65,32 +75,30 @@ run(["publish", Tarball]) ->
             K -> list_to_binary(K)
         end,
     started(),
-    Package = read(Tarball),
-    case missing_requirements(Tarball, Package) of
-        [] ->
-            ok;
-        Missing ->
-            io:format("waits ~s: hex.pm's registry does not have ~s yet, which it requires~n",
-                [filename:basename(Tarball), lists:join(", ", Missing)]),
-            halt(4)
-    end,
     Config = maps:put(api_key, Key, config()),
-    case hex_api_release:publish(Config, Package) of
+    case hex_api_release:publish(Config, read(Tarball)) of
         {ok, {Status, _, #{<<"status">> := <<"staged">>} = Staged}} when Status >= 200, Status < 300 ->
+            Url = maps:get(<<"html_url">>, Staged),
+            Expires = maps:get(<<"expires_at">>, Staged),
             io:format("staged ~s: hex.pm holds it until an owner approves it with 2FA at ~s (expires at ~s)~n",
-                [filename:basename(Tarball), maps:get(<<"html_url">>, Staged, <<"(no URL)">>),
-                    maps:get(<<"expires_at">>, Staged, <<"(no expiry)">>)]),
-            halt(3);
+                [filename:basename(Tarball), Url, Expires]),
+            ExpiresSeconds = calendar:rfc3339_to_system_time(binary_to_list(Expires)),
+            case file:write_file(StagedFile, [Url, $\n, Expires, $\n, integer_to_list(ExpiresSeconds), $\n]) of
+                ok -> halt(3);
+                {error, Reason} -> fail("~s: ~p", [StagedFile, Reason])
+            end;
         {ok, {201, _, _}} -> io:format("published ~s~n", [filename:basename(Tarball)]);
         {ok, {Status, _, Body}} -> fail("hex.pm refused ~s: ~b ~p", [Tarball, Status, Body]);
         {error, Reason} -> fail("publishing ~s failed: ~p", [Tarball, Reason])
     end;
 run(Args) ->
     fail("usage: build <staged-dir> <apps-dir> <out-dir> | unpack <tarball> <dir> | "
-        "exists <name> <version> | publish <tarball> (got ~p)", [Args]).
+        "exists <name> <version> | requires <tarball> [<name>...] | "
+        "publish <tarball> <staged-file> (got ~p)", [Args]).
 
-%% "<name> <version>" of each requirement of the package hex.pm does not have.
-missing_requirements(Tarball, Package) ->
+%% "<name> <version>" of each requirement of the package hex.pm does not have,
+%% a requirement on a name of Taken counting as there.
+missing_requirements(Tarball, Package, Taken) ->
     Requirements =
         case hex_tarball:unpack(Package, memory) of
             {ok, #{metadata := #{<<"requirements">> := R}}} -> R;
@@ -98,6 +106,7 @@ missing_requirements(Tarball, Package) ->
         end,
     [<<Dep/binary, " ", Version/binary>>
      || {Dep, #{<<"requirement">> := Version}} <- lists:sort(maps:to_list(Requirements)),
+        not lists:member(Dep, Taken),
         not released(Dep, Version)].
 
 released(Name, Version) ->

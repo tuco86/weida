@@ -5,8 +5,9 @@
 #   libweida is built against.
 # - build-essential: the C compiler (and readelf) the JNI glue and build.sh's
 #   smoke_libweida need; curl downloads the JUnit jar below and talks to the
-#   Central Portal in publish-maven; ca-certificates brings openssl, which the
-#   tests' TLS material is made with; gnupg signs what publish-maven uploads.
+#   Central Portal in publish-maven, jq reads the portal's answers there;
+#   ca-certificates brings openssl, which the tests' TLS material is made
+#   with; gnupg signs what publish-maven uploads.
 # - Temurin 25: the JDK, copied from its official image.
 # - the JUnit Platform Console Standalone jar, which runs the tests of every
 #   package of crates/jvm (crates/jvm/shared/test.sh).
@@ -14,7 +15,7 @@
 FROM docker.io/library/debian:trixie-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates build-essential curl gnupg \
+    && apt-get install -y --no-install-recommends ca-certificates build-essential curl gnupg jq \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=docker.io/library/eclipse-temurin:25-jdk /opt/java/openjdk /opt/java/openjdk

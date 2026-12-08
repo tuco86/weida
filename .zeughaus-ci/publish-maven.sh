@@ -15,15 +15,20 @@
 # sources and javadoc jars, signatures and checksums
 # (crates/jvm/shared/maven.sh, crates/jvm/shared/README.md "Publishing").
 # One bundle of every component Central does not have yet goes to the
-# Sonatype Central Portal's publisher API, published automatically once it
-# validates; the job waits until it is published. A component Central has
-# already is left out, so a rerun is safe.
+# Sonatype Central Portal's publisher API as a USER_MANAGED deployment: the
+# job waits until Central has validated it; on FAILED it drops the
+# deployment and fails, else it publishes it and waits until it is
+# published. Every state is printed with Central's warnings and errors (a
+# deployment can be published and still warn, as of the monthly release
+# size limit). A component Central has already is left out, so a rerun is
+# safe.
 #
 # A manual run (`run_jobs`) is the dry run: it builds every component, signs
 # it with a throwaway key made here when no MAVEN_SIGNING_KEY is given, which
 # goes through the same base64 decoding and import as the release's key,
 # checks it as Central would (every file, the POM's fields, the signatures,
-# the checksums), bundles it and lists it, and uploads nothing.
+# the checksums), bundles it, lists what a release would upload and how,
+# and uploads nothing.
 #
 # The secrets (zeughaus/git.doodleshnookie.net/tuco86/weida/shell, granted to
 # `tag v*` in ci.toml): MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD, the
@@ -42,6 +47,9 @@ maven="$shared/maven.sh"
 api=https://central.sonatype.com/api/v1/publisher
 version=$(workspace_version)
 secrets=(MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD MAVEN_SIGNING_KEY MAVEN_SIGNING_PASSPHRASE)
+# jq reads Central's answers, which only a release gets; checked here, so a
+# dry run fails where a release would.
+command -v jq >/dev/null || { echo "publish-maven: no jq in this image (.zeughaus-ci/jvm.Containerfile)"; exit 1; }
 
 case "$CI_EVENT" in
     manual) ;;
@@ -111,7 +119,12 @@ step "$maven" check "$repo"
 mapfile -t components < <("$maven" components)
 if [ "$CI_EVENT" = manual ]; then
     step "$maven" bundle "$repo" "$work/bundle.zip" "${components[@]}"
-    echo "dry run: $work/bundle.zip is not uploaded"
+    echo "dry run, nothing uploaded: a release asks Central which of these ${#components[@]} components" \
+        "it has at $version and uploads one bundle of the others ($(du -m "$work/bundle.zip" | cut -f1) MiB" \
+        "with all of them) as a USER_MANAGED deployment:"
+    printf '  %s\n' "${components[@]}"
+    echo "then it waits for VALIDATED (on FAILED it drops the deployment and fails), publishes it" \
+        "and waits for PUBLISHED, printing Central's warnings and errors at each state."
     exit 0
 fi
 
@@ -119,12 +132,14 @@ fi
 headers="$work/headers"
 (umask 077 && printf 'Authorization: Bearer %s\n' \
     "$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 -w0)" >"$headers")
+central() {
+    curl -sS --fail-with-body -H @"$headers" "$@"
+}
 pending=()
 namespace=$("$maven" group)
 for a in "${components[@]}"; do
-    answer=$(curl -sS --fail-with-body -H @"$headers" \
-        "$api/published?namespace=$namespace&name=$a&version=$version")
-    if grep -q '"published" *: *true' <<<"$answer"; then
+    answer=$(central "$api/published?namespace=$namespace&name=$a&version=$version")
+    if [ "$(jq -r .published <<<"$answer")" = true ]; then
         echo "$a $version is on Maven Central already"
     else
         pending+=("$a")
@@ -135,21 +150,46 @@ if [ ${#pending[@]} -eq 0 ]; then
     exit 0
 fi
 step "$maven" bundle "$repo" "$work/bundle.zip" "${pending[@]}"
-id=$(curl -sS --fail-with-body -H @"$headers" -F "bundle=@$work/bundle.zip" \
-    "$api/upload?name=weida-$version&publishingType=AUTOMATIC")
-echo "deployment $id: ${pending[*]}"
-# Central validates, then publishes; the job's timeout is the hang guard.
-while true; do
-    status=$(curl -sS --fail-with-body -X POST -H @"$headers" "$api/status?id=$id")
-    state=$(grep -o '"deploymentState" *: *"[A-Z_]*"' <<<"$status" | sed 's/.*"\([A-Z_]*\)"$/\1/')
-    echo "$(date -u +%H:%M:%S) deployment $id: ${state:-$status}"
-    case "$state" in
-        PUBLISHED) break ;;
-        FAILED)
-            echo "$status"
-            exit 1
-            ;;
-    esac
-    sleep 15
-done
+id=$(central -F "bundle=@$work/bundle.zip" "$api/upload?name=weida-$version&publishingType=USER_MANAGED")
+echo "deployment $id ($(du -m "$work/bundle.zip" | cut -f1) MiB): ${pending[*]}"
+
+# await <state>: asks Central every 15 s until the deployment is in <state>
+# or FAILED, printing its state and Central's warnings and errors whenever
+# they change; leaves the state in $state. The job's timeout is the hang
+# guard.
+notes='to_entries[] | select(.key == "warnings" or .key == "errors")
+    | select(.value != null and .value != {} and .value != [] and .value != "")
+    | "  Central \(.key): \(.value | tojson)"'
+await() {
+    local status said seen=
+    while true; do
+        status=$(central -X POST "$api/status?id=$id")
+        state=$(jq -r '.deploymentState // empty' <<<"$status")
+        said=$(jq -r "$notes" <<<"$status")
+        if [ "$state|$said" != "$seen" ]; then
+            echo "$(date -u +%H:%M:%S) deployment $id: ${state:-$status}"
+            [ -z "$said" ] || echo "$said"
+            seen="$state|$said"
+        fi
+        case "$state" in
+            "$1" | FAILED) return ;;
+        esac
+        sleep 15
+    done
+}
+
+await VALIDATED
+if [ "$state" = FAILED ]; then
+    central -X DELETE "$api/deployment/$id"
+    echo "publish-maven: Central did not validate deployment $id (its errors above); it is dropped." \
+        "Fix the cause, then rerun publish-maven."
+    exit 1
+fi
+central -X POST "$api/deployment/$id"
+echo "deployment $id: validated, publishing"
+await PUBLISHED
+if [ "$state" = FAILED ]; then
+    echo "publish-maven: Central failed to publish deployment $id after validating it (its errors above)"
+    exit 1
+fi
 echo "published ${pending[*]} $version to Maven Central"

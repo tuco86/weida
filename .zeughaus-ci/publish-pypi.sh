@@ -14,8 +14,16 @@
 # platform. Wheels only: an sdist would make pip build the native libraries
 # from source, which needs a Rust toolchain. A wheel whose file name PyPI
 # already has is left out, so a rerun after a partial upload finishes the rest
-# and a rerun after a full one uploads nothing. A manual run (`run_jobs`)
-# checks the wheels and runs `uv publish --dry-run`.
+# and a rerun after a full one uploads nothing.
+#
+# One `uv publish` per project, in dependency order: every distribution but
+# weida, then weida, whose extras (one per protocol, and `full`) pin the
+# others. PyPI lets one user create 4 new projects per 24 hours and refuses
+# the next with 429 "Too many new projects created": such a project is left
+# for later, the others are still uploaded, and the job fails at the end,
+# naming the refused projects; a rerun after 24 hours uploads them. A manual
+# run (`run_jobs`) is the dry run: it checks the wheels, names the projects
+# PyPI does not have yet, and runs the same loop with `uv publish --dry-run`.
 set -euo pipefail
 shopt -s nullglob
 
@@ -58,62 +66,109 @@ collect python-windows-amd64 win_amd64
 
 step uvx --from twine==7.0.0 twine check --strict "$dist"/*.whl
 
-# The file names PyPI has for this version of every distribution; none for a
-# distribution with no such version or no project yet (404). Any other
-# failure stops the job.
-present=$("$python" - "$pep440" $names <<'EOF'
+# What PyPI has of this version: `file <name>` for each file of each
+# distribution, `new <distribution>` for one with no project on PyPI yet.
+# Any failure but a 404 stops the job.
+pypi=$("$python" - "$pep440" $names <<'EOF'
 import json
 import sys
 import urllib.error
 import urllib.request
 
-for name in sys.argv[2:]:
+
+def get(url):
     try:
-        url = f"https://pypi.org/pypi/{name.replace('_', '-')}/{sys.argv[1]}/json"
         with urllib.request.urlopen(url, timeout=60) as response:
-            for entry in json.load(response)["urls"]:
-                print(entry["filename"])
+            return json.load(response)
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
+        return None
+
+
+for name in sys.argv[2:]:
+    project = name.replace("_", "-")
+    release = get(f"https://pypi.org/pypi/{project}/{sys.argv[1]}/json")
+    if release is not None:
+        for entry in release["urls"]:
+            print("file", entry["filename"])
+    elif get(f"https://pypi.org/pypi/{project}/json") is None:
+        print("new", project)
 EOF
 )
+present=$(sed -n 's/^file //p' <<<"$pypi")
+new=$(sed -n 's/^new //p' <<<"$pypi" | xargs)
+echo "PyPI has $(grep -c . <<<"$present" || true) files of $pep440"
+if [ -n "$new" ]; then
+    echo "new projects on PyPI: $new ($(wc -w <<<"$new"); PyPI creates 4 per user per 24 hours)"
+fi
 
-if [ "$CI_EVENT" = manual ]; then
-    echo "PyPI has $(grep -c . <<<"$present" || true) files of $pep440"
-    # Without a token uv prompts for a username; a dry run uploads nothing.
-    step env UV_PUBLISH_TOKEN=dry-run uv publish --dry-run --trusted-publishing never "$dist"/*.whl
-    exit 0
-fi
-if [ "$CI_EVENT" != tag ]; then
-    echo "publish runs for a v* tag only"
-    exit 1
-fi
-if [ "$CI_REF" != "v$version" ]; then
-    echo "tag $CI_REF does not match workspace version $version"
-    exit 1
-fi
-case "$version" in
-    *-dev)
-        echo "a -dev version is never published"
+case "$CI_EVENT" in
+    manual)
+        # Without a token uv prompts for a username; a dry run uploads nothing.
+        export UV_PUBLISH_TOKEN=dry-run
+        dry=(--dry-run)
+        echo "dry run, nothing uploaded: what a release of $pep440 would upload, in this order"
+        ;;
+    tag)
+        if [ "$CI_REF" != "v$version" ]; then
+            echo "tag $CI_REF does not match workspace version $version"
+            exit 1
+        fi
+        case "$version" in
+            *-dev)
+                echo "a -dev version is never published"
+                exit 1
+                ;;
+        esac
+        : "${PYPI_TOKEN:?secret PYPI_TOKEN is not available to this event}"
+        # The token goes through the environment, so step's echo of the
+        # command never prints it.
+        export UV_PUBLISH_TOKEN="$PYPI_TOKEN"
+        dry=()
+        ;;
+    *)
+        echo "publish runs for a v* tag only"
         exit 1
         ;;
 esac
-: "${PYPI_TOKEN:?secret PYPI_TOKEN is not available to this event}"
 
-upload=()
-for wheel in "$dist"/*.whl; do
-    if grep -qxF "${wheel##*/}" <<<"$present"; then
-        echo "${wheel##*/} is already on PyPI"
+order=
+for name in $names; do
+    [ "$name" = weida ] || order="$order $name"
+done
+order="$order weida"
+refused=()
+for name in $order; do
+    upload=()
+    for wheel in "$dist/$name-$pep440-"*.whl; do
+        if grep -qxF "${wheel##*/}" <<<"$present"; then
+            echo "${wheel##*/} is already on PyPI"
+        else
+            upload+=("$wheel")
+        fi
+    done
+    if [ "${#upload[@]}" -eq 0 ]; then
+        continue
+    fi
+    log="$dist/$name.log"
+    if step uv publish "${dry[@]}" --trusted-publishing never "${upload[@]}" 2>&1 | tee "$log"; then
+        continue
+    fi
+    if grep -q 'Too many new projects created' "$log"; then
+        echo "PyPI refused to create the project ${name//_/-}: its limit of new projects per user and 24 hours is reached"
+        refused+=("${name//_/-}")
     else
-        upload+=("$wheel")
+        exit 1
     fi
 done
-if [ "${#upload[@]}" -eq 0 ]; then
-    echo "every distribution of $pep440 is already on PyPI"
-    exit 0
+if [ "${#refused[@]}" -gt 0 ]; then
+    echo "publish-pypi: PyPI did not create ${refused[*]} (429 Too many new projects created);" \
+        "everything else is uploaded. Rerun publish-pypi after 24 hours: it skips the files PyPI has."
+    exit 1
 fi
-# The token goes through the environment, so step's echo of the command
-# never prints it.
-export UV_PUBLISH_TOKEN="$PYPI_TOKEN"
-step uv publish --trusted-publishing never "${upload[@]}"
+if [ "$CI_EVENT" = manual ]; then
+    echo "dry run: every wheel checked, nothing uploaded"
+else
+    echo "every distribution of $pep440 is on PyPI"
+fi

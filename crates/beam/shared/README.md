@@ -143,9 +143,10 @@ Every application is one Hex package of its own name, published by the `publish-
   dependencies those unpacked tarballs, compiled without `WEIDA_LIB_DIR`, and its `smoke.exs`
   run, both parts, with a reduced `PATH`.
 - **Dry run.** A manual run of `publish-hex` (`run_jobs`) does all of that, publishes nothing,
-  and lists in order what a release would publish: each package hex.pm does not have at that
-  version yet, with its size. The tarballs are its output (`hex/`). `publish.sh dry-run
-  <out-dir> <input-dir>` runs it here from any `<input-dir>/beam/<app>/priv/<platform>/`.
+  and lists in order what a release would publish, round by round as below with every release
+  taken as staged: each package hex.pm does not have at that version yet, with its size, or what
+  it waits for. The tarballs are its output (`hex/`). `publish.sh dry-run <out-dir>
+  <input-dir>` runs it here from any `<input-dir>/beam/<app>/priv/<platform>/`.
 - **Release.** For a `v*` tag matching the workspace version (never a `-dev` one) it publishes
   each tarball hex.pm does not have at that version yet, so a rerun is safe, with the API key
   `HEX_API_KEY`; without the secret the job fails, naming it. The key is `zeughaus-weida-publish`
@@ -159,10 +160,13 @@ Every application is one Hex package of its own name, published by the `publish-
   package requires approval, which every new public package does by default (Settings > Staged
   publishing of the package, which an owner can turn off once the package exists). A staged
   release is not in the registry until an owner approves it with 2FA on hex.pm, and hex.pm
-  refuses a package whose requirement is not there. So `weida_hex` reports a staged release with
-  its approval page and expiry, and does not send a package whose requirement hex.pm lacks;
-  `publish.sh` publishes every other one, then fails naming both: approve the staged releases,
-  then rerun `publish-hex`. A first release of all nine packages under approval takes three
+  refuses a package whose requirement is not there. So `publish.sh` publishes in rounds: each
+  sends every package whose requirements hex.pm has (`weida_hex requires`) and holds back the
+  others; after a round that staged releases it prints their approval pages and expiry in one
+  block of `#` lines and asks hex.pm every 30 s until each is released, then the next round
+  goes on. It fails when a staged release expires on hex.pm, or when `HEX_APPROVAL_MINUTES`
+  (180, which `publish-hex`'s `timeout_minutes` covers) pass without every approval: approve
+  them, then rerun `publish-hex`. A release of all nine packages under approval takes three
   rounds (`weida_core`; `weida_native_full`; `weida` and the protocol applications).
 
 ## Kind tables
