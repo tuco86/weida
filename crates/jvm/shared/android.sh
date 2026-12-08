@@ -85,6 +85,7 @@ for pkg in $list; do
                     "$dir/lib${library}_jni.so"
                 no_weida_needed "$dir/lib${library}_jni.so" "$ndk_bin/llvm-readelf"
             fi
+            "$ndk_bin/llvm-strip" --strip-unneeded "$dir"/*.so
             for so in "$dir"/*.so; do
                 "$ndk_bin/llvm-readelf" -h "$so" | grep -q "Machine:.*$machine" ||
                     fail "$so is no $machine ELF file"

@@ -74,6 +74,10 @@ if [ -d "$pkg/src/main/c" ]; then
         -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/$os_include"
     no_weida_needed "$natives/lib${library}_jni.$ext"
 fi
+# The jar's Linux natives carry no symbol table: it is a third of their size.
+if [ -d "$natives" ] && [ "$ext" = so ]; then
+    strip --strip-unneeded "$natives"/*.so
+fi
 if [ -d "$natives" ]; then
     for f in "$natives"/*."$ext"; do
         sha256_hex "$f" >"$f.sha256"
