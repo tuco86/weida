@@ -58,8 +58,15 @@ other commit carries the next number with `-dev`
 ([docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md), "Library version"). After
 `v0.1.0-alpha.6` the tree is at `0.1.0-alpha.7-dev`, and so on.
 
-A release is two version commits, and it is not finished after the first one:
+A release is two version commits, and it is not finished after the first one.
+Before them:
 
+0. On the `main` the release commit will sit on, `run_jobs` of `audit` and
+   of every `publish*` job's dry run, each with the jobs it needs (run_jobs
+   drops a need it is not given), must be green. The tag pipeline takes 30
+   minutes and more, and a failure there leaves a tag that can never be
+   published: `v0.1.0-alpha.20` failed its `audit` on advisories issued the
+   day before, which skipped every publish job.
 1. `chore(release): 0.1.0-alpha.N` drops `-dev`; tag it
    `git tag -a v0.1.0-alpha.N -m "Release 0.1.0-alpha.N"` and push both
    `git push origin main v0.1.0-alpha.N`. The tag's `release` pipeline builds
