@@ -436,7 +436,7 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   the build) and keeps its package contract, by which the CI finds it, so no job names a
   package: the `js-linux-*` jobs build every package against the libraries `c-abi-linux-*`
   handed on, `js-darwin-arm64` and `js-windows-amd64` against their own, and each runs the unit
-  tests under Node and the smoke under Node, Bun and Deno; on the nightly and tags also the
+  tests under Node and the smoke under Node, Bun and Deno; on the nightly also the
   integration tests, the smoke from a fresh project that installed the tarball, and the
   combination of every package in one project on one `libweida_full`. `publish-npm` publishes
   every package.
@@ -463,7 +463,7 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   JNI C helpers, the handle-kind tables generated from its `src/main/kinds.txt`, the build and
   the test helpers), by which the CI finds it, so no job names a package: the `jvm-linux-*` jobs
   build every package against the libraries `c-abi-linux-*` handed on and run its unit tests, on
-  the nightly and tags also its `io` tests, its jar alone in a fresh directory with its smoke,
+  the nightly also its `io` tests, its jar alone in a fresh directory with its smoke,
   and the combination of every package on one `libweida_full`; `android-libweida` cross-builds
   every package's library and JNI library for the four ABIs, checks that no JNI library names a
   weida library, and compiles every package's Java sources against API 24's `android.jar`;
@@ -493,7 +493,7 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   `crates/beam/shared` (its build, the handle-kind tables generated from its `c_src/kinds.txt`,
   the test helpers), by which the CI finds it, so no job names an application: the
   `beam-linux-*` jobs build every application against the libraries `c-abi-linux-*` handed on
-  and run its EUnit unit tests and its Elixir smoke in-process, on the nightly and tags also its
+  and run its EUnit unit tests and its Elixir smoke in-process, on the nightly also its
   integration tests, its full smoke, its package compiled without `WEIDA_LIB_DIR` in a fresh
   directory with its smoke, and the combination of every application on one `libweida_full`;
   `publish-hex` publishes every application to Hex with the natives of both Linux architectures
@@ -514,9 +514,9 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   on it with `ErrClosed`. Each protocol package is the Python package's API in Go idiom, with
   the library's callbacks as iterators of requests the caller answers and one `*Error` whose
   `Kind` is the Python class name. The `go-linux-*` jobs run `check.sh`: `include/` verified,
-  vet, the unit tests of every package found by `./...` (both tiers on the nightly and tags),
+  vet, the unit tests of every package found by `./...` (both tiers on the nightly),
   and the binaries of `cmd/` checked to carry the archive inside them, the combination of every
-  package on every tier and the QUIC smoke on the nightly and tags. `publish-go` puts the
+  package on every tier and the QUIC smoke on the nightly. `publish-go` puts the
   archives of both Linux architectures on the GitHub release and pushes the module tag
   `crates/go/weida/v<version>` on a commit that pins their checksums, to GitHub and the forge,
   which `cmd/weida-fetch` checks when a consumer's `go generate` fetches one.
@@ -540,7 +540,7 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   (scripted peers over Network.framework, TLS material made by openssl). The
   `swift-darwin-arm64` job runs `check.sh`: the unit tier of every test target and the
   combination of every target on the macOS slice on a push; every slice, both tiers and the iOS
-  build of every scheme on the nightly and tags. `publish-swift` builds a byte-reproducible
+  build of every scheme on the nightly. `publish-swift` builds a byte-reproducible
   `CWeida.xcframework.zip`, refuses it unless its checksum is the one `Package.swift` pins at the
   release commit (`release.sh prepare` writes the URL and checksum there), runs a consumer with
   no Rust against it, and puts it on the GitHub release of the tag through

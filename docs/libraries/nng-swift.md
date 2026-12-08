@@ -354,7 +354,7 @@ after the call that writes them.
 | The target is one line of `Package.swift`'s `protocols` (`"NNG"`), which makes the product `WeidaNNG`, the target, the test target over `WeidaTestSupport` and the combination's dependency; it links `libweida_full.a` through `CWeida` with WeidaCore's system libraries | present; `Package.swift` |
 | One archive serves weida, mqtt and nng: `WeidaNNG.version` is `Weida.version` | present; the combination |
 | The combination's nng part needs no peer and no OS socket: a context on its own reactor, validated options, the option table, a REQ/REP round trip over `inproc://` whose pipe the replier's gate admits while the dial waits, a refused `ws://` dial's record read through the same archive, and the shutdown | present; `Sources/WeidaCombination/NNGPart.swift` |
-| The CI: `swift-darwin-arm64` finds the target with no edit (`swift test` runs every test target), runs its unit tier on a push and both tiers on the nightly and a release tag, and builds it for iOS devices and the simulator (`check.sh ios`, every scheme) | present; manual runs #901 (default tier) and #902 (forced `ci` tier) |
+| The CI: `swift-darwin-arm64` finds the target with no edit (`swift test` runs every test target), runs its unit tier on a push and both tiers on the nightly, and builds it for iOS devices and the simulator (`check.sh ios`, every scheme) | present; manual runs #901 (default tier) and #902 (forced `ci` tier) |
 | iOS | built for testing, never run (as every target); the interop and TLS suites are compiled for macOS only, since they start processes |
 | A remote binary target | as the package's ([weida-swift.md](weida-swift.md), phase C of WP-80) |
 

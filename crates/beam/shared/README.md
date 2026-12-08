@@ -48,8 +48,8 @@ together.
 | `c_src/kinds.txt`, `c_src/glue.h`, `c_src/*.c` | with a NIF | the C handle types it maps (Kind tables), what the shared sources need of its library, and its glue (A NIF's C side) |
 | `src/<nif>.erl` | with a NIF | the NIF module: `-nifs`, the shared functions first, and `-on_load` through `weida_core_loader` (The loader rule) |
 | `test/*_tests.erl` | if it has tests | the unit tier, `rebar3 eunit --module=<those>` on every push: no I/O beyond the in-process transports, no real clock |
-| `test/*_io_tests.erl` | if it has them | the integration tier (sockets, files, processes, a real clock), the nightly and a release tag; the module name is the tier, as Rust's `mod io` |
-| `smoke.exs` | with natives | run under Elixir with `ERL_LIBS` holding what rebar3 built and `WEIDA_WORKSPACE_VERSION` set: without an argument the in-process part (every push), with `full` the part that needs sockets (the nightly and a release tag); a smoke with one part ignores the argument |
+| `test/*_io_tests.erl` | if it has them | the integration tier (sockets, files, processes, a real clock), the nightly; the module name is the tier, as Rust's `mod io` |
+| `smoke.exs` | with natives | run under Elixir with `ERL_LIBS` holding what rebar3 built and `WEIDA_WORKSPACE_VERSION` set: without an argument the in-process part (every push), with `full` the part that needs sockets (the nightly); a smoke with one part ignores the argument |
 | `combination/<app>_combination.erl` | with a NIF over `libweida_full` | `main/0`, run by `combine.sh` (The combination) |
 | `develop.sh` | convenience | one line: `exec sh "$(dirname "$0")/../shared/develop.sh" "$(dirname "$0")" "$@"` |
 | `.gitignore`, `rebar.lock` | yes | `_build/` and, with natives, `priv/`; the lock is `[].` |
@@ -275,7 +275,7 @@ never released. The applications' tests keep the handles they need until the tes
 
 ## The combination
 
-`combine.sh` (the nightly and a release tag, after every application's checks) copies every
+`combine.sh` (the nightly, after every application's checks) copies every
 application as rebar3 built it into one fresh `lib/` and runs each
 `combination/<app>_combination.erl` in a node of its own with `ERL_LIBS` holding them all, one
 scheduler (`+S 1:1`, so a thread-local record a NIF call leaves is the one the next call on that

@@ -37,8 +37,8 @@ this contract needs no job edit.
 | --- | --- | --- |
 | `package.properties` | yes | `name`, the artifact name (Maven `artifactId`) and the jar's file name; `library`, cargo's lib name of the native library the jar carries (`weida`, `weida_<p>`, `weida_full`; none for `weida-jvm-core`); `crate`, the C crate that builds it, from the workspace root (`crates/mqtt/weida-mqtt-c`: its `include/<library>.h`, `src/<library>_dyn.c`, and its cargo name for the Android build); `java.package`, where the generated classes go and the package of the AAR's manifest; `description`, the POM's; `version.class`, optional, a class of `java.package` generated with the workspace version as `VERSION`. `maven.sh stage` refuses a package without `description` or `java.package` |
 | `build.sh` | yes | run with `WEIDA_LIB_DIR` (the directory holding all eight native libraries); one line: `exec ../shared/build.sh <dir>`, which writes `build/<name>.jar` |
-| `test.sh` | yes | `test.sh unit` on every push, `test.sh all` on the nightly and a release tag; one line: `exec ../shared/test.sh <dir> "$@"` |
-| `package.sh` | yes | the nightly and a release tag; one line: `exec ../shared/package.sh <dir>` |
+| `test.sh` | yes | `test.sh unit` on every push, `test.sh all` on the nightly; one line: `exec ../shared/test.sh <dir> "$@"` |
+| `package.sh` | yes | the nightly; one line: `exec ../shared/package.sh <dir>` |
 | `src/main/java/` | yes | the Java sources, compiled for Java 17 (`--release 17`) and, by `android.sh`, at language level 8 against Android API 24's `android.jar`: no lambdas or method references (API 24 has no `java.lang.invoke`), no `java.time`, `java.nio.file`, `java.util.Base64`, `java.lang.ref.Cleaner` or records |
 | `src/main/c/` | with a JNI library | its C sources: `glue.h` (below) and the glue, one function per static native of its `Native` class |
 | `src/main/kinds.txt` | with a JNI library | the C handle types the package maps, one per line without the prefix: the kind tables (below) |
@@ -158,7 +158,7 @@ otherwise never see it.
 
 ## The combination
 
-`combine.sh` (the nightly and a release tag, after every package's tests) puts every package's
+`combine.sh` (the nightly, after every package's tests) puts every package's
 jar on one class path in a fresh directory and runs each package's
 `combination/Combination.java` there. weida-jvm's checks weida opens weida-native-full's
 `libraryPath()` and makes a round trip over an in-process bus; a protocol package's checks its

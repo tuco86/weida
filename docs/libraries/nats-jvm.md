@@ -264,7 +264,7 @@ checks of a type the Java compiler makes (a `str` as a payload, a signer that is
 TLS terms or header shapes of another class, an unknown keyword). 150 tests: 69 unit, 81 `io`.
 Measured on darwin-arm64 (Temurin 25, locally, nats-server 2.15.3 from Homebrew on `PATH`: 150
 run, 150 passed, none aborted) and in the `jvm-linux-amd64` and `jvm-linux-arm64` jobs (the unit
-tier on every push: 69 passed; both tiers on the nightly and a release tag, where no `nats-server`
+tier on every push: 69 passed; both tiers on the nightly, where no `nats-server`
 is installed: 141 passed, the 9 below aborted).
 
 **Against nats-server 2.15.3** (`InteropTest`, 9 tests, each starting its own server; all run in

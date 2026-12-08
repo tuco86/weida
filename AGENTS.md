@@ -26,8 +26,8 @@ the Tokio clock, and otherwise asserts the order of events. A negative window
 
 Before a push: `cargo nextest run -p <crate>` for each crate the change
 touches (the unit tier), plus the feature rows of docs/LOOP.md §6 for those
-crates. The pipelines run the rest: a push to `main` runs the unit tier and
-the doctests on four platforms, the nightly and a `v*` tag both tiers.
+crates. The pipelines run the rest: a push to `main` and a `v*` tag run the
+unit tier and the doctests on four platforms, the nightly both tiers.
 Never run `--profile integration` or `--profile ci` locally.
 
 Never queue a nightly: no `ci_run` with `event: "nightly"`, no `ci_rerun` of
@@ -61,7 +61,12 @@ other commit carries the next number with `-dev`
 A release is two version commits, and it is not finished after the first one.
 Before them:
 
-0. On the `main` the release commit will sit on, `run_jobs` of `audit` and
+0. The release commit sits on a `main` whose latest scheduled nightly
+   succeeded (`ci_pipelines`), because the tag runs no integration tier;
+   commits after that nightly's commit get the integration tier of the
+   crates they touch through `run_jobs` as the Tests section describes, or
+   the release waits for the next nightly. On the `main` the release commit
+   will sit on, `run_jobs` of `audit` and
    of every `publish*` job's dry run, each with the jobs it needs (run_jobs
    drops a need it is not given), must be green. The tag pipeline takes 30
    minutes and more, and a failure there leaves a tag that can never be
@@ -69,8 +74,9 @@ Before them:
    day before, which skipped every publish job.
 1. `chore(release): 0.1.0-alpha.N` drops `-dev`; tag it
    `git tag -a v0.1.0-alpha.N -m "Release 0.1.0-alpha.N"` and push both
-   `git push origin main v0.1.0-alpha.N`. The tag's `release` pipeline builds
-   and tests both tiers on four platforms and its `publish` job publishes the
+   `git push origin main v0.1.0-alpha.N`. The tag's `release` pipeline
+   builds and runs the unit tier on four platforms (the integration tier ran
+   in the nightly, step 0) and its `publish` job publishes the
    workspace to crates.io; wait for it with `ci_wait` (the tag's commit).
    Never `cargo publish` by hand.
 2. `chore: begin 0.1.0-alpha.<N+1>-dev development cycle` follows directly,

@@ -10,8 +10,7 @@
 # downloaded once into .ci-cache\js, at the js image's versions (build.sh,
 # js_env). The rest is js_check of build.sh: crates\js\shared\check.mjs
 # checks every package of crates\js (build.ps1 here) and hands each prebuild
-# on as prebuilds\<package>\win32-x64\ to publish-npm. The nightly and a
-# release tag also run the loader stubs' C test
+# on as prebuilds\<package>\win32-x64\ to publish-npm. The nightly also runs the loader stubs' C test
 # (crates\weida-c-core\tools\dynload\test.ps1, test.sh's twin; c-abi runs
 # test.sh on linux), the stubs' Windows coverage.
 . (Join-Path $env:CI_WORKSPACE '.zeughaus-ci\windows.ps1')
@@ -19,7 +18,7 @@
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$tier = if ($env:CI_EVENT -eq 'nightly' -or $env:CI_EVENT -eq 'tag') { 'ci' } else { 'default' }
+$tier = if ($env:CI_EVENT -eq 'nightly') { 'ci' } else { 'default' }
 
 $nodeVersion = '26.13.0'
 $bunVersion = '1.4.4'

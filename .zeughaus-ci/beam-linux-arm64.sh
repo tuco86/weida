@@ -11,7 +11,7 @@
 # contract of crates/beam/shared/README.md) from the eight libraries
 # c-abi-linux-arm64 handed on: each application's NIF and libraries in
 # priv/linux-arm64/, its EUnit unit tier and its in-process Elixir smoke; the
-# nightly and a release tag also its integration tier, its full smoke, the
+# nightly also its integration tier, its full smoke, the
 # application as its package in a fresh directory, and the combination. The
 # job hands each application's priv/linux-arm64/ on as
 # beam/<app>/priv/linux-arm64/.

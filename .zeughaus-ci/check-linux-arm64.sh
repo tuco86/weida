@@ -6,7 +6,7 @@
 # timeout_minutes = 120
 # ///
 # clippy, the tests and the doctests on linux-arm64: the unit tier on a push
-# or manual run, both tiers on the nightly and a release tag.
+# or manual run, both tiers on the nightly.
 set -eu
 
 . "$CI_WORKSPACE/.zeughaus-ci/build.sh"

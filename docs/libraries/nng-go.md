@@ -337,7 +337,7 @@ jobs, where gcc on x86-64 builds them.
 | The package links `libweida_full.a` with the module's system libraries ([weida-go.md](weida-go.md)); a binary that imports every package of the module links the archive once | present; `cmd/weida-combination` imports them all: `check.sh` checks it needs no weida shared library and defines `weida_version` once, and runs it |
 | One archive serves weida and nng: `nng.Version()` is `weida.Version()` | present; the combination |
 | The combination's nng part needs no peer and no OS socket: a context on its own reactor, validated options, the option table, a REQ/REP round trip over `inproc://` whose pipe the replier's gate admits while the dial waits, a refused `ws://` dial's record read through the same archive, and the shutdown | present; `cmd/weida-combination/nng.go` |
-| The CI: `go-linux-amd64` and `go-linux-arm64` find the package by `./...` (no job names it), vet it with and without the `integration` tag, run its unit tier on a push and both tiers on the nightly and a release tag | present; `crates/go/weida/check.sh` |
+| The CI: `go-linux-amd64` and `go-linux-arm64` find the package by `./...` (no job names it), vet it with and without the `integration` tag, run its unit tier on a push and both tiers on the nightly | present; `crates/go/weida/check.sh` |
 | macOS | present on arm64 by hand: `develop.sh`, both tiers; no job runs it there (README §5 answer 7 of the plans) |
 | Windows | absent: no Windows Go job, and the waits are on POSIX descriptors |
 

@@ -10,7 +10,7 @@
 # of crates/js (crates/js/shared/check.mjs, by the package contract of
 # crates/js/shared/README.md) from the eight libraries c-abi-linux-arm64
 # handed on: unit tests and the in-process smoke under Node, Bun and Deno; the
-# nightly and a release tag also the integration tests, the full smoke, each
+# nightly also the integration tests, the full smoke, each
 # tarball in a fresh project and the combination. The job hands
 # prebuilds/<package>/<target>/ on to publish-npm.
 set -eu

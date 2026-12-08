@@ -136,7 +136,7 @@ right after the failing call on the same thread. Present;
 | The GIL is released for every C call (cffi does it), so a blocked call holds no other Python thread | present |
 | asyncio: one `loop.add_reader` registration per object and a FIFO of waiting coroutines, each retried with a timeout-0 try when the descriptor is readable | present; `test_asyncio.py::test_two_accepts_on_one_replier_serve_two_requests` |
 | asyncio cancellation cancels the operation (its op is dropped) | present; `test_asyncio.py::test_a_cancelled_request_ends_and_the_runtime_still_shuts_down` |
-| The Windows Proactor loop, which cannot watch a descriptor: the wait runs in the default executor, and cancellation drops the object, which ends that wait with `Closed` | present; `test_asyncio.py` runs on Windows' default Proactor loop in `python-windows-amd64` (the nightly and a release tag) |
+| The Windows Proactor loop, which cannot watch a descriptor: the wait runs in the default executor, and cancellation drops the object, which ends that wait with `Closed` | present; `test_asyncio.py` runs on Windows' default Proactor loop in `python-windows-amd64` (the nightly) |
 
 ## 5. Packaging
 
@@ -145,7 +145,7 @@ right after the failing call on the same thread. Present;
 | One `py3-none-<platform>` wheel per platform, with `libweida` and the generated `_ffi.py` inside | present; `package.sh` refuses any other tag |
 | Platform tags PyPI accepts: `manylinux_2_<glibc>_x86_64` and `_aarch64`, `macosx_11_0_arm64`, `win_amd64` | present: the `python-linux-*` jobs retag the `c-abi-linux-*` wheel with `auditwheel repair` (the glibc floor of the trixie build image; `libweida` is the only native file), `hatch_build.py` tags a macOS wheel with the deployment target `libweida` is built for (`MACOSX_DEPLOYMENT_TARGET`, else rustc's 11.0), and each python job checks its wheel's file name and runs `twine check` before it hands the wheel on |
 | The version is the workspace version in PEP 440 spelling (`0.1.0-alpha.11-dev` is `0.1.0a11.dev0`) | present; `smoke.py` |
-| The wheel runs with no Rust toolchain on `PATH` | present; `package.sh` runs `smoke.py` with `PATH=/usr/bin:/bin`, and on the nightly and a release tag every python job runs it from a virtualenv holding only its wheel |
+| The wheel runs with no Rust toolchain on `PATH` | present; `package.sh` runs `smoke.py` with `PATH=/usr/bin:/bin`, and on the nightly every python job runs it from a virtualenv holding only its wheel |
 | CPython 3.9 and up | present by `requires-python`; 3.13 (the `c-abi-linux-*` jobs, editable install; `python-darwin-arm64` and `python-windows-amd64`, the wheel) and 3.14 (every python job, the wheel) are run |
 | PyPy | present: PyPy 3.11 runs the tests against the wheel in every python job (linux-amd64, linux-arm64, darwin-arm64, windows-amd64) |
 | Free-threaded CPython (3.13t, 3.14t) | 3.14t present: every python job runs the tests against the wheel and checks that importing `weida` leaves the GIL disabled; 3.13t not run |

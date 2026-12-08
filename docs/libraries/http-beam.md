@@ -249,8 +249,7 @@ What the package adds over Python, each from the C ABI or the BEAM: `body_reader
 Every case of the Python suite has an Erlang test, except the rows of §8 that have no
 counterpart. 155 tests: 85 unit, 70 io. Measured on darwin-arm64 (Erlang/OTP 29, Elixir 1.20.5,
 rebar3 3.28, locally: 155 run, 155 passed, none skipped) and in the `beam-linux-amd64` and
-`beam-linux-arm64` jobs (the unit tier on every push; both tiers on the nightly and a release
-tag).
+`beam-linux-arm64` jobs (the unit tier on every push; both tiers on the nightly).
 
 **Unit** (no socket of the test's own, no file; a client or a server is created and the library
 refuses before it connects): `weida_http_errors_tests` (13: the family, the mapping, the fields,

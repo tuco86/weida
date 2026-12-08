@@ -265,7 +265,7 @@ Every case of the Python suite has a Java test, in the tier Python has it in, ex
 §8 that have no counterpart; the JavaScript suite's cases are here too. 127 tests: 78 unit, 49
 `io`. Measured on darwin-arm64 (Temurin 25, locally, rumqttd 0.20.0 running: 127 run, 127 passed,
 none skipped) and in the `jvm-linux-amd64` and `jvm-linux-arm64` jobs (the unit tier on every
-push: 78 passed; both tiers on the nightly and a release tag: 104 passed, the 23 below aborted).
+push: 78 passed; both tiers on the nightly: 104 passed, the 23 below aborted).
 
 **Against rumqttd 0.20.0**, this client on both sides of the broker (`InteropTest`, 23 tests, all
 run in the acceptance with the broker started): `aQos2PublishIsAwaitedToItsPubcomp`,

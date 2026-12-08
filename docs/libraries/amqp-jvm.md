@@ -284,7 +284,7 @@ Every case of the Python suite has a Java test, in the tier Python has it in or 
 except the rows of §8 that have no counterpart; the JavaScript suite's cases are here too. 155
 tests: 105 unit, 50 `io`. Measured on darwin-arm64 (Temurin 25, locally, fe2o3_peer built,
 `openssl` present: 155 run, 155 passed, none skipped or aborted) and in the `jvm-linux-amd64` and
-`jvm-linux-arm64` jobs (the unit tier: 105 passed; both tiers, as on the nightly and a release tag:
+`jvm-linux-arm64` jobs (the unit tier: 105 passed; both tiers, as on the nightly:
 152 passed, the three `InteropTest` cases aborted by their assumption because the jobs have no
 fe2o3 peer).
 

@@ -53,10 +53,10 @@ nextest_env() {
 features="weida:swarm weida:full weida-zmq:blocking weida-mqtt:blocking weida-nng:blocking weida-http:h3"
 
 # The nextest profile (`.config/nextest.toml`): a push or manual run takes the
-# unit tier; the nightly and a release tag take both tiers.
+# unit tier; the nightly takes both tiers.
 tier() {
     case "$CI_EVENT" in
-        nightly | tag) echo ci ;;
+        nightly) echo ci ;;
         *) echo default ;;
     esac
 }
@@ -167,7 +167,7 @@ go_static() {
 #   wheels/      one wheel per Python distribution (python_dists)
 # The python-linux- jobs retag the wheel manylinux and install it, the js-,
 # jvm- and beam- jobs build their native glue against lib/, the go- jobs link
-# lib-static/'s libweida_full.a. The nightly and a release tag also run every
+# lib-static/'s libweida_full.a. The nightly also runs every
 # library's C smoke (the crates' smoke.sh, then the peerless ones again
 # against the handed-on files), the C test of the loader stubs (every smoke
 # through its stub, on its own library and on libweida_full, and one
@@ -332,8 +332,7 @@ in_dir() {
     (cd "$dir" && "$@")
 }
 
-# The tests of a distribution's package: both tiers on the nightly and a
-# release tag, the unit tier otherwise.
+# The tests of a distribution's package: both tiers on the nightly, the unit tier otherwise.
 python_tests() {
     case $(tier) in
         ci) echo tests ;;
@@ -351,7 +350,7 @@ python_tests() {
 #     and the test tools: it imports (on the free-threaded one, name
 #     cpython-ft, leaving the GIL disabled) and its tests run against the
 #     installed wheel from the package directory: the unit tier on a push or
-#     manual run, both tiers on the nightly and a release tag. Interop tests
+#     manual run, both tiers on the nightly. Interop tests
 #     skip where their peer is absent (WP-32); the amqp peer is
 #     $CARGO_TARGET_DIR/release/examples/fe2o3_peer where a job provides it.
 #   - the combination: `weida[full]` installed from the wheels (find-links, no
@@ -359,7 +358,7 @@ python_tests() {
 #     libweida_full), then weida's tests and each protocol's unit tests in
 #     that environment.
 # `cryptography` goes into the CPython venvs that have a GIL only (decision
-# 0047: the package works without it). The nightly and a release tag also run
+# 0047: the package works without it). The nightly also runs
 # every smoke.py in a virtualenv that holds only its wheel, with no cargo on PATH.
 python_check() {
     wheels=$1 tag=$2
@@ -425,7 +424,7 @@ python_check() {
 # native libraries in the directory $1: crates/js/shared/check.mjs finds
 # every package of crates/js and checks each by the package contract of
 # crates/js/shared/README.md (its build, shared copies, unit tests and
-# in-process smoke under Node, Bun and Deno; the nightly and a release tag
+# in-process smoke under Node, Bun and Deno; the nightly
 # add its integration tests, its full smoke and its tarball in a fresh
 # project, then the combination of all of them), so a new package needs no
 # job edit. Each package's prebuild is handed on as
@@ -443,7 +442,7 @@ js_check() {
 # libraries in the directory $1: crates/jvm/shared/check.sh finds every
 # package of crates/jvm and checks each by the package contract of
 # crates/jvm/shared/README.md (its build, natives inside its jar, and its
-# unit tests; the nightly and a release tag add its io tests and its jar
+# unit tests; the nightly adds its io tests and its jar
 # alone in a fresh directory with its smoke, then the combination of all of
 # them), so a new package needs no job edit. Each package's jar, with this
 # platform's natives inside, is handed on as $CI_OUTPUT/jars/<name>.jar, which
@@ -459,7 +458,7 @@ jvm_check() {
 # every application of crates/beam and checks each by the application
 # contract of crates/beam/shared/README.md (its NIF and libraries in
 # priv/<platform>/, its EUnit unit tier and its in-process Elixir smoke; the
-# nightly and a release tag add its integration tier, its full smoke and the
+# nightly adds its integration tier, its full smoke and the
 # application as its package in a fresh directory, then the combination of
 # all of them), so a new application needs no job edit. Each application's
 # priv/<platform>/ is handed on as $CI_OUTPUT/beam/<app>/priv/<platform>/,
@@ -482,13 +481,12 @@ beam_check() {
 # The Go module's check (docs/libraries/weida-go.md) against the static
 # libweida_full.a in the directory $1: crates/go/weida/check.sh checks
 # include/ against the workspace's headers, vets and tests every package of
-# the module (`./...`, so a new package needs no job edit; the nightly and a
-# release tag add the integration tier), builds the combination of every
+# the module (`./...`, so a new package needs no job edit; the nightly adds the integration tier), builds the combination of every
 # package and the QUIC smoke, checks that neither needs a weida shared
 # library and that the libraries' machinery is linked once, and runs them
-# (the smoke, which needs sockets, on the nightly and a release tag). Then
+# (the smoke, which needs sockets, on the nightly). Then
 # crates/github-release, the GitHub client of publish-go and publish-swift:
-# gofmt and vet, and on the nightly and a release tag its tests against a
+# gofmt and vet, and on the nightly its tests against a
 # stand-in of GitHub's release API on a local HTTP server.
 go_check() {
     step cc --version

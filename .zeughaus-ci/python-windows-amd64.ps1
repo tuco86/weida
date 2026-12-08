@@ -12,13 +12,13 @@
 # .ci-cache\uv-bin and installs CPython 3.13 and 3.14, free-threaded 3.14t and
 # PyPy 3.11 into .ci-cache\uv-python. The rest mirrors python_check of
 # build.sh: every distribution alone, then the combination. The job hands
-# wheels\ on. On the nightly and a release tag the amqp interop peer
+# wheels\ on. On the nightly the amqp interop peer
 # (fe2o3_peer.exe) is built too, where the tests look for it.
 . (Join-Path $env:CI_WORKSPACE '.zeughaus-ci\windows.ps1')
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$tier = if ($env:CI_EVENT -eq 'nightly' -or $env:CI_EVENT -eq 'tag') { 'ci' } else { 'default' }
+$tier = if ($env:CI_EVENT -eq 'nightly') { 'ci' } else { 'default' }
 
 $uvVersion = '0.12.2'
 $tools = Join-Path $cache 'uv-bin'

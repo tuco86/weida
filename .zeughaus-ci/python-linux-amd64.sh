@@ -25,7 +25,7 @@ for wheel in "$CI_OUTPUT"/wheels/*.whl; do
     step uvx --from auditwheel==6.8.2 auditwheel show "$wheel"
 done
 # The amqp interop tests look for the foreign peer under $CARGO_TARGET_DIR/release/examples
-# (c_abi builds it on the nightly and a release tag); without it they skip.
+# (c_abi builds it on the nightly); without it they skip.
 export CARGO_TARGET_DIR="$CI_WORKSPACE/.ci-cache/peer-target"
 rm -rf "$CARGO_TARGET_DIR"
 if [ -f "$(libweida_input)/peers/fe2o3_peer" ]; then

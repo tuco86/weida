@@ -266,7 +266,7 @@ Every case of the Python suite has a Java test, except the rows of §8 that have
 152 tests: 84 unit, 68 `io`. Measured on darwin-arm64 (Temurin 25, locally: 152 run, 152 passed,
 none skipped) and in the
 `jvm-linux-amd64` and `jvm-linux-arm64` jobs (the unit tier on every push; both tiers on the
-nightly and a release tag).
+nightly).
 
 **Unit** (no socket of the test's own, no file; a client or a server is created and the library
 refuses before it connects): `ErrorsTest` (13: the family, the mapping, the fields, the record),

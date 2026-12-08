@@ -200,7 +200,7 @@ devices and the iOS simulator; an app of weida alone grows by 0.21 MiB on iOS an
 macOS for the full archive in place of `libweida.a`. Its `async` methods suspend the task on a
 one-shot `DispatchSource` over a duplicate of the readiness descriptor, so no call blocks in C.
 The CI runs every target's unit tests and a program combining every target on darwin-arm64 and,
-on the nightly and tags, their integration tests and the iOS link, without running on an iOS
+on the nightly, their integration tests and the iOS link, without running on an iOS
 device or simulator, and `publish-swift` builds the XCFramework as a release asset whose
 checksum the release commit's `Package.swift` pins, as a dry run until the GitHub token exists.
 Each language but Swift has a CI image on both Linux architectures, whose job compiles and runs
