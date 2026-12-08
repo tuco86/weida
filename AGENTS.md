@@ -76,16 +76,21 @@ Before them:
    `git tag -a v0.1.0-alpha.N -m "Release 0.1.0-alpha.N"` and push both
    `git push origin main v0.1.0-alpha.N`. The tag's `release` pipeline
    builds and runs the unit tier on four platforms (the integration tier ran
-   in the nightly, step 0) and its `publish` job publishes the
-   workspace to crates.io; wait for it with `ci_wait` (the tag's commit).
-   Never `cargo publish` by hand.
+   in the nightly, step 0), and its publish jobs publish the workspace to
+   crates.io, npm, PyPI, hex.pm, Maven Central, Go and Swift; wait for it
+   with `ci_wait` (the tag's commit). `publish-hex` waits up to three hours
+   for the owner to approve the releases hex.pm stages; it prints their
+   approval pages.
 2. `chore: begin 0.1.0-alpha.<N+1>-dev development cycle` follows directly,
    in the same session as the release, before any other commit. A docs
    commit that records the release (README "published" line) may sit
    between the two; nothing else may.
 
-A failed `publish` is rerun with `ci_rerun`; it skips what crates.io already
-has.
+The tag pipeline publishes. A publish job that fails for a cause outside the
+tag's code (a registry's limit or hiccup, a secret, an approval that came too
+late) is rerun with `ci_rerun`; every publish job skips what its registry
+already has. One that cannot succeed from the tag's code is completed by
+hand, registry by registry, following [docs/RELEASING.md](docs/RELEASING.md).
 
 Both commits touch the same places:
 
