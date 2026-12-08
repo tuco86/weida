@@ -19,6 +19,12 @@
 # Then, in the same order, each package hex.pm does not have at this version
 # yet (asked without a key, so a rerun is safe) is published with
 # HEX_API_KEY under `publish`, and under `dry-run` only named with its size.
+# hex.pm holds a release a key publishes as a staged release when its
+# package requires approval (staged publishing, on by default for every new
+# public package), and refuses a package whose requirement is not in its
+# registry: such a package is not sent and waits. Every other one is still
+# published; then the run fails, naming the staged releases and what waits
+# for them, and once an owner approves them on hex.pm a rerun goes on.
 #
 # Usage: publish.sh <dry-run|publish> <out-dir> <input-dir>...
 set -eu
@@ -103,6 +109,8 @@ if [ "$mode" = publish ]; then
 else
     printf '\n== dry run, nothing published: what a release of %s would publish, in this order\n' "$version"
 fi
+staged=
+waiting=
 IFS='
 '
 for app in $list; do
@@ -114,7 +122,19 @@ for app in $list; do
     elif [ "$mode" = dry-run ]; then
         echo "$name $version: $(basename "$tarball") ($(wc -c <"$tarball" | tr -d ' ') bytes)"
     else
-        run hex publish "$tarball"
+        code=0
+        run hex publish "$tarball" || code=$?
+        case $code in
+            0) ;;
+            3) staged="$staged $name" ;;
+            4) waiting="$waiting $name" ;;
+            *) exit "$code" ;;
+        esac
     fi
 done
 IFS=$saved_ifs
+if [ -n "$staged$waiting" ]; then
+    fail "$version is not complete on hex.pm. Staged, until an owner approves them on hex.pm" \
+        "(the lines above say where):${staged:- none}. Not sent, because a package they require" \
+        "is not in the registry yet:${waiting:- none}. Approve the staged releases, then rerun publish-hex."
+fi

@@ -148,10 +148,19 @@ Every application is one Hex package of its own name, published by the `publish-
   <out-dir> <input-dir>` runs it here from any `<input-dir>/beam/<app>/priv/<platform>/`.
 - **Release.** For a `v*` tag matching the workspace version (never a `-dev` one) it publishes
   each tarball hex.pm does not have at that version yet, so a rerun is safe, with the API key
-  `HEX_API_KEY`; without the secret the job fails, naming it. The key belongs to a hex.pm user
-  with the `api:write` permission; it lives in
-  `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and is granted to `tag v*` in the
-  CI's `ci.toml`. The first publish of a name makes that user its owner.
+  `HEX_API_KEY`; without the secret the job fails, naming it. The key is `zeughaus-weida-publish`
+  of the user tuco86, with the Publish permission only (`.zeughaus-ci/publish-hex.sh`); it lives
+  in `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and is granted to `tag v*` in
+  the CI's `ci.toml`. The first publish of a name makes that user its owner.
+- **Staged releases.** hex.pm holds a release that a key publishes as a staged release when its
+  package requires approval, which every new public package does by default (Settings > Staged
+  publishing of the package, which an owner can turn off once the package exists). A staged
+  release is not in the registry until an owner approves it with 2FA on hex.pm, and hex.pm
+  refuses a package whose requirement is not there. So `weida_hex` reports a staged release with
+  its approval page and expiry, and does not send a package whose requirement hex.pm lacks;
+  `publish.sh` publishes every other one, then fails naming both: approve the staged releases,
+  then rerun `publish-hex`. A first release of all nine packages under approval takes three
+  rounds (`weida_core`; `weida_native_full`; `weida` and the protocol applications).
 
 ## Kind tables
 
