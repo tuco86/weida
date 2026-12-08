@@ -9,6 +9,7 @@
     "directory": "crates/js/weida-native-full"
   },
   "homepage": "https://weida.doodleshnookie.net",
+  "bugs": "https://github.com/tuco86/weida/issues",
   "keywords": ["messaging", "quic", "mqtt", "amqp", "nats", "nng", "zeromq", "http"],
   "type": "commonjs",
   "exports": {

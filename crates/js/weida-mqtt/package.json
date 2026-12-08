@@ -9,6 +9,7 @@
     "directory": "crates/js/weida-mqtt"
   },
   "homepage": "https://weida.doodleshnookie.net",
+  "bugs": "https://github.com/tuco86/weida/issues",
   "keywords": ["mqtt", "mqtt5", "messaging", "async", "protocol"],
   "type": "module",
   "exports": {

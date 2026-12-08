@@ -9,6 +9,7 @@
     "directory": "crates/js/weida-js"
   },
   "homepage": "https://weida.doodleshnookie.net",
+  "bugs": "https://github.com/tuco86/weida/issues",
   "keywords": ["messaging", "quic", "broker", "async", "protocol"],
   "type": "module",
   "exports": {

@@ -9,6 +9,7 @@
     "directory": "crates/js/weida-nats"
   },
   "homepage": "https://weida.doodleshnookie.net",
+  "bugs": "https://github.com/tuco86/weida/issues",
   "keywords": ["nats", "messaging", "pubsub", "request-reply", "async", "protocol"],
   "type": "module",
   "exports": {

@@ -9,6 +9,7 @@
     "directory": "crates/js/weida-http"
   },
   "homepage": "https://weida.doodleshnookie.net",
+  "bugs": "https://github.com/tuco86/weida/issues",
   "keywords": ["http", "http2", "http3", "quic", "client", "server", "async"],
   "type": "module",
   "exports": {

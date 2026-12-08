@@ -21,6 +21,7 @@ classifiers = [
 [project.urls]
 Homepage = "https://weida.doodleshnookie.net"
 Repository = "https://github.com/tuco86/weida"
+Issues = "https://github.com/tuco86/weida/issues"
 
 [tool.hatch.metadata.hooks.custom]
 

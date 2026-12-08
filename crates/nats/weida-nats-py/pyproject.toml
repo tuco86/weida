@@ -24,6 +24,7 @@ classifiers = [
 Homepage = "https://weida.doodleshnookie.net"
 Documentation = "https://weida.doodleshnookie.net/libraries/nats-py/"
 Repository = "https://github.com/tuco86/weida"
+Issues = "https://github.com/tuco86/weida/issues"
 
 # Both hooks live in hatch_build.py over the shared hook
 # (crates/py/shared/hatch_build_cffi.py): the version, and the build of

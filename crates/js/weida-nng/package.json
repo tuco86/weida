@@ -9,6 +9,7 @@
     "directory": "crates/js/weida-nng"
   },
   "homepage": "https://weida.doodleshnookie.net",
+  "bugs": "https://github.com/tuco86/weida/issues",
   "keywords": ["nng", "nanomsg", "scalability-protocols", "messaging", "async"],
   "type": "module",
   "exports": {

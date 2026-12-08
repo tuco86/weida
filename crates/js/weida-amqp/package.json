@@ -9,6 +9,7 @@
     "directory": "crates/js/weida-amqp"
   },
   "homepage": "https://weida.doodleshnookie.net",
+  "bugs": "https://github.com/tuco86/weida/issues",
   "keywords": ["amqp", "amqp10", "amqp-1.0", "messaging", "async", "protocol"],
   "type": "module",
   "exports": {

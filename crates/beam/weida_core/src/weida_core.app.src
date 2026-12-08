@@ -9,5 +9,5 @@
     {env, []},
     {modules, []},
     {licenses, ["MIT", "Apache-2.0"]},
-    {links, [{"Source", "https://github.com/tuco86/weida"}]}
+    {links, [{"Source", "https://github.com/tuco86/weida"}, {"Issues", "https://github.com/tuco86/weida/issues"}]}
 ]}.
