@@ -11,7 +11,7 @@ import (
 	"io"
 	"testing"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 var bg = context.Background()

@@ -2,7 +2,7 @@
 
 ## 1. What a row means
 
-The package `mqtt` of the Go module `git.doodleshnookie.net/tuco86/weida/crates/go/weida`
+The package `mqtt` of the Go module `github.com/tuco86/weida/crates/go/weida`
 (imported as `.../crates/go/weida/mqtt`) is cgo over `weida_mqtt.h`, linking the functions of
 `libweida_mqtt` from `libweida_full.a`, the archive every package of the module links
 ([weida-go.md](weida-go.md) §5): the MQTT 5.0 client of `crates/mqtt/weida-mqtt` for Go, over

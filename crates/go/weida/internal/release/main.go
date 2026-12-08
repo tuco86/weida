@@ -1,7 +1,7 @@
 // Command release is the Go module's side of the publish-go job
 // (.zeughaus-ci/publish-go.sh, through publish.sh beside go.mod); never part
-// of a program built with the module. The forge release itself is
-// crates/forge-release, which every publish job with release assets shares.
+// of a program built with the module. The GitHub release itself is
+// crates/github-release, which every publish job with release assets shares.
 //
 //	release pack -out <dir> <goos>-<goarch>=<libweida_full.a>...
 //	    compresses each archive into the release asset of its platform and
@@ -29,7 +29,7 @@ import (
 	"strings"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/archive"
+	"github.com/tuco86/weida/crates/go/weida/internal/archive"
 )
 
 func main() {

@@ -11,7 +11,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // ClientTLS is the client side of TLS for https: the trust anchors a

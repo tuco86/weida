@@ -12,7 +12,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // NoCap is the cap of ReadAll that says none, by name: the whole body,

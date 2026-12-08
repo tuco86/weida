@@ -10,7 +10,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Client is the application's end of one connection: its operations,

@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 // pythonCommand is the Python that runs the peer.

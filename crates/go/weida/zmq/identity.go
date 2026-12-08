@@ -7,7 +7,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // The three ZeroMQ identities are three types that convert to nothing else

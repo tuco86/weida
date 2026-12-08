@@ -45,7 +45,7 @@ import "C"
 import (
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Version is the version of the linked libweida_nats, the workspace

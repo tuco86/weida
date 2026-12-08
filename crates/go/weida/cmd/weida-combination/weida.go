@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida"
+	"github.com/tuco86/weida/crates/go/weida"
 )
 
 func init() { register("weida", weidaPart) }

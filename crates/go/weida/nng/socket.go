@@ -11,7 +11,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // socketKind is one socket type's functions of the C ABI, each through its

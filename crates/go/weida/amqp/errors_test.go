@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 func must[T any](v T, err error) func(*testing.T) T { return testkit.Must(v, err) }

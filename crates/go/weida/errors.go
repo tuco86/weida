@@ -3,7 +3,7 @@ package weida
 // #include "weida_go.h"
 import "C"
 
-import "git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+import "github.com/tuco86/weida/crates/go/weida/internal"
 
 // Code is a status code of the C ABI (docs/c/README.md R9), positive.
 type Code int

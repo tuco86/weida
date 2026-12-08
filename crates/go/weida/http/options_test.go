@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida"
+	"github.com/tuco86/weida/crates/go/weida"
 )
 
 // anchor is a throwaway self-signed certificate: a trust anchor needs no

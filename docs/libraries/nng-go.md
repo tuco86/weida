@@ -2,7 +2,7 @@
 
 ## 1. What a row means
 
-The package `nng` of the Go module `git.doodleshnookie.net/tuco86/weida/crates/go/weida`
+The package `nng` of the Go module `github.com/tuco86/weida/crates/go/weida`
 (imported as `.../crates/go/weida/nng`) is cgo over `weida_nng.h`, linking the functions of
 `libweida_nng` from `libweida_full.a`, the archive every package of the module links
 ([weida-go.md](weida-go.md)): the Scalability Protocols of `crates/nng/weida-nng` for Go, over

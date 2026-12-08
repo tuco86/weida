@@ -6,7 +6,7 @@ import "C"
 import (
 	"strings"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Code is a status code of libweida_nng (docs/c/nng.md, "Errors"),

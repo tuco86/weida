@@ -10,7 +10,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Body is a message's body sections (Part 3 section 3.2): data sections,

@@ -6,7 +6,7 @@ import "C"
 import (
 	"fmt"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // ZAP (27/ZAP) needs no callback: a handler is an ordinary RepSocket bound

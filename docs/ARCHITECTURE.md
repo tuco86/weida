@@ -587,7 +587,7 @@ crates/
       Sources/WeidaHTTP/       →  WeidaHTTP (Swift) its Swift target for HTTP, over libweida_http
       Tests/WeidaTestSupport/  →  (no package)      the test helpers every protocol test target
                                                     shares: scripted peers, TLS material
-    forge-release/             →  (no package)      the forge client of publish-go and
+    github-release/            →  (no package)      the GitHub client of publish-go and
                                                     publish-swift: a tag's release and its
                                                     assets; a Go module of its own
     testkit/                   →  weida-testkit     test waits that report instead of

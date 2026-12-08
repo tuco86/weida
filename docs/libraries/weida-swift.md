@@ -159,8 +159,8 @@ weida alone about 0.21 MiB.
 **Publishing** (`.zeughaus-ci/publish-swift.sh`, channel `release`, on darwin-arm64 after
 `publish` (crates.io) and `swift-darwin-arm64`; `crates/swift/weida/release.sh`):
 
-1. **The asset** `CWeida.xcframework.zip` on the forge release of `v<version>`
-   (`https://git.doodleshnookie.net/tuco86/weida/releases/download/v<version>/CWeida.xcframework.zip`):
+1. **The asset** `CWeida.xcframework.zip` on the GitHub release of `v<version>`
+   (`https://github.com/tuco86/weida/releases/download/v<version>/CWeida.xcframework.zip`):
    `build-xcframework.sh --zip` builds every slice (macOS arm64 and x86_64, iOS devices, the iOS
    simulator) and zips the XCFramework.
 2. **The release commit pins it.** SwiftPM reads a remote binary target's URL and checksum from
@@ -193,33 +193,35 @@ weida alone about 0.21 MiB.
    must find the pinned checksum in its own build.
 4. **At the tag** the job checks the tag against the workspace version, refuses a `-dev` version,
    builds the zip and fails unless its checksum is the one `Package.swift` names; runs the
-   consumer test; and then makes the forge release of the tag hold the asset
-   (`crates/forge-release`, shared with publish-go, with `-pinned`: created when missing, an asset
-   with the same bytes left, one with other bytes refused, since the tag pins them).
+   consumer test; pushes the tag `v<version>` from the forge to `github.com/tuco86/weida`, where
+   SwiftPM reads `Package.swift` at it, unless GitHub has it already (a tag of that name on
+   another object fails the job: `push_tag` of `crates/github-release/remotes.sh`, which
+   publish-go runs too); and then makes the GitHub release of the tag hold the asset
+   (`crates/github-release`, shared with publish-go, with `-pinned`: created when missing, or
+   taken as it is when publish-go created it at the same moment, an asset with the same bytes
+   left, one with other bytes refused, since the tag pins them).
 5. **The consumer test**, before anything is uploaded: a git repository of the tree with the pin
    applied, tagged `v<version>`; the zip on a local HTTP server; a consumer package in a fresh
    directory, with a fresh `HOME` and `PATH=/usr/bin:/bin` (no cargo, no rustc), depending on
-   `https://git.doodleshnookie.net/tuco86/weida.git` at exactly `<version>` with SwiftPM mirrors
-   from that URL to the repository and from the asset's URL to the server (SwiftPM takes only
-   `https` for a binary target's URL, and an HTTP mirror for it, not a `file://` one), importing
-   every library product; `swift build -c release` resolves the binary target from the server
-   and checks its checksum, and the program sends a request and its reply through `Weida` and
-   checks every product's version.
-6. **A manual run** (`run_jobs`) is the dry run: all of it but contacting the forge. On a branch
-   commit it pins its own build for the consumer test; on a prepared tree it checks the pin.
-7. **The secret** `FORGEJO_RELEASE_TOKEN`, as for publish-go ([weida-go.md](weida-go.md) §5): a
-   `write:repository` token of the bot `zeughaus` in
+   `https://github.com/tuco86/weida.git` at exactly `<version>` with SwiftPM mirrors from that URL
+   to the repository and from the asset's URL to the server (SwiftPM takes only `https` for a
+   binary target's URL, and an HTTP mirror for it, not a `file://` one), importing every library
+   product; `swift build -c release` resolves the binary target from the server and checks its
+   checksum, and the program sends a request and its reply through `Weida` and checks every
+   product's version.
+6. **A manual run** (`run_jobs`) is the dry run: all of it but contacting GitHub or the forge, with
+   no secret. On a branch commit it pins its own build for the consumer test; on a prepared tree
+   it checks the pin.
+7. **The secrets** are publish-go's ([weida-go.md](weida-go.md) §5): `GITHUB_RELEASE_TOKEN` (the
+   tag, the release, the asset) and `FORGEJO_RELEASE_TOKEN` (the tag read from the forge), in
    `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell`, granted to `tag v*` in `ci.toml`.
-   Without it the job fails, naming it.
+   Without one the job fails, naming it.
 
-**The repository is private**, as [weida-go.md](weida-go.md) §5 describes: a consumer's SwiftPM
-clones `https://git.doodleshnookie.net/tuco86/weida.git` and downloads the asset from its
-release, so both need credentials for the forge (git credentials, and a `.netrc` entry, which
-SwiftPM reads for a binary target's download). A public Swift release takes one of the same two
-owner decisions: make `tuco86/weida` on the forge public (nothing else changes), or publish from
-`github.com/tuco86/weida`, which moves the asset to a GitHub release and `release`'s URL there,
-and needs the tag and the asset pushed there by hand or by a GitHub token with contents write
-access in the job.
+**Where it is published**, as [weida-go.md](weida-go.md) §5 describes
+([decisions/0050](../decisions/0050-the-public-identity-is-github.md)): a consumer's package
+depends on `.package(url: "https://github.com/tuco86/weida.git", exact: "<version>")`; SwiftPM
+clones the public repository, reads `Package.swift` at the tag `v<version>` and downloads the
+asset from the GitHub release, with no credentials.
 
 ## 6. What is not mapped
 
@@ -296,7 +298,7 @@ The C ABI's *swarm* area is absent here: `weida_runtime_swarm`, `weida_swarm`,
 `xcframework.py`, `check.sh`, `develop.sh`, `release.sh`, `Sources/WeidaCore/` with its
 `README.md`, `Sources/Weida/` with `Library.swift`, `Errors.swift`, `Runtime.swift`,
 `ReqRep.swift`, `Sources/WeidaCombination/`, `Tests/WeidaCoreTests/`, `Tests/WeidaTests/`);
-`crates/weida-full-c/` (`Cargo.toml`, `include/`, `header.sh`); `crates/forge-release/`;
+`crates/weida-full-c/` (`Cargo.toml`, `include/`, `header.sh`); `crates/github-release/`;
 `.zeughaus-ci/swift-darwin-arm64.sh`, `.zeughaus-ci/publish-swift.sh`; [weida-c.md](weida-c.md);
 [docs/c/](../c/README.md); [decisions/0046](../decisions/0046-how-each-language-binds-libweida.md),
 [decisions/0047](../decisions/0047-key-material-in-the-language-packages.md),

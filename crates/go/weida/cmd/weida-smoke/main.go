@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida"
+	"github.com/tuco86/weida/crates/go/weida"
 )
 
 func main() {

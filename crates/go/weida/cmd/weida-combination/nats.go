@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/nats"
+	"github.com/tuco86/weida/crates/go/weida/nats"
 )
 
 func init() { register("nats", natsPart) }

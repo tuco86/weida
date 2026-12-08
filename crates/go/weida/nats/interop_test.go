@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 const needsServer = "needs nats-server: `brew install nats-server`, `pacman -S nats-server`, " +

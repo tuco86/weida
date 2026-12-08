@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Multipart is one ZeroMQ message: one or more frames, sent and received

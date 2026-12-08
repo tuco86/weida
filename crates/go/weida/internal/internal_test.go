@@ -23,7 +23,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 // testError is the error of testLib: its failure.

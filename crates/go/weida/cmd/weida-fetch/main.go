@@ -1,13 +1,13 @@
 // Command weida-fetch puts the libweida_full.a of a release in place, so a
 // program builds with this module and no Rust toolchain: it downloads the
-// archive of the platform from the forge release of the module's version,
+// archive of the platform from the GitHub release of the module's version,
 // checks it against the checksums that module version pins, and
 // decompresses it (docs/libraries/weida-go.md, "Packaging").
 //
 // Go runs no go:generate directive of a dependency, and its module cache is
 // read-only, so the directive lives in a package of your module:
 //
-//	//go:generate go run git.doodleshnookie.net/tuco86/weida/crates/go/weida/cmd/weida-fetch
+//	//go:generate go run github.com/tuco86/weida/crates/go/weida/cmd/weida-fetch
 //
 // `go generate` then writes weida_full/<goos>_<goarch>/libweida_full.a
 // beside that package (keep it out of version control) and
@@ -18,9 +18,6 @@
 // Run by hand (no $GOPACKAGE), it writes the archive into -dir (by default
 // <user cache dir>/weida/<version>/<goos>_<goarch>) and prints the
 // CGO_LDFLAGS a build sets to link it.
-//
-// A release of a private repository needs a forge token with
-// read:repository in WEIDA_FETCH_TOKEN.
 package main
 
 import (
@@ -33,7 +30,7 @@ import (
 	"runtime"
 	"runtime/debug"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/archive"
+	"github.com/tuco86/weida/crates/go/weida/internal/archive"
 )
 
 func main() {
@@ -94,7 +91,6 @@ func run() error {
 		GOARCH:  goarch,
 		Dir:     *dir,
 		Sums:    sums,
-		Token:   os.Getenv("WEIDA_FETCH_TOKEN"),
 	}
 	target, err := f.Run(context.Background())
 	if err != nil {

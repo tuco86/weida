@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Session is the client half of an MQTT session, held by the caller: 4.1's

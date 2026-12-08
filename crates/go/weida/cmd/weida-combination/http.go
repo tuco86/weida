@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	whttp "git.doodleshnookie.net/tuco86/weida/crates/go/weida/http"
+	whttp "github.com/tuco86/weida/crates/go/weida/http"
 )
 
 func init() { register("http", httpPart) }

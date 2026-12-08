@@ -59,23 +59,21 @@ hex.pm account and its API key exist (until then `publish-hex` runs as a dry run
 prebuilt for linux-amd64 and linux-arm64 in `priv/<platform>/` where it has natives; every
 application but `weida_core` requires `weida_core`, and every one with a C library names
 `weida_native_full` as an optional dependency, both at its own version. The Go module
-`git.doodleshnookie.net/tuco86/weida/crates/go/weida` (the root package `weida` and the packages
+`github.com/tuco86/weida/crates/go/weida` (the root package `weida` and the packages
 `mqtt`, `amqp`, `nats`, `nng`, `zmq` and `http`, all linking one `libweida_full.a` statically)
-is published from the first release after the forge token for release assets exists (until
+is published from the first release after the GitHub token for release assets exists (until
 then `publish-go` runs as a dry run) as the module tag `crates/go/weida/v<version>` beside the
-`v*` tag, with `libweida_full.a` for linux-amd64 and linux-arm64 as assets of the forge
-release, whose checksums the module tag's commit pins; `cmd/weida-fetch`, run by `go generate`
-in the consumer's module, puts the archive in place, so a build needs no Rust. The forge
-repository is private, so fetching the module and its archives needs credentials for it
-([docs/libraries/weida-go.md](docs/libraries/weida-go.md) §5). The Swift package whose
-`Package.swift` is at the repository root (the products `Weida`, `WeidaMQTT`, `WeidaAMQP`,
+`v*` tag on GitHub, with `libweida_full.a` for linux-amd64 and linux-arm64 as assets of the
+GitHub release, whose checksums the module tag's commit pins; `cmd/weida-fetch`, run by
+`go generate` in the consumer's module, puts the archive in place, so a build needs no Rust and
+no credentials ([docs/libraries/weida-go.md](docs/libraries/weida-go.md) §5). The Swift package
+whose `Package.swift` is at the repository root (the products `Weida`, `WeidaMQTT`, `WeidaAMQP`,
 `WeidaNATS`, `WeidaNNG`, `WeidaZMQ` and `WeidaHTTP`, all linking one `libweida_full.a` through
-the XCFramework `CWeida`) is published from the first release after the same forge token
-exists (until then `publish-swift` runs as a dry run) as the `v*` tag itself, whose
-`Package.swift` pins the URL and checksum of `CWeida.xcframework.zip`, an asset of the forge
-release that the tag's job rebuilds byte for byte, so SwiftPM resolves the package with no
-Rust; resolving it and downloading the asset need credentials for the private forge repository
-too ([docs/libraries/weida-swift.md](docs/libraries/weida-swift.md) §5). Wire protocol version
+the XCFramework `CWeida`) is published from the same release on (until then `publish-swift`
+runs as a dry run) as the `v*` tag itself on `https://github.com/tuco86/weida.git`, whose
+`Package.swift` pins the URL and checksum of `CWeida.xcframework.zip`, an asset of the GitHub
+release that the tag's job rebuilds byte for byte, so SwiftPM resolves the package with no Rust
+([docs/libraries/weida-swift.md](docs/libraries/weida-swift.md) §5). Wire protocol version
 `0` is experimental and breaking changes are permitted within `0.x`. Phase status lives in
 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) §1.
 

@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 // keywords is the Python keyword of every field of ConnectOptions but TLS

@@ -37,10 +37,6 @@ func TestAFetchOverHTTPChecksAndDecompressesAndIsDoneOnce(t *testing.T) {
 	gz, sums := release(t, []byte("!<arch>\nthe archive"))
 	var gets atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pass, ok := r.BasicAuth(); !ok || pass != "secret" {
-			http.Error(w, "private", http.StatusNotFound)
-			return
-		}
 		if r.URL.Path != "/"+version+"/"+Asset("linux", "amd64") {
 			http.NotFound(w, r)
 			return
@@ -50,7 +46,7 @@ func TestAFetchOverHTTPChecksAndDecompressesAndIsDoneOnce(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := filepath.Join(t.TempDir(), "lib")
-	f := &Fetch{Base: srv.URL, Version: version, GOOS: "linux", GOARCH: "amd64", Dir: dir, Sums: sums, Token: "secret"}
+	f := &Fetch{Base: srv.URL, Version: version, GOOS: "linux", GOARCH: "amd64", Dir: dir, Sums: sums}
 	for range 2 {
 		path, err := f.Run(t.Context())
 		if err != nil {
@@ -66,12 +62,6 @@ func TestAFetchOverHTTPChecksAndDecompressesAndIsDoneOnce(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 2 {
 		t.Errorf("the directory holds %d files, want the archive and its stamp", len(entries))
-	}
-
-	f.Token = ""
-	f.Dir = t.TempDir()
-	if _, err := f.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "WEIDA_FETCH_TOKEN") {
-		t.Errorf("a fetch from a private release without a token: %v", err)
 	}
 }
 

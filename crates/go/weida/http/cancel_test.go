@@ -16,7 +16,7 @@ import (
 	"io"
 	"testing"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 // boundServer is a server on loopback and its base URL; the test's end

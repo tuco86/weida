@@ -12,7 +12,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // RuntimeConfig is the runtime's configuration. NewRuntime(nil) takes

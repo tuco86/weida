@@ -2,7 +2,7 @@
 
 ## 1. What a row means
 
-The package is the root of one Go module, `git.doodleshnookie.net/tuco86/weida/crates/go/weida`
+The package is the root of one Go module, `github.com/tuco86/weida/crates/go/weida`
 (package `weida`): cgo against `weida.h` with `libweida_full.a` linked statically
 ([decisions/0046](../decisions/0046-how-each-language-binds-libweida.md)), the archive every
 package of the module links (§5). Its API mirrors the C ABI: one type per handle, one method
@@ -112,7 +112,7 @@ argument with a NUL in it is `ErrInval`, where C would see it cut short; a nil `
 | macOS | present on the workstation only: `develop.sh` builds `libweida_full.a` and runs `check.sh` on darwin-arm64, both tiers; no CI job builds or runs the package there (README §5 answer 7 of the plans) |
 | Windows | absent: no Windows Go job, and the package waits on POSIX descriptors |
 | The module is used by path or a `replace` directive | present; `develop.sh` and the jobs build in the checkout |
-| A tagged Go module release: the forge release of `v<version>` with the archives, and the module tag `crates/go/weida/v<version>` that pins them (Publishing, below) | present as the dry run (`run_jobs` #879 of `publish-go` with the c-abi and go jobs it needs, the module's seven packages); a release needs the owner's token, and the repository is private (below) |
+| A tagged Go module release: the GitHub release of `v<version>` with the archives, and the module tag `crates/go/weida/v<version>` that pins them (Publishing, below) | present as the dry run (`run_jobs` #983 of `publish-go` with the c-abi and go jobs it needs, the module's seven packages, `go get github.com/tuco86/weida/crates/go/weida` from the pin); a release needs the token `GITHUB_RELEASE_TOKEN` (below) |
 | A build with no Rust: `cmd/weida-fetch` puts the archive of the release in place (Fetching without Rust, below) | present; the dry run's consumer with a fresh module cache and no cargo on `PATH` |
 | Archives for darwin-arm64 and Windows | absent: no job builds `libweida_full.a` for macOS or Windows (README §5 answer 7 of the plans), so a release carries Linux archives only and `weida-fetch` says so on other platforms. A Mach-O archive would also need its LLVM bitcode (`__LLVM,__bitcode`) removed (below), which GNU objcopy cannot do and Xcode's `bitcode_strip` failed to do on the archive |
 
@@ -147,18 +147,27 @@ package would require, switching it) would save a program of weida alone about 0
    objects of Rust's standard library carry LLVM bitcode (`.llvmbc`, `.llvmcmd`; 270 of the 1,240
    members of the macOS archive), which only LTO reads; a `-L` from `CGO_LDFLAGS` is not checked.
    Removing them takes 2.2 MiB from each Linux archive.
-2. **The forge release** of the tag `v<version>` on git.doodleshnookie.net (`tuco86/weida`),
-   created when missing (a prerelease for a prerelease version), gets
+2. **The release tag on GitHub first.** The tag `v<version>` is fetched from the forge, the
+   private repository the tags are made in, checked to tag the commit the job built, and pushed
+   to `github.com/tuco86/weida` unless GitHub has it already; a tag of that name on another
+   object fails the job (`push_tag` of `crates/github-release/remotes.sh`). It goes first because
+   GitHub creates a missing tag of a new release at the head of its default branch, which
+   `crates/github-release` therefore refuses. The owner's checkout pushes `main` and the tags to
+   the forge and to GitHub at once (two push URLs on `origin`), so the tag is usually there.
+3. **The GitHub release** of `v<version>`, created when missing (a prerelease for a prerelease
+   version; one that publish-swift created at the same moment is taken as it is), gets
    `libweida_full-linux-amd64.a.gz`, `libweida_full-linux-arm64.a.gz` (gzip at the best level,
    with no name or time in the header, so one archive gives one asset) and `SHA256SUMS.txt`, last
-   (`crates/forge-release`, the forge client publish-swift shares; the release holds the Swift
-   package's asset as well).
-3. **The module tag** `crates/go/weida/v<version>` is pushed last, on the pin commit: a commit on
-   top of the release commit whose only change is `internal/archive/SHA256SUMS` (empty on every
-   branch commit) holding the assets' checksums, made with `git commit-tree`, dated as the release
-   commit and authored by `weida publish-go`, so the same archives give the same commit. No branch
-   holds it.
-4. **Before anything is uploaded**, the fetch-and-build test: a GOPROXY directory serves the module
+   (`crates/github-release`, the GitHub client publish-swift shares; the release holds the Swift
+   package's asset as well). Anyone downloads them from
+   `https://github.com/tuco86/weida/releases/download/v<version>/<asset>`.
+4. **The module tag** `crates/go/weida/v<version>` is pushed last, to GitHub, where `go get` and
+   proxy.golang.org find it, and to the forge, on the pin commit: a commit on top of the release
+   commit whose only change is `internal/archive/SHA256SUMS` (empty on every branch commit)
+   holding the assets' checksums, made with `git commit-tree`, dated as the release commit and
+   authored by `weida publish-go`, so the same archives give the same commit and the same tag.
+   No branch holds it.
+5. **Before anything is uploaded**, the fetch-and-build test: a GOPROXY directory serves the module
    tree of the pin commit as `v<version>`, and a consumer with a fresh module and build cache,
    `PATH` without cargo or rustc and the assets as a file URL requires the module, runs
    `go generate` (`weida-fetch`), and builds and runs a program importing `weida` and every
@@ -166,16 +175,19 @@ package would require, switching it) would save a program of weida alone about 0
    version; then `weida-fetch` by hand and `cmd/weida-combination` built with its `CGO_LDFLAGS`,
    linked and run, which must report the part of every package (one file per package beside its
    `main.go`).
-5. **A rerun** leaves an asset with the same bytes, replaces one with other bytes while no module
-   tag pins the checksums (a run that failed before pushing it), and once the module tag is on the
-   forge it must pin the same checksums, else the job fails before uploading anything: a
-   published module version never changes. A manual run (`run_jobs`) is the dry run: all of it but
-   contacting the forge, and it prints the assets, the checksums and the module tag's commit.
-6. **The secret** `FORGEJO_RELEASE_TOKEN`: a token of the bot `zeughaus`, which has write access
-   to `tuco86/weida` as a collaborator, with the scope `write:repository` (the release, its
-   assets, the module tag over HTTPS; git reads it through a credential helper, never from a
-   command line), in `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell`, granted to
-   `tag v*` in `ci.toml`. Without it the job fails, naming it.
+6. **A rerun** leaves an asset with the same bytes, replaces one with other bytes while no module
+   tag pins the checksums (a run that failed before pushing it), and once the module tag is on
+   GitHub or the forge it must pin the same checksums, else the job fails before uploading
+   anything: a published module version never changes; a tag one remote lacks is pushed there. A
+   manual run (`run_jobs`) is the dry run: all of it but contacting GitHub or the forge, with no
+   secret, and it prints the assets, the checksums and the module tag's commit.
+7. **The secrets**, in `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and granted to
+   `tag v*` in `ci.toml`: `GITHUB_RELEASE_TOKEN`, a fine-grained token of `tuco86` for the
+   repository `tuco86/weida` only, with Contents read and write (the tags, the release, its
+   assets), and `FORGEJO_RELEASE_TOKEN`, a token of the bot `zeughaus` with the scope
+   `write:repository` (the tag `v<version>` read from the forge, the module tag pushed there).
+   git reads both through a credential helper, never from a command line. Without one the job
+   fails, naming it.
 
 **Fetching without Rust** (`cmd/weida-fetch` over `internal/archive`). Go runs no `go:generate`
 directive of a dependency (`go: not generating in packages in dependency modules`) and keeps its
@@ -183,19 +195,20 @@ module cache read-only, so the archive cannot go beside the module's own package
 a package of the consumer's module instead:
 
 ```go
-//go:generate go run git.doodleshnookie.net/tuco86/weida/crates/go/weida/cmd/weida-fetch
+//go:generate go run github.com/tuco86/weida/crates/go/weida/cmd/weida-fetch
 ```
 
 `go generate` then downloads `<base>/v<version>/libweida_full-<goos>-<goarch>.a.gz` of the module
-version the consumer's `go.mod` requires, checks it against the checksum that version pins before
-it decompresses it, and writes `weida_full/<goos>_<goarch>/libweida_full.a` (to keep out of
-version control) and `weida_full_<goos>_<goarch>.go`, whose `#cgo LDFLAGS: -L${SRCDIR}/...`
-makes every program importing that package link it: `go build` needs nothing else. Run by hand,
-`weida-fetch` writes into `-dir` (by default `<user cache dir>/weida/<version>/<goos>_<goarch>`)
-and prints the `CGO_LDFLAGS` to build with. A second run with the archive in place downloads
-nothing; a module version that pins nothing (every branch commit) or a platform without an asset
-fails, saying which. A private repository's release needs a token with `read:repository` in
-`WEIDA_FETCH_TOKEN`.
+version the consumer's `go.mod` requires (`<base>` is
+`https://github.com/tuco86/weida/releases/download` unless `-base` names another, a file URL
+included), checks it against the checksum that version pins before it decompresses it, and
+writes `weida_full/<goos>_<goarch>/libweida_full.a` (to keep out of version control) and
+`weida_full_<goos>_<goarch>.go`, whose `#cgo LDFLAGS: -L${SRCDIR}/...` makes every program
+importing that package link it: `go build` needs nothing else. Run by hand, `weida-fetch` writes
+into `-dir` (by default `<user cache dir>/weida/<version>/<goos>_<goarch>`) and prints the
+`CGO_LDFLAGS` to build with. A second run with the archive in place downloads nothing; a module
+version that pins nothing (every branch commit) or a platform without an asset fails, saying
+which. No step needs a credential.
 
 **Where the checksums live** (a line for decision 0049): in the module, on the pin commit that
 only the module tag names. The archives are built after the release commit, and `main` carries
@@ -204,31 +217,20 @@ cannot be committed to a branch; a commit of the publish job on top of the relea
 Go's own module checks (`go.sum`, the checksum database for a public module) then verify the
 pin with the module's content, while checksums kept only as a release asset would come from the
 same server as the archives. The archives themselves cannot be in the module: 105 and 107 MB,
-over the 100 MB a file may have on GitHub, where the repository's public copy lives.
+over the 100 MB a file may have on GitHub, where the module is published.
 
-**The repository is private.** `tuco86/weida` on git.doodleshnookie.net is a private repository
-(no anonymous access; the site itself does not require sign-in), so the module path
-`git.doodleshnookie.net/tuco86/weida/crates/go/weida` and the release assets are reachable only
-with credentials: `go get` needs git credentials for the forge and `GOPRIVATE` (no
-proxy.golang.org, no checksum database), and `weida-fetch` needs `WEIDA_FETCH_TOKEN`. The public
-copy is `github.com/tuco86/weida`, which the crates name as their repository; its tags and branch
-are pushed there by the GitHub user `tuco86` (by hand or by the owner's tooling: the forge
-has no push mirror for it, and no job pushes there), and it holds no releases. A public Go
-release takes one of two owner decisions: make `tuco86/weida` on the forge public (nothing else
-changes), or publish the Go module from GitHub, which changes its path to
-`github.com/tuco86/weida/crates/go/weida` (go.mod, every import), needs the module tag and the
-release assets there too, pushed the way its other tags are or by a GitHub token with contents
-write access in the job, and `weida-fetch`'s default base.
+**Where it is published** ([decisions/0050](../decisions/0050-the-public-identity-is-github.md)).
+The module path is `github.com/tuco86/weida/crates/go/weida`, in the public repository on
+GitHub, so `go get github.com/tuco86/weida/crates/go/weida@v<version>` goes through
+proxy.golang.org and the checksum database like any public module, and `weida-fetch` downloads
+the archives without credentials. The forge (`tuco86/weida` on git.doodleshnookie.net), where
+the work happens, is private, and a consumer needs nothing from it.
 
 **Sizes** (dry run #879, `0.1.0-alpha.18-dev`, seven packages): `libweida_full-linux-amd64.a.gz`
 18,559,897 B (17.70 MiB; the archive 105,233,436 B, built 107,591,476 B),
 `libweida_full-linux-arm64.a.gz` 18,670,845 B (17.81 MiB; 107,314,634 B, built 109,569,674 B),
 `SHA256SUMS.txt` 194 B: 35.5 MiB a
-release. The forge (Forgejo 16.0.3) keeps its defaults, which its `app.ini` does not change: a
-release attachment of at most 2048 MB (`[repository.release] FILE_MAX_SIZE`, and `[attachment]
-MAX_SIZE`, which the API reports as 2048), no restriction of a release attachment's type, and the
-reverse proxy (Caddy) sets no body limit. Attachments live on a Hetzner Storage Box mounted over
-sshfs.
+release. GitHub takes a release asset of up to 2 GiB.
 
 ## 6. What is not mapped
 
@@ -305,7 +307,7 @@ The C ABI's *swarm* area is absent here: `weida_runtime_swarm`, `weida_swarm`,
 `develop.sh`, `publish.sh`, `weida_test.go`, `identity_test.go`, `quic_test.go`, `mtls_test.go`,
 `include/`, `internal/` with its `README.md`, `internal/gen/`, `internal/testkit/`,
 `internal/archive/`, `internal/release/`, `cmd/weida-smoke/`, `cmd/weida-combination/`,
-`cmd/weida-fetch/`); `crates/forge-release/`; `crates/weida-full-c/Cargo.toml`;
+`cmd/weida-fetch/`); `crates/github-release/`; `crates/weida-full-c/Cargo.toml`;
 `.zeughaus-ci/build.sh` (`c_abi`, `go_static`, `go_check`), `.zeughaus-ci/go-linux-amd64.sh`,
 `.zeughaus-ci/go-linux-arm64.sh`, `.zeughaus-ci/publish-go.sh`;
 [weida-c.md](weida-c.md); [docs/c/](../c/README.md);

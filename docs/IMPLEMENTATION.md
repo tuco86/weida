@@ -517,9 +517,9 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   vet, the unit tests of every package found by `./...` (both tiers on the nightly and tags),
   and the binaries of `cmd/` checked to carry the archive inside them, the combination of every
   package on every tier and the QUIC smoke on the nightly and tags. `publish-go` puts the
-  archives of both Linux architectures on the forge release and pushes the module tag
-  `crates/go/weida/v<version>` on a commit that pins their checksums, which `cmd/weida-fetch`
-  checks when a consumer's `go generate` fetches one.
+  archives of both Linux architectures on the GitHub release and pushes the module tag
+  `crates/go/weida/v<version>` on a commit that pins their checksums, to GitHub and the forge,
+  which `cmd/weida-fetch` checks when a consumer's `go generate` fetches one.
 - weida for Swift (`Package.swift` at the repository root, sources in `crates/swift/weida`) is
   one package whose targets all import `CWeida`, an XCFramework of the static `libweida_full.a`
   (umbrella header over `weida.h` and every `weida_<p>.h`) for macOS, iOS devices and the iOS
@@ -543,8 +543,8 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   build of every scheme on the nightly and tags. `publish-swift` builds a byte-reproducible
   `CWeida.xcframework.zip`, refuses it unless its checksum is the one `Package.swift` pins at the
   release commit (`release.sh prepare` writes the URL and checksum there), runs a consumer with
-  no Rust against it, and puts it on the forge release of the tag through `crates/forge-release`,
-  the forge client `publish-go` shares.
+  no Rust against it, and puts it on the GitHub release of the tag through
+  `crates/github-release`, the GitHub client `publish-go` shares.
 - The protocol libraries have the same boundary ([decision 0049](decisions/0049-protocol-libraries-in-every-language.md)).
   `crates/weida-c-core` holds the machinery every C library shares; each of
   `crates/{mqtt,nats,amqp,nng,zmq,http}/weida-<p>-c` exports it and its protocol under the
@@ -565,12 +565,11 @@ until the owner's Central Portal account exists: `publish-maven` runs as a dry r
 Erlang/OTP applications run on macOS by hand only and on no Windows job, and are not on Hex
 until the owner's hex.pm account and its API key exist: `publish-hex` runs as a dry run.
 The Go module runs on macOS by hand only and on no Windows job, no job builds its archive for
-macOS or Windows, and it is not released until the forge token for release assets exists:
-`publish-go` runs as a dry run, and the forge repository is private, so fetching the module
-needs credentials for it. The Swift package is built and linked for iOS but not run on a device
-or simulator, builds on no Linux or Windows job, and is not released until the forge token for
-release assets exists: `publish-swift` runs as a dry run, and resolving the package and
-downloading its XCFramework need credentials for the private forge repository too.
+macOS or Windows, and it is not released until the GitHub token for release assets exists:
+`publish-go` runs as a dry run. The Swift package is built and linked for iOS but not run on a
+device or simulator, builds on no Linux or Windows job, and is not released until the same
+token exists: `publish-swift` runs as a dry run. Both are published from `github.com/tuco86/weida`
+and fetched with no credentials ([decision 0050](decisions/0050-the-public-identity-is-github.md)).
 
 ### Phase 11 — CLI and administration
 

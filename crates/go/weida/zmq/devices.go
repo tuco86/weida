@@ -7,7 +7,7 @@ import (
 	"context"
 	"runtime"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Proxy is zmq_proxy: it moves messages both ways between frontend and

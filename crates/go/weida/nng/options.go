@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // SocketOptions is what a socket is opened with: the Python package's

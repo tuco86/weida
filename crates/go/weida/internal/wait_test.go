@@ -17,7 +17,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 // pipe is a stand-in library handle: readable while it holds a byte, and a

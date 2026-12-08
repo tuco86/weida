@@ -2,7 +2,7 @@
 
 ## 1. What a row means
 
-The package `http` of the Go module `git.doodleshnookie.net/tuco86/weida/crates/go/weida`
+The package `http` of the Go module `github.com/tuco86/weida/crates/go/weida`
 (imported as `.../crates/go/weida/http`, under a name of the caller's own since `net/http` has the
 same one: `import whttp ".../http"`) is cgo over `weida_http.h`, linking the functions of
 `libweida_http` from `libweida_full.a`, the archive every package of the module links

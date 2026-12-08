@@ -10,7 +10,7 @@ import (
 	"iter"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Subscription is one SUB: the messages the server delivers to it, and

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // The constants of the Python package (NO_RESPONDERS, DEFAULT_PORT,

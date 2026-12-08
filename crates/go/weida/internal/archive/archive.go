@@ -32,11 +32,11 @@ import (
 )
 
 // ModulePath is the module's path.
-const ModulePath = "git.doodleshnookie.net/tuco86/weida/crates/go/weida"
+const ModulePath = "github.com/tuco86/weida/crates/go/weida"
 
-// DefaultBase is where the forge serves a release's assets, as
-// <base>/<tag>/<asset>.
-const DefaultBase = "https://git.doodleshnookie.net/tuco86/weida/releases/download"
+// DefaultBase is where GitHub serves the assets of a release of
+// github.com/tuco86/weida, as <base>/<tag>/<asset>, to anyone.
+const DefaultBase = "https://github.com/tuco86/weida/releases/download"
 
 // Archive is the file the module's packages link (-lweida_full).
 const Archive = "libweida_full.a"
@@ -122,10 +122,6 @@ type Fetch struct {
 	Dir string
 	// Sums is the checksums the module version pins (Pinned).
 	Sums map[string]string
-	// Token, when set, is a forge token sent as the password of HTTP basic
-	// authentication: the release of a private repository needs one with
-	// read:repository.
-	Token string
 	// Client makes the HTTP requests; http.DefaultClient when nil.
 	Client *http.Client
 }
@@ -201,9 +197,6 @@ func (f *Fetch) download(ctx context.Context, asset string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if f.Token != "" {
-		req.SetBasicAuth("token", f.Token)
-	}
 	client := f.Client
 	if client == nil {
 		client = http.DefaultClient
@@ -214,11 +207,7 @@ func (f *Fetch) download(ctx context.Context, asset string, w io.Writer) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		hint := ""
-		if resp.StatusCode == http.StatusNotFound && f.Token == "" {
-			hint = " (a release of a private repository needs a token: WEIDA_FETCH_TOKEN)"
-		}
-		return fmt.Errorf("GET %s: %s%s", url, resp.Status, hint)
+		return fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
 	_, err = io.Copy(w, resp.Body)
 	return err

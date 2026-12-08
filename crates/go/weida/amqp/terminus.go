@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Source is the source terminus of a link: where messages come from

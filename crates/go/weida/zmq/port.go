@@ -9,7 +9,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // kind is one socket type or half: its names and its C functions

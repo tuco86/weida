@@ -12,7 +12,7 @@
 //
 // The package name is net/http's; import it under a name of its own:
 //
-//	import whttp "git.doodleshnookie.net/tuco86/weida/crates/go/weida/http"
+//	import whttp "github.com/tuco86/weida/crates/go/weida/http"
 //
 //	server, _ := whttp.NewServer(nil, nil)
 //	defer server.Close()
@@ -53,7 +53,7 @@ import "C"
 import (
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Version is the version of the linked libweida_http, the workspace

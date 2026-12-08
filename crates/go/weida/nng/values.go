@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // The numbers a caller compares a configuration against, the library's

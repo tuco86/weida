@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Scope is where libzmq sets an option: zmq_setsockopt or zmq_ctx_set.

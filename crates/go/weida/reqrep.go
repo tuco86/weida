@@ -10,7 +10,7 @@ import (
 	"io"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Requester is the requesting half of Req/Rep: it dials repliers and sends

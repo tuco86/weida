@@ -1,6 +1,8 @@
 # 0049 — Protocol libraries in every language
 
-- **Status:** accepted
+- **Status:** accepted; §4.11 items 1, 10, 11 and 12 and §4.12 items 4 and 5 amended by
+  [0050](0050-the-public-identity-is-github.md) (the Go module path, the Swift package's URL and
+  the release assets are on GitHub)
 - **Date:** 2026-12-05
 - **Amends:** [0013](0013-competitor-libraries.md) §4.2 (optional re-exports under `weida`);
   [0014](0014-parallel-libraries.md) §2 and [0030](0030-which-runtimes-and-in-which-order.md)
@@ -619,7 +621,10 @@ Taken under the run policy (§4.5 rule 6) while WP-70 was built:
     need credentials: `go get` git credentials for the forge and `GOPRIVATE`, `weida-fetch` a
     token in `WEIDA_FETCH_TOKEN`. A public Go release takes a further owner decision: make the
     forge repository public, or publish the module from GitHub, which changes its path
-    ([libraries/weida-go.md](../libraries/weida-go.md) §5).
+    ([libraries/weida-go.md](../libraries/weida-go.md) §5). *Amended by
+    [0050](0050-the-public-identity-is-github.md):* the module is published from GitHub as
+    `github.com/tuco86/weida/crates/go/weida`, its archives on the GitHub release, fetched with no
+    credentials.
 
 ### 4.12 What the Swift wave decided
 
@@ -660,7 +665,8 @@ Taken under the run policy (§4.5 rule 6) while WP-80 was built:
    from its release, both needing credentials (git credentials and a `.netrc` entry for the
    forge). The routes are the same: make the forge repository public, or publish from the
    GitHub copy (its URL in the consumers' `Package.swift`, the asset on a GitHub release and
-   `release`'s URL there).
+   `release`'s URL there). *Amended by [0050](0050-the-public-identity-is-github.md):* the second
+   route, with `crates/github-release` in place of item 4's `crates/forge-release`.
 6. **One package, every target linking `libweida_full.a`.** The one binary target is `CWeida`,
    an XCFramework of the static `libweida_full.a` for macOS (arm64 and x86_64), iOS devices and
    the iOS simulator, whose module map is an umbrella header over `weida.h` and every

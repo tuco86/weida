@@ -10,7 +10,7 @@ import (
 	"iter"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Monitor is a socket's connection lifecycle (zmq_socket_monitor) as a

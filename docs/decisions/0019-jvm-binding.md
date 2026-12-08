@@ -1,6 +1,7 @@
 # 0019 — How a JVM binding reaches these libraries
 
-- **Status:** provisional; superseded in part by [0046](0046-how-each-language-binds-libweida.md)
+- **Status:** provisional; superseded in part by [0046](0046-how-each-language-binds-libweida.md);
+  §4.5 item 2 amended by [0050](0050-the-public-identity-is-github.md)
 - **Date:** 2026-09-14
 - **Related:** B-199; [0013](0013-competitor-libraries.md) §4.2, §4.4, §4.6, §4.7;
   [0014](0014-parallel-libraries.md) §2, §3; [LOOP.md](../LOOP.md) §2, §5, §9 Phase C;
@@ -273,6 +274,8 @@ native library is not, so the wheel's single artifact becomes two kinds:
    are `net.doodleshnookie.weida.zmq` [inference: JEP 261]. **One open coordinate:** Central
    requires a namespace whose ownership can be proved and no document here records a domain the
    project owns, so B-215 decides it against the registry rather than this note deciding it here.
+   *Amended by [0050](0050-the-public-identity-is-github.md):* the groupId is
+   `io.github.tuco86` and the Java packages are `io.github.tuco86.weida` and below it.
 3. **The artifacts.** One classifier-less jar of pure bytecode, and one jar per platform carrying
    only the native library as a resource — `linux-x86_64`, `linux-aarch64`, `macos-aarch64`,
    `windows-x86_64` to start, the platform set the Rust gate already covers [NIGHTLOG, B-188's

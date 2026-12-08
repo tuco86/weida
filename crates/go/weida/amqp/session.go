@@ -10,7 +10,7 @@ import (
 	"iter"
 	"unsafe"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal"
 )
 
 // Session is one session: the two channel numberings and the window the

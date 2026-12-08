@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/zmq"
+	"github.com/tuco86/weida/crates/go/weida/zmq"
 )
 
 func init() { register("zmq", zmqPart) }

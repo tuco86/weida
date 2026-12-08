@@ -24,15 +24,20 @@
 #      weida and every protocol package of the module; then weida-fetch by
 #      hand into a directory, and cmd/weida-combination built with that
 #      CGO_LDFLAGS, linked and run with the part of every package.
-# dry-run then prints what a release would upload and tag, and stops.
-# publish (a v* tag of the workspace version, FORGEJO_RELEASE_TOKEN set)
-# then makes the forge release of v<version> hold the assets
-# (crates/forge-release, which publish-swift shares: created when missing,
-# an asset with the same bytes left, one with other bytes replaced while no
-# module tag pins them)
-# and pushes the module tag last. A module tag on the forge already must pin
-# the same checksums: its pin is the release's, and a rerun only completes
-# the assets it pins.
+# dry-run then prints what a release would upload and tag, and stops: it
+# contacts neither remote and needs no token.
+# publish (a v* tag of the workspace version, FORGEJO_RELEASE_TOKEN and
+# GITHUB_RELEASE_TOKEN set) then, through crates/github-release/remotes.sh:
+#   4. pushes the tag v<version> of the forge to GitHub, where the release
+#      is made (left when GitHub has it, refused when GitHub has another);
+#   5. makes the GitHub release of v<version> hold the assets
+#      (crates/github-release, which publish-swift shares: created when
+#      missing, an asset with the same bytes left, one with other bytes
+#      replaced while no module tag pins them);
+#   6. pushes the module tag last, to GitHub, where `go get` finds it, and
+#      to the forge, the repository the tags are made in.
+# A module tag on either remote already must pin the same checksums: its pin
+# is the release's, and a rerun only completes the assets and the tags.
 set -eu
 
 [ $# -ge 3 ] || { echo "usage: publish.sh <dry-run|publish> <out> <goos>-<goarch>=<archive>..." >&2; exit 2; }
@@ -43,8 +48,8 @@ dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../../.." && pwd)
 cd "$dir"
 
-module=git.doodleshnookie.net/tuco86/weida/crates/go/weida
-remote=https://git.doodleshnookie.net/tuco86/weida.git
+module=github.com/tuco86/weida/crates/go/weida
+. "$root/crates/github-release/remotes.sh"
 pin_path=crates/go/weida/internal/archive/SHA256SUMS
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 tag=v$version
@@ -142,42 +147,57 @@ step env -i HOME="$t/home" PATH="$gobin:/usr/bin:/bin" GOPATH="$t/gopath" GOMODC
 
 echo
 echo "== $mode of the Go module $tag"
-echo "release $tag of tuco86/weida on git.doodleshnookie.net, its assets:"
+echo "release $tag of github.com/tuco86/weida, its assets:"
 (cd "$assets" && for f in *; do printf '  %s  %s bytes\n' "$f" "$(wc -c <"$f" | tr -d ' ')"; done)
 echo "checksums ($pin_path at the pin):"
 sed 's/^/  /' "$out/SHA256SUMS"
-echo "module tag $module_tag -> $commit"
+echo "module tag $module_tag -> $commit (pushed to GitHub and the forge after the assets)"
 if [ "$mode" = dry-run ]; then
     echo "dry run: nothing uploaded, no tag pushed"
     exit 0
 fi
 
 : "${FORGEJO_RELEASE_TOKEN:?FORGEJO_RELEASE_TOKEN is empty}"
-# The token reaches git through a credential helper that reads it from the
-# environment, never through a command line.
-cred='!f() { echo username=token; echo "password=$FORGEJO_RELEASE_TOKEN"; }; f'
-forge_git() {
-    git -c credential.helper= -c "credential.helper=$cred" "$@"
-}
-pinned=false
-if [ -n "$(forge_git ls-remote "$remote" "refs/tags/$module_tag")" ]; then
-    forge_git fetch --no-tags "$remote" "refs/tags/$module_tag"
+: "${GITHUB_RELEASE_TOKEN:?GITHUB_RELEASE_TOKEN is empty}"
+# 4. The release tag on GitHub before its release.
+release_object=$(forge_tag "$tag")
+step push_tag github_git "$github_url" "$tag" "$release_object"
+
+# pinned_on <git> <url>: notes the module tag of the remote, which must pin
+# the checksums of this build.
+module_object=
+pinned_on() {
+    po_have=$(remote_ref "$1" "$2" "refs/tags/$module_tag")
+    [ -n "$po_have" ] || return 0
+    "$1" fetch --quiet --no-tags "$2" "refs/tags/$module_tag"
     if ! git show "FETCH_HEAD^{commit}:$pin_path" | cmp -s - "$out/SHA256SUMS"; then
-        echo "publish.sh: $module_tag on the forge pins other archives than this build made:" >&2
+        echo "publish.sh: $module_tag on $2 pins other archives than this build made:" >&2
         git show "FETCH_HEAD^{commit}:$pin_path" >&2
         echo "a published module version cannot change; nothing was uploaded" >&2
         exit 1
     fi
-    pinned=true
-    echo "$module_tag is on the forge already and pins these checksums"
-fi
-step go -C "$root/crates/forge-release" run . -tag "$tag" -pinned="$pinned" "$assets"
-if [ "$pinned" = false ]; then
+    if [ -n "$module_object" ] && [ "$module_object" != "$po_have" ]; then
+        echo "publish.sh: $module_tag is $module_object on GitHub and $po_have on $2" >&2
+        exit 1
+    fi
+    module_object=$po_have
+    echo "$module_tag is on $2 already and pins these checksums"
+}
+pinned_on github_git "$github_url"
+pinned_on forge_git "$forge_url"
+pinned=false
+[ -z "$module_object" ] || pinned=true
+
+# 5. The assets.
+step go -C "$root/crates/github-release" run . -tag "$tag" -pinned="$pinned" "$assets"
+
+# 6. The module tag, made here unless a remote has it: the tag object is
+# the same on every run, since its tagger and date are the pin commit's.
+if [ -z "$module_object" ]; then
     git tag -a -m "The Go module crates/go/weida $tag" "$module_tag" "$commit"
-    status=0
-    step forge_git push "$remote" "refs/tags/$module_tag:refs/tags/$module_tag" || status=$?
+    module_object=$(git rev-parse "refs/tags/$module_tag")
     git tag -d "$module_tag" >/dev/null
-    [ "$status" = 0 ]
-    echo "pushed $module_tag"
 fi
+step push_tag github_git "$github_url" "$module_tag" "$module_object"
+step push_tag forge_git "$forge_url" "$module_tag" "$module_object"
 echo "published the Go module $tag"

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal"
-	"git.doodleshnookie.net/tuco86/weida/crates/go/weida/internal/testkit"
+	"github.com/tuco86/weida/crates/go/weida/internal"
+	"github.com/tuco86/weida/crates/go/weida/internal/testkit"
 )
 
 // variants are the kinds of the Rust Error's variants, in the library's

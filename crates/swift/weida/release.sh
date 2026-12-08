@@ -21,8 +21,8 @@
 # dry-run and publish, in <out>:
 #   1. assets/v<version>/CWeida.xcframework.zip, built as prepare builds it,
 #      holding the slices of macOS (arm64, x86_64), iOS devices (arm64) and
-#      the iOS simulator (arm64, x86_64); and the forge client
-#      crates/forge-release, which a dry run builds too.
+#      the iOS simulator (arm64, x86_64); and the GitHub client
+#      crates/github-release, which a dry run builds too.
 #   2. Its checksum against Package.swift's `release`: publish needs them
 #      equal, and so does a dry run of a prepared tree; a dry run of a
 #      development tree (`release` nil) pins this build for the test below.
@@ -31,18 +31,22 @@
 #      tracked and unignored files, as run_jobs snapshots it), the pin
 #      applied and tagged v<version>; a local HTTP server with the asset; a
 #      consumer package in a fresh directory with a fresh HOME and SwiftPM
-#      caches that depends on https://git.doodleshnookie.net/tuco86/weida.git
-#      at exactly <version>, with SwiftPM mirrors from that URL to the
+#      caches that depends on https://github.com/tuco86/weida.git at
+#      exactly <version>, with SwiftPM mirrors from that URL to the
 #      repository and from the asset's URL to the server, and imports every
 #      library product of Package.swift; `swift build -c release` resolves
 #      the binary target from the server, checks its checksum, and the
 #      program runs (a request and its reply through Weida, every product's
 #      version weida's).
-#   dry-run then prints what a release would upload and stops. publish (a v*
-#   tag of the workspace version, FORGEJO_RELEASE_TOKEN set) makes the forge
-#   release of v<version> hold the asset (crates/forge-release, -pinned:
-#   Package.swift at the tag names its checksum, so an asset with other bytes
-#   is refused, one with the same bytes left).
+#   dry-run then prints what a release would upload and stops: it contacts
+#   neither remote and needs no token. publish (a v* tag of the workspace
+#   version, FORGEJO_RELEASE_TOKEN and GITHUB_RELEASE_TOKEN set) pushes the
+#   tag v<version> of the forge to GitHub, where SwiftPM reads Package.swift
+#   at it (crates/github-release/remotes.sh: left when GitHub has it, refused
+#   when GitHub has another), and makes the GitHub release of v<version>
+#   hold the asset (crates/github-release, -pinned: Package.swift at the tag
+#   names its checksum, so an asset with other bytes is refused, one with the
+#   same bytes left).
 set -eu
 
 dir=$(cd "$(dirname "$0")" && pwd)
@@ -50,8 +54,9 @@ root=$(cd "$dir/../../.." && pwd)
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 export CARGO_TARGET_DIR
 
-repository=https://git.doodleshnookie.net/tuco86/weida.git
-downloads=https://git.doodleshnookie.net/tuco86/weida/releases/download
+. "$root/crates/github-release/remotes.sh"
+repository=$github_url
+downloads=${github_url%.git}/releases/download
 asset=CWeida.xcframework.zip
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 tag=v$version
@@ -131,10 +136,10 @@ out=$(cd "$out" && pwd)
 assets="$out/assets/$tag"
 zip="$assets/$asset"
 
-# 1. The asset, and the forge client publish runs, built in a dry run too so
-# that it shows this host has Go and builds it.
-forge="$CARGO_TARGET_DIR/forge-release/forge-release"
-step go -C "$root/crates/forge-release" build -o "$forge" .
+# 1. The asset, and the GitHub client publish runs, built in a dry run too
+# so that it shows this host has Go and builds it.
+client="$CARGO_TARGET_DIR/github-release/github-release"
+step go -C "$root/crates/github-release" build -o "$client" .
 step "$dir/build-xcframework.sh" --zip "$zip"
 python3 - "$zip" <<'EOF'
 import sys, zipfile
@@ -291,7 +296,7 @@ grep -q "GET /$tag/$asset HTTP/1.1\" 200" "$t/http.log" ||
 
 echo
 echo "== $mode of the Swift package $tag"
-echo "release $tag of tuco86/weida on git.doodleshnookie.net, its asset:"
+echo "release $tag of github.com/tuco86/weida, its asset:"
 echo "  $asset  $(wc -c <"$zip" | tr -d ' ') bytes, checksum $sum"
 echo "Package.swift at $tag names it: $url"
 if [ "$mode" = dry-run ]; then
@@ -300,5 +305,9 @@ if [ "$mode" = dry-run ]; then
 fi
 
 : "${FORGEJO_RELEASE_TOKEN:?FORGEJO_RELEASE_TOKEN is empty}"
-step "$forge" -tag "$tag" -pinned "$assets"
+: "${GITHUB_RELEASE_TOKEN:?GITHUB_RELEASE_TOKEN is empty}"
+cd "$root"
+release_object=$(forge_tag "$tag")
+step push_tag github_git "$github_url" "$tag" "$release_object"
+step "$client" -tag "$tag" -pinned "$assets"
 echo "published the Swift package's asset of $tag"
