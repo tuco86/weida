@@ -90,6 +90,6 @@ Two answers of the owner bound it:
 - The identities ship with `0.1.0-alpha.20`. The tag `v0.1.0-alpha.19` keeps the old ones (its
   `Package.swift` names an asset on the forge), and its Go, Swift and Maven packages are never
   published.
-- The owner stores `GITHUB_RELEASE_TOKEN` in `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell`
-  and grants it to `tag v*` in the CI's `ci.toml`, and verifies the namespace `io.github.tuco86`
-  on the Central Portal.
+- `GITHUB_RELEASE_TOKEN` is stored in `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell`
+  and granted to `tag v*` in the CI's `ci.toml`, and the namespace `io.github.tuco86` is verified
+  on the Central Portal (2026-12-08).

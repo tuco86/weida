@@ -104,6 +104,10 @@ pom() {
     <developerConnection>scm:git:$p_repository.git</developerConnection>
     <url>$p_repository</url>
   </scm>
+  <issueManagement>
+    <system>GitHub</system>
+    <url>$p_repository/issues</url>
+  </issueManagement>
 EOF
     if [ $# -gt 0 ]; then
         echo "  <dependencies>"
