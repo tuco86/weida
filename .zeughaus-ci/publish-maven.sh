@@ -20,17 +20,19 @@
 # already is left out, so a rerun is safe.
 #
 # A manual run (`run_jobs`) is the dry run: it builds every component, signs
-# it with a throwaway key made here when no MAVEN_SIGNING_KEY is given,
+# it with a throwaway key made here when no MAVEN_SIGNING_KEY is given, which
+# goes through the same base64 decoding and import as the release's key,
 # checks it as Central would (every file, the POM's fields, the signatures,
 # the checksums), bundles it and lists it, and uploads nothing.
 #
 # The secrets (zeughaus/git.doodleshnookie.net/tuco86/weida/shell, granted to
 # `tag v*` in ci.toml): MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD, the
 # two halves of a Central Portal user token of the account that owns the
-# namespace io.github.tuco86; MAVEN_SIGNING_KEY, the ASCII-armored secret
-# OpenPGP key that signs, whose public key is on a key server Central reads
-# (keys.openpgp.org, keyserver.ubuntu.com); MAVEN_SIGNING_PASSPHRASE, its
-# passphrase.
+# namespace io.github.tuco86; MAVEN_SIGNING_KEY, `base64 -w0` of the
+# ASCII-armored secret OpenPGP key that signs (the CI hands on single-line
+# secrets only and refuses the armored key itself), whose public key is on a
+# key server Central reads (keys.openpgp.org, keyserver.ubuntu.com);
+# MAVEN_SIGNING_PASSPHRASE, its passphrase.
 set -euo pipefail
 
 . "$CI_WORKSPACE/.zeughaus-ci/build.sh"
@@ -81,15 +83,27 @@ export GNUPGHOME="$work/gnupg"
 mkdir -m 700 "$GNUPGHOME"
 passphrase="$work/passphrase"
 (umask 077 && : >"$passphrase")
-if [ -n "${MAVEN_SIGNING_KEY:-}" ]; then
-    printf '%s' "${MAVEN_SIGNING_PASSPHRASE:-}" >"$passphrase"
-    printf '%s\n' "$MAVEN_SIGNING_KEY" |
-        gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$passphrase" --import
-else
+if [ -z "${MAVEN_SIGNING_KEY:-}" ]; then
     echo "no MAVEN_SIGNING_KEY: signing with a throwaway key made here, for the dry run"
-    gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$passphrase" \
+    MAVEN_SIGNING_PASSPHRASE=dry-run
+    printf '%s' "$MAVEN_SIGNING_PASSPHRASE" >"$passphrase"
+    throwaway="$work/gnupg-throwaway"
+    mkdir -m 700 "$throwaway"
+    GNUPGHOME="$throwaway" gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$passphrase" \
         --quick-gen-key "weida publish-maven dry run <dry-run@weida.invalid>" rsa3072 sign 1d
+    MAVEN_SIGNING_KEY=$(GNUPGHOME="$throwaway" gpg --batch --pinentry-mode loopback \
+        --passphrase-file "$passphrase" --armor --export-secret-keys | base64 -w0)
+    GNUPGHOME="$throwaway" gpgconf --kill gpg-agent
+    rm -rf "$throwaway"
 fi
+printf '%s' "${MAVEN_SIGNING_PASSPHRASE:-}" >"$passphrase"
+armored="$work/signing-key.asc"
+(umask 077 && printf '%s' "$MAVEN_SIGNING_KEY" | base64 -d >"$armored") || {
+    echo "publish-maven: MAVEN_SIGNING_KEY is not base64; store base64 -w0 of the ASCII-armored secret key"
+    exit 1
+}
+gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$passphrase" --import "$armored"
+rm -f "$armored"
 key=$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
 step "$maven" sign "$repo" "$key" "$passphrase"
 step "$maven" check "$repo"

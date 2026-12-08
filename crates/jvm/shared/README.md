@@ -200,10 +200,13 @@ constructors of every `NativeException` subclass.
 
 A `v*` tag uploads one bundle of every component Central does not have yet
 (`GET .../published`) to the Central Portal's publisher API (`publishingType=AUTOMATIC`) and
-waits until it is published, so a rerun after a failure skips what is there. A manual run is
-the dry run: everything but the upload, signed with a throwaway key when no signing key is
-given, checked (every file, the POM's fields, signatures, checksums, natives and AAR entries) and
-listed. The secrets and what the owner provides are in `.zeughaus-ci/publish-maven.sh`.
+waits until it is published, so a rerun after a failure skips what is there. The signing key is
+the secret `MAVEN_SIGNING_KEY` as `base64 -w0` of the ASCII-armored key, since the CI hands on
+single-line secrets only. A manual run is the dry run: everything but the upload, signed with a
+throwaway key when no signing key is given, which takes the same base64 decoding and import as
+the release's key, checked (every file, the POM's fields, signatures, checksums, natives and AAR
+entries) and listed. The secrets and what the owner provides are in
+`.zeughaus-ci/publish-maven.sh`.
 
 ## Decisions
 
