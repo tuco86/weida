@@ -45,7 +45,7 @@ and the protocol packages `weida-mqtt`, `weida-amqp`, `weida-nats`, `weida-nng`,
 and `weida-http`, each a Node-API addon with its own library, prebuilt for the same four
 platforms; `weida` names them as optional peer dependencies at its own version and re-exports
 each protocol package as `weida/<p>`. Maven Central gets the JVM packages, group
-`net.doodleshnookie`, from the first release after the owner's Central Portal account and its
+`io.github.tuco86`, from the first release after the owner's Central Portal account and its
 verified namespace exist (until then `publish-maven` runs as a dry run): `weida-jvm`,
 `weida-jvm-core`, `weida-native-full` and the protocol packages `weida-mqtt-jvm`,
 `weida-amqp-jvm`, `weida-nats-jvm`, `weida-nng-jvm`, `weida-zmq-jvm` and `weida-http-jvm`, each

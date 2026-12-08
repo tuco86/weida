@@ -2,10 +2,10 @@
 
 ## 1. What a row means
 
-The package `weida-mqtt-jvm` (`net.doodleshnookie:weida-mqtt-jvm`, and
-`net.doodleshnookie:weida-mqtt-jvm-android` for Android) is one JNI library written in C against
+The package `weida-mqtt-jvm` (`io.github.tuco86:weida-mqtt-jvm`, and
+`io.github.tuco86:weida-mqtt-jvm-android` for Android) is one JNI library written in C against
 `weida_mqtt.h`, shared by the desktop JVM and Android, with a Java API on top in the package
-`net.doodleshnookie.weida.mqtt`: the MQTT 5.0 client of `crates/mqtt/weida-mqtt` for Java, over its
+`io.github.tuco86.weida.mqtt`: the MQTT 5.0 client of `crates/mqtt/weida-mqtt` for Java, over its
 C ABI `libweida_mqtt` ([mqtt-c.md](mqtt-c.md), [../c/mqtt.md](../c/mqtt.md)). It has two
 references, and every row is read against both:
 
@@ -27,7 +27,7 @@ test helpers are `crates/jvm/shared` (its `README.md`: the package contract, the
 kind tables); [weida-jvm.md](weida-jvm.md) §2 to §6 describe them and hold here unless a row
 below says otherwise.
 
-The tests are `crates/jvm/weida-mqtt-jvm/src/test/java/net/doodleshnookie/weida/mqtt/`: 78 unit
+The tests are `crates/jvm/weida-mqtt-jvm/src/test/java/io/github/tuco86/weida/mqtt/`: 78 unit
 tests (`ErrorsTest`, `ValuesTest`, `OptionsTest`, `ContextTest`, `SessionTest`, `ConvertTest`,
 `LoadTest`: values, topics, errors, options, sessions, contexts; no socket) and 49 tagged `io`
 (`InteropTest`, 23 against rumqttd 0.20.0; `AuthTest`, `TlsTest`, `HardeningTest` and `AcksTest`
@@ -71,7 +71,7 @@ native call from all of its fields, used by the call that needs it, and dropped.
 
 ## 2. Classes
 
-| C ABI | Java (`net.doodleshnookie.weida.mqtt`) | Python | Verdict |
+| C ABI | Java (`io.github.tuco86.weida.mqtt`) | Python | Verdict |
 | --- | --- | --- | --- |
 | `weida_mqtt_context` | `new Context()` (one worker thread per core), `new Context(n)`, `Context.owned(n)`, `Context.sharing(other)` (the same C context: closing either closes it), `Context.current()` (always throws kind `"Runtime"`), `.connectAsync(address, options?, authenticator?)`, `.connectSessionAsync(address, session, options, authenticator?)`, each completing with a `Connection`, and the blocking `.connect(..., timeout, unit)`, `.connectSession(..., timeout, unit)`; `close()` | `Context`, `.connect(...) -> (client, events)` | present; `ContextTest.aContextOwnsAReactorAndSharesIt`, `.theWorkerThreadsAreAtLeastOne`, `.theAmbientReactorIsAbsent`, `.aConnectRefusesWhatItCannotSendBeforeItStarts`, `.aClosedContextRefusesAConnectWithClosed`, every round trip of `InteropTest` |
 | `weida_mqtt_client_connect_full` and its op | `Context.connectAsync` / `connectSessionAsync`: the op started, awaited through its descriptor and dropped on every path (cancelling the future drops it, which aborts the connect) | the same | present; `InteropTest.theWholeRoundTripFromJava`, `.aSessionSurvivesAReconnect`, `AuthTest.theRoundsAreAnsweredByTheAuthenticator` |
@@ -316,7 +316,7 @@ the connection alone.
 | The jar's `Implementation-Version` is the workspace version; no version is committed in the package | present; `smoke/Smoke.java` |
 | Android: `libweida_mqtt` cross-built for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24 with the JNI library beside it, which has no `NEEDED` entry for a weida library; the Java sources compiled against API 24's `android.jar` at language level 8 (no lambdas or method references in the main sources, no `java.time`, `java.nio.file`, `java.util.Base64`, `Cleaner` or records) | present; `android-libweida` (`crates/jvm/shared/android.sh` over every package) |
 | Android loading, R8: `System.loadLibrary("weida_mqtt_jni")` from the APK, which opens `libweida_full.so` or `libweida_mqtt.so` by file name; `src/main/consumer-rules.pro` keeps the constructors the JNI glue calls (`Delivery`, `Taken`, `SubscriptionRecord`, `ServerLimits`) on top of the shared rules | present by construction; not run (no device or emulator job, [weida-jvm.md](weida-jvm.md) §5) |
-| Maven Central: `net.doodleshnookie:weida-mqtt-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `net.doodleshnookie:weida-mqtt-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
+| Maven Central: `io.github.tuco86:weida-mqtt-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `io.github.tuco86:weida-mqtt-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
 | macOS | present on arm64 by hand: `build.sh`, both test tiers, `package.sh` and the combination run on darwin-arm64; no job builds the package there |
 | Windows | absent: no Windows JVM job, and the waiter's wake pipe is POSIX ([weida-jvm.md](weida-jvm.md) §6) |
 
@@ -337,7 +337,7 @@ the connection alone.
 ## 12. Sources
 
 `crates/jvm/weida-mqtt-jvm/`: `src/main/c/` (`weida_mqtt_jni.c`, `glue.h`), `src/main/kinds.txt`,
-`src/main/consumer-rules.pro`, `src/main/java/net/doodleshnookie/weida/mqtt/`, `src/test/`,
+`src/main/consumer-rules.pro`, `src/main/java/io/github/tuco86/weida/mqtt/`, `src/test/`,
 `package.properties`, `build.sh`, `test.sh`, `develop.sh`, `package.sh`, `smoke/Smoke.java`,
 `combination/Combination.java`, `README.md`; `crates/jvm/weida-jvm-core/` (`Wait.java`,
 `Waiter.java`, `Handle.java`, `NativeException.java`, `Pem.java`); `crates/jvm/shared/` (its

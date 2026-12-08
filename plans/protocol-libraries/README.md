@@ -199,7 +199,7 @@ commits).
 1. **Go and Swift use the full archive only** (rule 4); no standalone Go or Swift protocol
    packages.
 2. **The full native package** is `weida-native-full` (PyPI, npm),
-   `net.doodleshnookie:weida-native-full` (Maven), `weida_native_full` (Hex).
+   `io.github.tuco86:weida-native-full` (Maven), `weida_native_full` (Hex).
 3. **Yes to `weida` crate features** `mqtt`, `amqp`, `nats`, `nng`, `zmq`, `http`, `full`
    re-exporting the protocol crates: decision 0013 §4.2 is amended for optional re-exports, and
    `weida-zmq`, `weida-nng`, `weida-mqtt`, `weida-amqp`, `weida-nats` and their codecs are
@@ -383,8 +383,8 @@ secret goes into `secret/zeughaus/git.doodleshnookie.net/tuco86/weida/shell` and
   `weida-zmq` and `weida-http` need an account-wide token (a new project's first upload needs one;
   per-project tokens can replace it afterwards).
 - `publish-maven`: "secret MAVEN_CENTRAL_USERNAME is not granted for tag v0.1.0-alpha.19". It
-  needs a Sonatype Central Portal account; the namespace `net.doodleshnookie` verified by a DNS TXT
-  record on `doodleshnookie.net`; an OpenPGP signing key whose public key is on keys.openpgp.org
+  needs a Sonatype Central Portal account; the namespace `io.github.tuco86` verified through a
+  temporary public GitHub repository; an OpenPGP signing key whose public key is on keys.openpgp.org
   or keyserver.ubuntu.com; a Portal user token; the secrets `MAVEN_CENTRAL_USERNAME` and
   `MAVEN_CENTRAL_PASSWORD` (the token's two halves), `MAVEN_SIGNING_KEY` (the ASCII-armored secret
   key) and `MAVEN_SIGNING_PASSPHRASE`.

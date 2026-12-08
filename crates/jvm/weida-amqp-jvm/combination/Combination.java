@@ -25,21 +25,21 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.ClientTls;
-import net.doodleshnookie.weida.Listener;
-import net.doodleshnookie.weida.LocalBinding;
-import net.doodleshnookie.weida.Message;
-import net.doodleshnookie.weida.OutgoingTransfer;
-import net.doodleshnookie.weida.Replier;
-import net.doodleshnookie.weida.Requester;
-import net.doodleshnookie.weida.TransferMeta;
-import net.doodleshnookie.weida.Trust;
-import net.doodleshnookie.weida.Weida;
-import net.doodleshnookie.weida.amqp.Amqp;
-import net.doodleshnookie.weida.amqp.AmqpException;
-import net.doodleshnookie.weida.amqp.ConnectOptions;
-import net.doodleshnookie.weida.amqp.Connection;
-import net.doodleshnookie.weida.nativefull.NativeFull;
+import io.github.tuco86.weida.ClientTls;
+import io.github.tuco86.weida.Listener;
+import io.github.tuco86.weida.LocalBinding;
+import io.github.tuco86.weida.Message;
+import io.github.tuco86.weida.OutgoingTransfer;
+import io.github.tuco86.weida.Replier;
+import io.github.tuco86.weida.Requester;
+import io.github.tuco86.weida.TransferMeta;
+import io.github.tuco86.weida.Trust;
+import io.github.tuco86.weida.Weida;
+import io.github.tuco86.weida.amqp.Amqp;
+import io.github.tuco86.weida.amqp.AmqpException;
+import io.github.tuco86.weida.amqp.ConnectOptions;
+import io.github.tuco86.weida.amqp.Connection;
+import io.github.tuco86.weida.nativefull.NativeFull;
 
 /**
  * weida-amqp-jvm, weida-jvm and weida-native-full on the class path that
@@ -128,7 +128,7 @@ public class Combination {
     /** weida's request and reply over an in-process bus. */
     static void weidaRoundTrip() throws Exception {
         String bus = "combination-amqp-" + UUID.randomUUID();
-        try (net.doodleshnookie.weida.Runtime runtime = net.doodleshnookie.weida.Runtime.owned();
+        try (io.github.tuco86.weida.Runtime runtime = io.github.tuco86.weida.Runtime.owned();
                 Listener listener = runtime.listener();
                 LocalBinding binding = listener.bindInproc(bus);
                 Replier replier = listener.replier("/echo");

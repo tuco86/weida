@@ -8,7 +8,7 @@ import java.lang.invoke.MethodHandle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import net.doodleshnookie.weida.nativefull.NativeFull;
+import io.github.tuco86.weida.nativefull.NativeFull;
 
 /**
  * What the jar of weida-native-full must do on its own: report the workspace

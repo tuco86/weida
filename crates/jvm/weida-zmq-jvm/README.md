@@ -12,9 +12,9 @@ with libzmq.
 
 ```kotlin
 // Gradle, the JVM
-implementation("net.doodleshnookie:weida-zmq-jvm:<version>")
+implementation("io.github.tuco86:weida-zmq-jvm:<version>")
 // Gradle, Android (API 24 and up)
-implementation("net.doodleshnookie:weida-zmq-jvm-android:<version>")
+implementation("io.github.tuco86:weida-zmq-jvm-android:<version>")
 ```
 
 The jar carries its native libraries for Linux x64 and Linux arm64 (Java 17 and up) and extracts
@@ -25,7 +25,7 @@ version on the class path, this package and `weida-jvm` share one native library
 ## Example
 
 ```java
-import net.doodleshnookie.weida.zmq.*;
+import io.github.tuco86.weida.zmq.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.TimeUnit.SECONDS;
 

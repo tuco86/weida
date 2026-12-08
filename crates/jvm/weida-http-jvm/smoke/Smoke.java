@@ -7,18 +7,18 @@ import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.http.Address;
-import net.doodleshnookie.weida.http.BodyWriter;
-import net.doodleshnookie.weida.http.Client;
-import net.doodleshnookie.weida.http.ClientOptions;
-import net.doodleshnookie.weida.http.Exchange;
-import net.doodleshnookie.weida.http.Fields;
-import net.doodleshnookie.weida.http.Http;
-import net.doodleshnookie.weida.http.HttpException;
-import net.doodleshnookie.weida.http.Response;
-import net.doodleshnookie.weida.http.Server;
-import net.doodleshnookie.weida.http.Status;
-import net.doodleshnookie.weida.http.Url;
+import io.github.tuco86.weida.http.Address;
+import io.github.tuco86.weida.http.BodyWriter;
+import io.github.tuco86.weida.http.Client;
+import io.github.tuco86.weida.http.ClientOptions;
+import io.github.tuco86.weida.http.Exchange;
+import io.github.tuco86.weida.http.Fields;
+import io.github.tuco86.weida.http.Http;
+import io.github.tuco86.weida.http.HttpException;
+import io.github.tuco86.weida.http.Response;
+import io.github.tuco86.weida.http.Server;
+import io.github.tuco86.weida.http.Status;
+import io.github.tuco86.weida.http.Url;
 
 /**
  * What the jar must do on its own: load the JNI library and libweida_http

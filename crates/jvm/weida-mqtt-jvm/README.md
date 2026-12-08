@@ -11,9 +11,9 @@ reason code by name.
 
 ```kotlin
 // Gradle, the JVM
-implementation("net.doodleshnookie:weida-mqtt-jvm:<version>")
+implementation("io.github.tuco86:weida-mqtt-jvm:<version>")
 // Gradle, Android (API 24 and up)
-implementation("net.doodleshnookie:weida-mqtt-jvm-android:<version>")
+implementation("io.github.tuco86:weida-mqtt-jvm-android:<version>")
 ```
 
 The jar carries its native libraries for Linux x64 and Linux arm64 (Java 17 and up) and extracts
@@ -24,7 +24,7 @@ version on the class path, this package and `weida-jvm` share one native library
 ## Example
 
 ```java
-import net.doodleshnookie.weida.mqtt.*;
+import io.github.tuco86.weida.mqtt.*;
 import java.util.List;
 import static java.util.concurrent.TimeUnit.SECONDS;
 

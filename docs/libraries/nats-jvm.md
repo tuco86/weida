@@ -2,10 +2,10 @@
 
 ## 1. What a row means
 
-The package `weida-nats-jvm` (`net.doodleshnookie:weida-nats-jvm`, and
-`net.doodleshnookie:weida-nats-jvm-android` for Android) is one JNI library written in C against
+The package `weida-nats-jvm` (`io.github.tuco86:weida-nats-jvm`, and
+`io.github.tuco86:weida-nats-jvm-android` for Android) is one JNI library written in C against
 `weida_nats.h`, shared by the desktop JVM and Android, with a Java API on top in the package
-`net.doodleshnookie.weida.nats`: the Core NATS client of `crates/nats/weida-nats` for Java, over
+`io.github.tuco86.weida.nats`: the Core NATS client of `crates/nats/weida-nats` for Java, over
 its C ABI `libweida_nats` ([nats-c.md](nats-c.md), [../c/nats.md](../c/nats.md)). It has two
 references, and every row is read against both:
 
@@ -29,7 +29,7 @@ test helpers are `crates/jvm/shared` (its `README.md`: the package contract, the
 kind tables, a JNI library's C side); [weida-jvm.md](weida-jvm.md) §2 to §6 describe them and
 hold here unless a row below says otherwise.
 
-The tests are `crates/jvm/weida-nats-jvm/src/test/java/net/doodleshnookie/weida/nats/`: 69 unit
+The tests are `crates/jvm/weida-nats-jvm/src/test/java/io/github/tuco86/weida/nats/`: 69 unit
 tests (`ErrorsTest`, `OptionsTest`, `ValuesTest`, `SurfaceTest`, `LoadTest`: errors, options,
 conversions, values, subjects, the surface, the loader; no socket) and 81 tagged `io`
 (`ConnectionTest`, `CredentialsTest` and `RefusalsTest` against the scripted routing server
@@ -76,7 +76,7 @@ PEM material) goes into C without a copy, pinned for that one call.
 
 ## 2. Classes and functions
 
-| C ABI | Java (`net.doodleshnookie.weida.nats`) | Python | Verdict |
+| C ABI | Java (`io.github.tuco86.weida.nats`) | Python | Verdict |
 | --- | --- | --- | --- |
 | `weida_nats_context`, `weida_nats_connection_connect`, `_connect_tls` and the connect op | `Nats.connectAsync(host, port[, options])` completing with a `Connection` that owns a reactor of `options.workerThreads()` threads (1 by default, as Python's), and the blocking `Nats.connect(host, port, options, timeout, unit)`; `_connect_tls` when the options carry a `TlsConfig`; the op started, awaited through its descriptor and dropped on every path (cancelling the future aborts the connect) | `await weida_nats.connect(host, port, worker_threads=1, tls=None, **options)`, `sync.connect` | present; every test of `ConnectionTest`, `SurfaceTest.aReactorNeedsAWorkerThread`, `.aConnectRefusesWhatItCannotSendBeforeItStarts` |
 | the context shared | `Connection.connectSharingAsync(other, host, port, options)` and `connectSharing(..., timeout, unit)`: a second connection on `other`'s reactor; `workerThreads` in its options is kind `"Configuration"` | `Connection.connect_sharing`, `sync.connect_sharing` | present; `ConnectionTest.aSecondConnectionCanShareTheFirstOnesReactor`, `InteropTest.aResponderOnOneConnectionAnswersARequesterOnAnother` |
@@ -319,7 +319,7 @@ test of a missing authority file reads a file, so it is in `TlsTest`.
 | The jar's `Implementation-Version` is the workspace version; no version is committed in the package | present; `smoke/Smoke.java` |
 | Android: `libweida_nats` cross-built for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24 with the JNI library beside it, which has no `NEEDED` entry for a weida library; the Java sources compiled against API 24's `android.jar` at language level 8 (no lambdas or method references in the main sources, no `java.time`, `java.nio.file`, `java.util.Base64`, `Cleaner` or records) | present; `android-libweida` (`crates/jvm/shared/android.sh` over every package) |
 | Android loading, R8: `System.loadLibrary("weida_nats_jni")` from the APK, which opens `libweida_full.so` or `libweida_nats.so` by file name; `src/main/consumer-rules.pro` keeps the constructors the JNI glue calls (`Message`, `RemoteInfo`, `State`, `Refusal`) on top of the shared rules | present by construction; not run (no device or emulator job, [weida-jvm.md](weida-jvm.md) §5) |
-| Maven Central: `net.doodleshnookie:weida-nats-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `net.doodleshnookie:weida-nats-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
+| Maven Central: `io.github.tuco86:weida-nats-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `io.github.tuco86:weida-nats-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
 | macOS | present on arm64 by hand: `build.sh`, both test tiers, `package.sh` and the combination run on darwin-arm64; no job builds the package there |
 | Windows | absent: no Windows JVM job, and the waiter's wake pipe is POSIX ([weida-jvm.md](weida-jvm.md) §6) |
 
@@ -337,7 +337,7 @@ test of a missing authority file reads a file, so it is in `TlsTest`.
 ## 12. Sources
 
 `crates/jvm/weida-nats-jvm/`: `src/main/c/` (`weida_nats_jni.c`, `glue.h`), `src/main/kinds.txt`,
-`src/main/consumer-rules.pro`, `src/main/java/net/doodleshnookie/weida/nats/`, `src/test/`,
+`src/main/consumer-rules.pro`, `src/main/java/io/github/tuco86/weida/nats/`, `src/test/`,
 `package.properties`, `build.sh`, `test.sh`, `develop.sh`, `package.sh`, `smoke/Smoke.java`,
 `combination/Combination.java`, `README.md`; `crates/jvm/weida-jvm-core/` (`Wait.java`,
 `Waiter.java`, `Handle.java`, `NativeException.java`, `Pem.java`); `crates/jvm/shared/` (its

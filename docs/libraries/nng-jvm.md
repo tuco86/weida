@@ -2,10 +2,10 @@
 
 ## 1. What a row means
 
-The package `weida-nng-jvm` (`net.doodleshnookie:weida-nng-jvm`, and
-`net.doodleshnookie:weida-nng-jvm-android` for Android) is one JNI library written in C against
+The package `weida-nng-jvm` (`io.github.tuco86:weida-nng-jvm`, and
+`io.github.tuco86:weida-nng-jvm-android` for Android) is one JNI library written in C against
 `weida_nng.h`, shared by the desktop JVM and Android, with a Java API on top in the package
-`net.doodleshnookie.weida.nng`: the Scalability Protocols of `crates/nng/weida-nng` for Java, over
+`io.github.tuco86.weida.nng`: the Scalability Protocols of `crates/nng/weida-nng` for Java, over
 its C ABI `libweida_nng` ([nng-c.md](nng-c.md), [../c/nng.md](../c/nng.md)). It has two
 references, and every row is read against both:
 
@@ -28,7 +28,7 @@ loader rule, the kind tables); [weida-jvm.md](weida-jvm.md) §2 to §6 describe 
 unless a row below says otherwise. The package's layout, scripts and test style are the reference
 package `weida-mqtt-jvm`'s ([mqtt-jvm.md](mqtt-jvm.md)).
 
-The tests are `crates/jvm/weida-nng-jvm/src/test/java/net/doodleshnookie/weida/nng/`: 69 unit
+The tests are `crates/jvm/weida-nng-jvm/src/test/java/io/github/tuco86/weida/nng/`: 69 unit
 tests (`ErrorsTest`, `OptionsTest`, `ValuesTest`, `ConvertTest`, `SurfacesTest`, `LoadTest`:
 errors, options, values, conversions, the surface, the loader; no socket does I/O) and 85 tagged
 `io` (`SocketsTest`, `ContextsTest`, `PipesTest`, `RawTest`, `RefusalsTest`, `EndpointsTest`,
@@ -89,7 +89,7 @@ inside the native that sends it.
 
 ## 2. Classes
 
-| C ABI | Java (`net.doodleshnookie.weida.nng`) | Python | Verdict |
+| C ABI | Java (`io.github.tuco86.weida.nng`) | Python | Verdict |
 | --- | --- | --- | --- |
 | `weida_nng_context`, `_context_config`, `_owned_with` | `new Context()` (the library's defaults), `Context.builder()` with `maxSockets`, `workerThreads`, `closeBudget(duration, unit)`; `Context.owned()`; `maxSockets()`, `workerThreads()`, `closeBudgetMillis()`, `maxInprocNameBytes()`, `socketCount()`, `isClosed()`; `Context.current()` throws kind `"ESTATE"`, `Context.sharing(other)` kind `"ENOTSUP"`; `close()` | `Context(max_sockets=, worker_threads=, close_budget=)` and the same properties | present; `SurfacesTest.aContextReadsItsConfigurationBack`, `.theDefaultsAreTheLibrarys`, `.ownedIsTheConstructorByName`, `.theAmbientReactorIsAbsent`, `.sharingAReactorIsRefusedWithAReason`, `.theContextsNumbersAreNotNegative`, `OptionsTest.aContextOfNoWorkerThreadsIsRefusedByTheLibrary`, `.aNegativeCloseBudgetIsRefusedNotAPanic` |
 | `weida_nng_context_shutdown` and its op | `shutdownAsync()` completing with the sockets still open when the budget ran out, `shutdown(timeout, unit)`; consumes the handle (R6); a second call answers the first's number (kind `"Closed"` while the first still waits); a socket made afterwards is kind `"ECLOSED"` | `await ctx.shutdown()`, `sync.Context.shutdown()` | present; `LifecycleTest.aShutdownReportsTheSocketsStillOpenAndRefusesNewOnes`, `.aShutdownWithEverySocketClosedReportsNone`, `.aClosedContextHasNoShutdownLeft` |
@@ -330,7 +330,7 @@ a raw send's pipe, a device's counts, a shutdown's number, a pipe's credentials)
 | The jar's `Implementation-Version` is the workspace version; no version is committed in the package | present; `smoke/Smoke.java` |
 | Android: `libweida_nng` cross-built for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24 with the JNI library beside it (at `-Werror`, the 32-bit ABIs included), which has no `NEEDED` entry for a weida library; the Java sources compiled against API 24's `android.jar` at language level 8 (no lambdas or method references in the main sources, no `java.time`, `java.nio.file`, `java.util.Base64`, `Cleaner` or records: files are read with `java.io`) | present; `android-libweida` (`crates/jvm/shared/android.sh` over every package) |
 | Android loading, R8: `System.loadLibrary("weida_nng_jni")` from the APK, which opens `libweida_full.so` or `libweida_nng.so` by file name; `src/main/consumer-rules.pro` keeps the constructors the JNI glue calls (`PipeInfo`, `Received`) on top of the shared rules | present by construction; not run (no device or emulator job, [weida-jvm.md](weida-jvm.md) §5) |
-| Maven Central: `net.doodleshnookie:weida-nng-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `net.doodleshnookie:weida-nng-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
+| Maven Central: `io.github.tuco86:weida-nng-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `io.github.tuco86:weida-nng-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
 | macOS | present on arm64 by hand: `build.sh`, both test tiers, `package.sh` and the combination run on darwin-arm64; no job builds the package there |
 | Windows | absent: no Windows JVM job, and the waiter's wake pipe is POSIX ([weida-jvm.md](weida-jvm.md) §6) |
 
@@ -356,7 +356,7 @@ a raw send's pipe, a device's counts, a shutdown's number, a pipe's credentials)
 ## 12. Sources
 
 `crates/jvm/weida-nng-jvm/`: `src/main/c/` (`weida_nng_jni.c`, `glue.h`), `src/main/kinds.txt`,
-`src/main/consumer-rules.pro`, `src/main/java/net/doodleshnookie/weida/nng/`, `src/test/`,
+`src/main/consumer-rules.pro`, `src/main/java/io/github/tuco86/weida/nng/`, `src/test/`,
 `package.properties`, `build.sh`, `test.sh`, `develop.sh`, `package.sh`, `smoke/Smoke.java`,
 `combination/Combination.java`, `README.md`; `crates/jvm/weida-jvm-core/` (`Wait.java`,
 `Waiter.java`, `Handle.java`, `NativeException.java`, `Pem.java`, `Args.java`);

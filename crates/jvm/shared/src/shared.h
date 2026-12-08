@@ -14,7 +14,7 @@
  * library's stub header (<library>_dyn.h, in place of <library>.h), and
  * defines what the shared files use (each includes "glue.h"):
  *   NATIVE_PREFIX     the JNI name prefix of its Native class, e.g.
- *                     Java_net_doodleshnookie_weida_Native_
+ *                     Java_io_github_tuco86_weida_Native_
  *   WAITER_POLL       the library's poll function, e.g. weida_poll
  *   WAITER_POLL_ITEM  its poll item type, e.g. weida_poll_item
  *   WAITER_POLLIN     its readable flag, e.g. WEIDA_POLLIN

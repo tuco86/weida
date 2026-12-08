@@ -4,16 +4,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.zmq.Context;
-import net.doodleshnookie.weida.zmq.CurveKey;
-import net.doodleshnookie.weida.zmq.Multipart;
-import net.doodleshnookie.weida.zmq.PullSocket;
-import net.doodleshnookie.weida.zmq.PushSocket;
-import net.doodleshnookie.weida.zmq.RepSocket;
-import net.doodleshnookie.weida.zmq.ReqSocket;
-import net.doodleshnookie.weida.zmq.SocketOptions;
-import net.doodleshnookie.weida.zmq.Zmq;
-import net.doodleshnookie.weida.zmq.ZmqException;
+import io.github.tuco86.weida.zmq.Context;
+import io.github.tuco86.weida.zmq.CurveKey;
+import io.github.tuco86.weida.zmq.Multipart;
+import io.github.tuco86.weida.zmq.PullSocket;
+import io.github.tuco86.weida.zmq.PushSocket;
+import io.github.tuco86.weida.zmq.RepSocket;
+import io.github.tuco86.weida.zmq.ReqSocket;
+import io.github.tuco86.weida.zmq.SocketOptions;
+import io.github.tuco86.weida.zmq.Zmq;
+import io.github.tuco86.weida.zmq.ZmqException;
 
 /**
  * What the jar must do on its own: load the JNI library and libweida_zmq it

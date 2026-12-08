@@ -1,7 +1,7 @@
 /*
  * weida_nats_jni.c: the JNI glue of weida-nats for the JVM and Android
  * (docs/libraries/nats-jvm.md). Every static native method of
- * net.doodleshnookie.weida.nats.Native is one function here, over one or a
+ * io.github.tuco86.weida.nats.Native is one function here, over one or a
  * few functions of weida_nats.h; the overrides of weida-jvm-core's Library
  * (load, drop, fd, the waiter's) are crates/jvm/shared/src's. The same
  * source builds against a JDK's jni.h (crates/jvm/shared/build.sh) and the
@@ -80,25 +80,25 @@ bool glue_init(JNIEnv *env) {
     return string_class &&
            /* (int errno, String message, String condition, long max, int osCode) */
            constructor(env, &exception_class, &exception_init,
-                       "net/doodleshnookie/weida/nats/NatsException",
+                       "io/github/tuco86/weida/nats/NatsException",
                        "(ILjava/lang/String;Ljava/lang/String;JI)V") &&
            /* (byte[] subject, long sid, byte[] replyTo, byte[] payload,
             *  String[] headers, int status, boolean noResponders) */
-           constructor(env, &message_class, &message_init, "net/doodleshnookie/weida/nats/Message",
+           constructor(env, &message_class, &message_init, "io/github/tuco86/weida/nats/Message",
                        "([BJ[B[B[Ljava/lang/String;IZ)V") &&
            /* (String serverId, String serverName, String version, long proto,
             *  String host, long port, long maxPayload, boolean headers,
             *  boolean authRequired, boolean tlsRequired, boolean tlsAvailable,
             *  boolean tlsVerify, String nonce, String[] connectUrls,
             *  boolean lameDuck) */
-           constructor(env, &info_class, &info_init, "net/doodleshnookie/weida/nats/RemoteInfo",
+           constructor(env, &info_class, &info_init, "io/github/tuco86/weida/nats/RemoteInfo",
                        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;"
                        "JJZZZZZLjava/lang/String;[Ljava/lang/String;Z)V") &&
            /* (int kind, String why) */
-           constructor(env, &state_class, &state_init, "net/doodleshnookie/weida/nats/State",
+           constructor(env, &state_class, &state_init, "io/github/tuco86/weida/nats/State",
                        "(ILjava/lang/String;)V") &&
            /* (int kind, String subject, String reason) */
-           constructor(env, &refusal_class, &refusal_init, "net/doodleshnookie/weida/nats/Refusal",
+           constructor(env, &refusal_class, &refusal_init, "io/github/tuco86/weida/nats/Refusal",
                        "(ILjava/lang/String;Ljava/lang/String;)V");
 }
 

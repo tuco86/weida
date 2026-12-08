@@ -2,7 +2,7 @@
 
 The sources and scripts every JVM package of the workspace shares. Not a package itself; the
 Java infrastructure the packages share is the package `weida-jvm-core`
-(`crates/jvm/weida-jvm-core`, Java package `net.doodleshnookie.weida.core`).
+(`crates/jvm/weida-jvm-core`, Java package `io.github.tuco86.weida.core`).
 
 | File | What |
 | --- | --- |
@@ -64,7 +64,7 @@ and its JNI library for arm64-v8a, armeabi-v7a, x86_64 and x86) and
 
 ## The loader rule
 
-A package's `Native` class extends `net.doodleshnookie.weida.core.Library` and is created once,
+A package's `Native` class extends `io.github.tuco86.weida.core.Library` and is created once,
 in its static initializer, through `Library.open` (`Loader`):
 
 1. The JNI library `lib<library>_jni`: the system property `<prefix>.jni.path` when set
@@ -74,7 +74,7 @@ in its static initializer, through `Library.open` (`Loader`):
    package's `Native` makes the `System.load` call itself (`systemLoad`, `systemLoadLibrary`),
    because the caller's class loader is the one the JNI library binds to.
 2. The C library the JNI library opens: `<prefix>.native.path` when set; else `libweida_full`
-   when `net.doodleshnookie.weida.nativefull.NativeFull` (weida-native-full) is on the
+   when `io.github.tuco86.weida.nativefull.NativeFull` (weida-native-full) is on the
    package's class path and its `version()` is exactly the version the JNI library was built for
    (`expectedVersion()`, the compile-time `<LIBRARY>_DYN_EXPECTED_VERSION`), as its
    `libraryPath()` names it; else the package's own library: on Android its file name (the
@@ -118,7 +118,7 @@ type's), so a list naming a type the header lacks, or a mapping that drifts, doe
 
 A package's `src/main/c/glue.h` includes `shared.h` first, then its library's stub header
 (`<library>_dyn.h`, in place of `<library>.h`), and defines `NATIVE_PREFIX` (the JNI prefix of
-its `Native` class, `Java_net_doodleshnookie_weida_mqtt_Native_`), `WAITER_POLL`,
+its `Native` class, `Java_io_github_tuco86_weida_mqtt_Native_`), `WAITER_POLL`,
 `WAITER_POLL_ITEM`, `WAITER_POLLIN`, `WAITER_EINTR` and `WAITER_EIO` to its library's poll and
 codes, and `LOADER_LOAD` and `LOADER_VERSION` to its stub's `<library>_dyn_load` and
 `<LIBRARY>_DYN_EXPECTED_VERSION`, with a static assertion that its library's own codes are the
@@ -175,7 +175,7 @@ package joins by adding its own `combination/Combination.java`.**
 `publish-maven` (`.zeughaus-ci/publish-maven.sh`, channel `release`, after `publish`) publishes
 every package to Maven Central through `maven.sh` (`stage`, `sign`, `check`, `bundle`,
 `components`) and `consumer-rules.pro`, both in this directory. Per package two components,
-group `net.doodleshnookie`, at the workspace version:
+group `io.github.tuco86`, at the workspace version:
 
 | Component | What |
 | --- | --- |

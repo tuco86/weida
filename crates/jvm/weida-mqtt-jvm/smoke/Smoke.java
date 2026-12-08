@@ -12,17 +12,17 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.mqtt.Client;
-import net.doodleshnookie.weida.mqtt.Completion;
-import net.doodleshnookie.weida.mqtt.ConnectOptions;
-import net.doodleshnookie.weida.mqtt.Connection;
-import net.doodleshnookie.weida.mqtt.Context;
-import net.doodleshnookie.weida.mqtt.Delivery;
-import net.doodleshnookie.weida.mqtt.Message;
-import net.doodleshnookie.weida.mqtt.Mqtt;
-import net.doodleshnookie.weida.mqtt.MqttException;
-import net.doodleshnookie.weida.mqtt.Session;
-import net.doodleshnookie.weida.mqtt.Subscription;
+import io.github.tuco86.weida.mqtt.Client;
+import io.github.tuco86.weida.mqtt.Completion;
+import io.github.tuco86.weida.mqtt.ConnectOptions;
+import io.github.tuco86.weida.mqtt.Connection;
+import io.github.tuco86.weida.mqtt.Context;
+import io.github.tuco86.weida.mqtt.Delivery;
+import io.github.tuco86.weida.mqtt.Message;
+import io.github.tuco86.weida.mqtt.Mqtt;
+import io.github.tuco86.weida.mqtt.MqttException;
+import io.github.tuco86.weida.mqtt.Session;
+import io.github.tuco86.weida.mqtt.Subscription;
 
 /**
  * What the jar must do on its own: load the JNI library and libweida_mqtt

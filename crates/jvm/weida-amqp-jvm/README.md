@@ -11,9 +11,9 @@ range, and reports every AMQP error condition by name.
 
 ```kotlin
 // Gradle, the JVM
-implementation("net.doodleshnookie:weida-amqp-jvm:<version>")
+implementation("io.github.tuco86:weida-amqp-jvm:<version>")
 // Gradle, Android (API 24 and up)
-implementation("net.doodleshnookie:weida-amqp-jvm-android:<version>")
+implementation("io.github.tuco86:weida-amqp-jvm-android:<version>")
 ```
 
 The jar carries its native libraries for Linux x64 and Linux arm64 (Java 17 and up) and extracts
@@ -24,7 +24,7 @@ version on the class path, this package and `weida-jvm` share one native library
 ## Example
 
 ```java
-import net.doodleshnookie.weida.amqp.*;
+import io.github.tuco86.weida.amqp.*;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 try (Connection connection = Amqp.connect("127.0.0.1", Amqp.PORT, 10, SECONDS);

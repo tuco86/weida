@@ -1,7 +1,7 @@
 /*
  * weida_amqp_jni.c: the JNI glue of weida-amqp for the JVM and Android
  * (docs/libraries/amqp-jvm.md). Every static native method of
- * net.doodleshnookie.weida.amqp.Native is one function here, over one
+ * io.github.tuco86.weida.amqp.Native is one function here, over one
  * function of weida_amqp.h (a few over two); the overrides of
  * weida-jvm-core's Library (load, drop, fd, the waiter's) are
  * crates/jvm/shared/src's. The same source builds against a JDK's jni.h
@@ -72,7 +72,7 @@ bool glue_init(JNIEnv *env) {
     string_class = global_class(env, "java/lang/String");
     if (!string_class)
         return false;
-    exception_class = global_class(env, "net/doodleshnookie/weida/amqp/AmqpException");
+    exception_class = global_class(env, "io/github/tuco86/weida/amqp/AmqpException");
     if (!exception_class)
         return false;
     /* (int errno, String message, int reason, String condition, int osCode) */

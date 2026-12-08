@@ -1,7 +1,7 @@
 /*
  * weida_http_jni.c: the JNI glue of weida-http for the JVM and Android
  * (docs/libraries/http-jvm.md). Every static native method of
- * net.doodleshnookie.weida.http.Native is one function here, over one or a
+ * io.github.tuco86.weida.http.Native is one function here, over one or a
  * few functions of weida_http.h; the overrides of weida-jvm-core's Library
  * (load, drop, fd, the waiter's) are crates/jvm/shared/src's. The same
  * source builds against a JDK's jni.h (crates/jvm/shared/build.sh) and the
@@ -72,7 +72,7 @@ bool glue_init(JNIEnv *env) {
     object_class = global_class(env, "java/lang/Object");
     if (!object_class)
         return false;
-    exception_class = global_class(env, "net/doodleshnookie/weida/http/HttpException");
+    exception_class = global_class(env, "io/github/tuco86/weida/http/HttpException");
     if (!exception_class)
         return false;
     /* (int errno, String message, String condition, int osCode, int reason, long max) */

@@ -8,19 +8,19 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.nng.Broadcast;
-import net.doodleshnookie.weida.nng.Context;
-import net.doodleshnookie.weida.nng.Message;
-import net.doodleshnookie.weida.nng.Nng;
-import net.doodleshnookie.weida.nng.NngException;
-import net.doodleshnookie.weida.nng.PipeEvent;
-import net.doodleshnookie.weida.nng.PipeEvents;
-import net.doodleshnookie.weida.nng.PushSocket;
-import net.doodleshnookie.weida.nng.RepSocket;
-import net.doodleshnookie.weida.nng.ReqSocket;
-import net.doodleshnookie.weida.nng.RespondentSocket;
-import net.doodleshnookie.weida.nng.SocketOptions;
-import net.doodleshnookie.weida.nng.SurveyorSocket;
+import io.github.tuco86.weida.nng.Broadcast;
+import io.github.tuco86.weida.nng.Context;
+import io.github.tuco86.weida.nng.Message;
+import io.github.tuco86.weida.nng.Nng;
+import io.github.tuco86.weida.nng.NngException;
+import io.github.tuco86.weida.nng.PipeEvent;
+import io.github.tuco86.weida.nng.PipeEvents;
+import io.github.tuco86.weida.nng.PushSocket;
+import io.github.tuco86.weida.nng.RepSocket;
+import io.github.tuco86.weida.nng.ReqSocket;
+import io.github.tuco86.weida.nng.RespondentSocket;
+import io.github.tuco86.weida.nng.SocketOptions;
+import io.github.tuco86.weida.nng.SurveyorSocket;
 
 /**
  * What the jar must do on its own: load the JNI library and libweida_nng it

@@ -13,7 +13,7 @@
 
 #include "weida_http_dyn.h"
 
-#define NATIVE_PREFIX Java_net_doodleshnookie_weida_http_Native_
+#define NATIVE_PREFIX Java_io_github_tuco86_weida_http_Native_
 #define WAITER_POLL weida_http_poll
 #define WAITER_POLL_ITEM weida_http_poll_item
 #define WAITER_POLLIN WEIDA_HTTP_POLLIN

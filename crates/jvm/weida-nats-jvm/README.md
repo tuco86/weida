@@ -11,9 +11,9 @@ signer, and reports what the server refused after the call returned.
 
 ```kotlin
 // Gradle, the JVM
-implementation("net.doodleshnookie:weida-nats-jvm:<version>")
+implementation("io.github.tuco86:weida-nats-jvm:<version>")
 // Gradle, Android (API 24 and up)
-implementation("net.doodleshnookie:weida-nats-jvm-android:<version>")
+implementation("io.github.tuco86:weida-nats-jvm-android:<version>")
 ```
 
 The jar carries its native libraries for Linux x64 and Linux arm64 (Java 17 and up) and extracts
@@ -24,7 +24,7 @@ version on the class path, this package and `weida-jvm` share one native library
 ## Example
 
 ```java
-import net.doodleshnookie.weida.nats.*;
+import io.github.tuco86.weida.nats.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.TimeUnit.SECONDS;
 

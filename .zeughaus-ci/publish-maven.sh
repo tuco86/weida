@@ -8,9 +8,9 @@
 # timeout_minutes = 60
 # ///
 # Publishes every package of crates/jvm to Maven Central for a `v*` tag,
-# after crates.io (`publish`): per package net.doodleshnookie:<name> (the jar,
+# after crates.io (`publish`): per package io.github.tuco86:<name> (the jar,
 # carrying the natives of linux-amd64 and linux-arm64 the two jvm jobs handed
-# on as jars/<name>.jar) and net.doodleshnookie:<name>-android (the AAR made
+# on as jars/<name>.jar) and io.github.tuco86:<name>-android (the AAR made
 # of what android-libweida handed on as android/<name>/), each with its POM,
 # sources and javadoc jars, signatures and checksums
 # (crates/jvm/shared/maven.sh, crates/jvm/shared/README.md "Publishing").
@@ -27,7 +27,7 @@
 # The secrets (zeughaus/git.doodleshnookie.net/tuco86/weida/shell, granted to
 # `tag v*` in ci.toml): MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD, the
 # two halves of a Central Portal user token of the account that owns the
-# namespace net.doodleshnookie; MAVEN_SIGNING_KEY, the ASCII-armored secret
+# namespace io.github.tuco86; MAVEN_SIGNING_KEY, the ASCII-armored secret
 # OpenPGP key that signs, whose public key is on a key server Central reads
 # (keys.openpgp.org, keyserver.ubuntu.com); MAVEN_SIGNING_PASSPHRASE, its
 # passphrase.
@@ -106,9 +106,10 @@ headers="$work/headers"
 (umask 077 && printf 'Authorization: Bearer %s\n' \
     "$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 -w0)" >"$headers")
 pending=()
+namespace=$("$maven" group)
 for a in "${components[@]}"; do
     answer=$(curl -sS --fail-with-body -H @"$headers" \
-        "$api/published?namespace=net.doodleshnookie&name=$a&version=$version")
+        "$api/published?namespace=$namespace&name=$a&version=$version")
     if grep -q '"published" *: *true' <<<"$answer"; then
         echo "$a $version is on Maven Central already"
     else

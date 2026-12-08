@@ -2,10 +2,10 @@
 
 ## 1. What a row means
 
-The package `weida-http-jvm` (`net.doodleshnookie:weida-http-jvm`, and
-`net.doodleshnookie:weida-http-jvm-android` for Android) is one JNI library written in C against
+The package `weida-http-jvm` (`io.github.tuco86:weida-http-jvm`, and
+`io.github.tuco86:weida-http-jvm-android` for Android) is one JNI library written in C against
 `weida_http.h`, shared by the desktop JVM and Android, with a Java API on top in the package
-`net.doodleshnookie.weida.http`: the HTTP/1.1, HTTP/2 and HTTP/3 client and server of
+`io.github.tuco86.weida.http`: the HTTP/1.1, HTTP/2 and HTTP/3 client and server of
 `crates/http/weida-http` for Java, over its C ABI `libweida_http` ([http-c.md](http-c.md),
 [../c/http.md](../c/http.md)). It has two references, and every row is read against both:
 
@@ -32,7 +32,7 @@ kind tables); [weida-jvm.md](weida-jvm.md) §2 to §6 describe them and hold her
 below says otherwise. The reference package of the JVM wave is
 [mqtt-jvm.md](mqtt-jvm.md), whose layout this document follows.
 
-The tests are `crates/jvm/weida-http-jvm/src/test/java/net/doodleshnookie/weida/http/`: 84 unit
+The tests are `crates/jvm/weida-http-jvm/src/test/java/io/github/tuco86/weida/http/`: 84 unit
 tests (`ErrorsTest`, `ValuesTest`, `OptionsTest`, `RequestsTest`, `ContextTest`, `LoadTest`:
 values, errors, options, the refusals before a connection, contexts and handles; no socket is
 opened and no file is read) and 68 tagged `io` (`ClientTest`, `CancelTest`, `PeerTest`,
@@ -75,7 +75,7 @@ call's argument list.
 
 ## 2. The client
 
-| C ABI | Java (`net.doodleshnookie.weida.http`) | Python | Verdict |
+| C ABI | Java (`io.github.tuco86.weida.http`) | Python | Verdict |
 | --- | --- | --- | --- |
 | `weida_http_client_new` | `new Client()`, `new Client(options)`, `new Client(options, context)`: a `ClientOptions` or `null` (the defaults); without a `Context` the client runs on a reactor of its own (§5) | `Client(options=None, *, context=None)` | present; `RequestsTest.aClientTakesOptionsOrNull`, `ContextTest.aClientAndAServerCanShareOneContext`, every test of `ClientTest` |
 | `weida_http_client_request` and its op | `requestAsync(method, url[, headers, body]) -> Response`, `request(..., timeout, unit)`: `method` a token string, `url` a `String` or a `Url`, `headers` `Fields` or `null`, `body` a `byte[]` or `null`, both read before the call returns | `await client.request(method, url, headers=None, body=None)` | present; `ClientTest.aPlainRequestReadsBackItsHeadFieldsAndBody`, `.aMegabytePostedIsEchoedAndARequestFieldComesBack`, `RequestsTest` (every refusal before a connection) |
@@ -326,7 +326,7 @@ the test released it, so the outcome is certain.
 | The jar's `Implementation-Version` is the workspace version; no version is committed in the package | present; `smoke/Smoke.java` |
 | Android: `libweida_http` cross-built for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24 with the JNI library beside it (compiled with `-Werror` for the two 32-bit ABIs too: every pointer crosses as `jlong` through `intptr_t`, every length as `size_t` from a checked `jsize`), which has no `NEEDED` entry for a weida library; the Java sources compiled against API 24's `android.jar` at language level 8 (no lambdas or method references in the main sources, no `java.time`, `java.nio.file`, `java.util.Base64`, `java.net.http`, `Cleaner` or records) | present; `android-libweida` (`crates/jvm/shared/android.sh` over every package) |
 | Android loading, R8: `System.loadLibrary("weida_http_jni")` from the APK, which opens `libweida_full.so` or `libweida_http.so` by file name; the JNI glue finds by name only `HttpException`'s constructor, which the shared `consumer-rules.pro` keeps, so the package has no rules of its own | present by construction; not run (no device or emulator job, [weida-jvm.md](weida-jvm.md) §5) |
-| Maven Central: `net.doodleshnookie:weida-http-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `net.doodleshnookie:weida-http-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
+| Maven Central: `io.github.tuco86:weida-http-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `io.github.tuco86:weida-http-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
 | macOS | present on arm64 by hand: `build.sh`, both test tiers, `package.sh` and the combination run on darwin-arm64; no job builds the package there |
 | Windows | absent: no Windows JVM job, and the waiter's wake pipe is POSIX ([weida-jvm.md](weida-jvm.md) §6) |
 
@@ -361,7 +361,7 @@ the test released it, so the outcome is certain.
 ## 13. Sources
 
 `crates/jvm/weida-http-jvm/`: `src/main/c/` (`weida_http_jni.c`, `glue.h`), `src/main/kinds.txt`,
-`src/main/java/net/doodleshnookie/weida/http/`, `src/test/`, `package.properties`, `build.sh`,
+`src/main/java/io/github/tuco86/weida/http/`, `src/test/`, `package.properties`, `build.sh`,
 `test.sh`, `develop.sh`, `package.sh`, `smoke/Smoke.java`, `combination/Combination.java`,
 `README.md`; `crates/jvm/weida-jvm-core/` (`Wait.java`, `Waiter.java`, `Handle.java`,
 `NativeException.java`, `Pem.java`); `crates/jvm/shared/` (its `README.md`, `src/`, the scripts,

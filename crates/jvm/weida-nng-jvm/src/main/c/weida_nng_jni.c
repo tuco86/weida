@@ -1,7 +1,7 @@
 /*
  * weida_nng_jni.c: the JNI glue of weida-nng for the JVM and Android
  * (docs/libraries/nng-jvm.md). Every static native method of
- * net.doodleshnookie.weida.nng.Native is one function here, over one or a
+ * io.github.tuco86.weida.nng.Native is one function here, over one or a
  * few functions of weida_nng.h; the overrides of weida-jvm-core's Library
  * (load, drop, fd, the waiter's) are crates/jvm/shared/src's. The same
  * source builds against a JDK's jni.h (crates/jvm/shared/build.sh) and the
@@ -52,7 +52,7 @@
 
 /* What a native of the shared surface switches on: the protocol constant of
  * a cooked socket's type, and this for the raw socket, which has none of its
- * own (net.doodleshnookie.weida.nng.SocketType.RAW). */
+ * own (io.github.tuco86.weida.nng.SocketType.RAW). */
 #define TYPE_REQ WEIDA_NNG_PROTOCOL_REQ
 #define TYPE_REP WEIDA_NNG_PROTOCOL_REP
 #define TYPE_PUSH WEIDA_NNG_PROTOCOL_PUSH
@@ -129,18 +129,18 @@ bool glue_init(JNIEnv *env) {
     return string_class && bytes_class &&
            /* (int errno, String message, String condition) */
            constructor(env, &exception_class, &exception_init,
-                       "net/doodleshnookie/weida/nng/NngException",
+                       "io/github/tuco86/weida/nng/NngException",
                        "(ILjava/lang/String;Ljava/lang/String;)V") &&
            /* (long id, int role, int peer, String url, String localAddr,
             *  String remoteAddr, long uid, long gid, long pid, int tlsVerified,
             *  String tlsCommonName, String[] tlsAltNames) */
            constructor(env, &pipe_info_class, &pipe_info_init,
-                       "net/doodleshnookie/weida/nng/PipeInfo",
+                       "io/github/tuco86/weida/nng/PipeInfo",
                        "(JIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJI"
                        "Ljava/lang/String;[Ljava/lang/String;)V") &&
            /* (long pipe, byte[] header, byte[] body) */
            constructor(env, &received_class, &received_init,
-                       "net/doodleshnookie/weida/nng/Received", "(J[B[B)V");
+                       "io/github/tuco86/weida/nng/Received", "(J[B[B)V");
 }
 
 /* ---- errors ---- */

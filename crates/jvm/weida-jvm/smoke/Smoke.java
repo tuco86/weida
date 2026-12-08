@@ -2,19 +2,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.Binding;
-import net.doodleshnookie.weida.ClientTls;
-import net.doodleshnookie.weida.Identity;
-import net.doodleshnookie.weida.Listener;
-import net.doodleshnookie.weida.Message;
-import net.doodleshnookie.weida.OutgoingTransfer;
-import net.doodleshnookie.weida.Replier;
-import net.doodleshnookie.weida.Requester;
-import net.doodleshnookie.weida.Runtime;
-import net.doodleshnookie.weida.ServerTls;
-import net.doodleshnookie.weida.TransferMeta;
-import net.doodleshnookie.weida.Trust;
-import net.doodleshnookie.weida.Weida;
+import io.github.tuco86.weida.Binding;
+import io.github.tuco86.weida.ClientTls;
+import io.github.tuco86.weida.Identity;
+import io.github.tuco86.weida.Listener;
+import io.github.tuco86.weida.Message;
+import io.github.tuco86.weida.OutgoingTransfer;
+import io.github.tuco86.weida.Replier;
+import io.github.tuco86.weida.Requester;
+import io.github.tuco86.weida.Runtime;
+import io.github.tuco86.weida.ServerTls;
+import io.github.tuco86.weida.TransferMeta;
+import io.github.tuco86.weida.Trust;
+import io.github.tuco86.weida.Weida;
 
 /**
  * What the jar must do on its own: load the JNI library and libweida it

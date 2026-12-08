@@ -1,10 +1,10 @@
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.zmq.Context;
-import net.doodleshnookie.weida.zmq.Multipart;
-import net.doodleshnookie.weida.zmq.RepSocket;
-import net.doodleshnookie.weida.zmq.ReqSocket;
+import io.github.tuco86.weida.zmq.Context;
+import io.github.tuco86.weida.zmq.Multipart;
+import io.github.tuco86.weida.zmq.RepSocket;
+import io.github.tuco86.weida.zmq.ReqSocket;
 
 /**
  * What a REQ/REP round trip costs from Java, against the Rust one. The same

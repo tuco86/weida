@@ -13,9 +13,9 @@ sockets talk to the NNG C library and to pynng.
 
 ```kotlin
 // Gradle, the JVM
-implementation("net.doodleshnookie:weida-nng-jvm:<version>")
+implementation("io.github.tuco86:weida-nng-jvm:<version>")
 // Gradle, Android (API 24 and up)
-implementation("net.doodleshnookie:weida-nng-jvm-android:<version>")
+implementation("io.github.tuco86:weida-nng-jvm-android:<version>")
 ```
 
 The jar carries its native libraries for Linux x64 and Linux arm64 (Java 17 and up) and extracts
@@ -26,7 +26,7 @@ version on the class path, this package and `weida-jvm` share one native library
 ## Example
 
 ```java
-import net.doodleshnookie.weida.nng.*;
+import io.github.tuco86.weida.nng.*;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 try (Context context = new Context();

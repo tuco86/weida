@@ -14,17 +14,17 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.amqp.Amqp;
-import net.doodleshnookie.weida.amqp.AmqpException;
-import net.doodleshnookie.weida.amqp.AmqpValue;
-import net.doodleshnookie.weida.amqp.ConnectOptions;
-import net.doodleshnookie.weida.amqp.Connection;
-import net.doodleshnookie.weida.amqp.Link;
-import net.doodleshnookie.weida.amqp.Message;
-import net.doodleshnookie.weida.amqp.Outcome;
-import net.doodleshnookie.weida.amqp.Role;
-import net.doodleshnookie.weida.amqp.Sections;
-import net.doodleshnookie.weida.amqp.Session;
+import io.github.tuco86.weida.amqp.Amqp;
+import io.github.tuco86.weida.amqp.AmqpException;
+import io.github.tuco86.weida.amqp.AmqpValue;
+import io.github.tuco86.weida.amqp.ConnectOptions;
+import io.github.tuco86.weida.amqp.Connection;
+import io.github.tuco86.weida.amqp.Link;
+import io.github.tuco86.weida.amqp.Message;
+import io.github.tuco86.weida.amqp.Outcome;
+import io.github.tuco86.weida.amqp.Role;
+import io.github.tuco86.weida.amqp.Sections;
+import io.github.tuco86.weida.amqp.Session;
 
 /**
  * What the jar must do on its own: load the JNI library and libweida_amqp

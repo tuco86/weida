@@ -2,10 +2,10 @@
 
 ## 1. What a row means
 
-The package `weida-zmq-jvm` (`net.doodleshnookie:weida-zmq-jvm`, and
-`net.doodleshnookie:weida-zmq-jvm-android` for Android) is one JNI library written in C against
+The package `weida-zmq-jvm` (`io.github.tuco86:weida-zmq-jvm`, and
+`io.github.tuco86:weida-zmq-jvm-android` for Android) is one JNI library written in C against
 `weida_zmq.h`, shared by the desktop JVM and Android, with a Java API on top in the package
-`net.doodleshnookie.weida.zmq`: the ZeroMQ (ZMTP 3.1) library of `crates/zmq/weida-zmq` for Java,
+`io.github.tuco86.weida.zmq`: the ZeroMQ (ZMTP 3.1) library of `crates/zmq/weida-zmq` for Java,
 over its C ABI `libweida_zmq` ([zmq-c.md](zmq-c.md), [../c/zmq.md](../c/zmq.md)), with no libzmq
 in it. It has two references, and every row is read against both:
 
@@ -29,7 +29,7 @@ the kind tables); [weida-jvm.md](weida-jvm.md) §2 to §6 describe them and hold
 below says otherwise. The package's layout, scripts and test style are the reference package
 `weida-mqtt-jvm`'s ([mqtt-jvm.md](mqtt-jvm.md)).
 
-The tests are `crates/jvm/weida-zmq-jvm/src/test/java/net/doodleshnookie/weida/zmq/`: 39 unit
+The tests are `crates/jvm/weida-zmq-jvm/src/test/java/io/github/tuco86/weida/zmq/`: 39 unit
 tests (`ErrorsTest`, `IdentityTest`, `OptionsTest`, `SurfaceTest`, `LoadTest`: errors, identities,
 the option table, the surface and the shapes, the loader; no socket binds or connects) and 70
 tagged `io` in 113 runs (`MessagesTest`, `SocketsTest`, `WaitsTest`, `SplitTest`, `MonitorTest`,
@@ -89,7 +89,7 @@ copied into Java values in the same native call and dropped.
 
 ## 2. Classes
 
-| C ABI | Java (`net.doodleshnookie.weida.zmq`) | Python | Verdict |
+| C ABI | Java (`io.github.tuco86.weida.zmq`) | Python | Verdict |
 | --- | --- | --- | --- |
 | `weida_zmq_context`, `weida_zmq_context_config`, `_owned`, `_clone` and the getters | `new Context()` (the library's defaults), `Context.builder()` with `options(ContextOptions)`, `maxSockets`, `workerThreads`, `closeBudget(duration, unit)`, `sharing(other)`; `Context.owned()`, `Context.sharing(other)` (a context of its own with `other`'s worker threads), `Context.current()` (always throws kind `"EMTHREAD"`); `maxSockets()`, `workerThreads()`, `closeBudgetMillis()`, `socketCount()`, `isTerminated()`; `close()` | `Context(...)`, `owned`, `sharing`, `current`, the same properties | present; `SurfaceTest.currentAndSharingAreTheConstructorsTheAbiHas`, `.aRefusedValueIsRefusedWhereItIsConfigured`, `.theSocketCeilingIsTheContexts`, `.aClosedContextAndClosedOptionsAreRefusedWithClosed`, `SocketsTest.sharingIsAContextOfItsOwn` |
 | `weida_zmq_context_shutdown` and its op | `shutdownAsync()` completing with the sockets still open when the close budget ran out, `shutdown(timeout, unit)`; on a clone of the handle (`_clone`, which the call consumes), so it may run again and the context stays readable; a socket made afterwards is kind `"ETERM"` | `await Context.shutdown()`, `sync.Context.shutdown()` | present; `SocketsTest.aShutdownCountsTheSocketsStillOpenAndTheContextStaysReadable`, `.reqRepRoundTrip` (0 once the sockets are closed) |
@@ -330,7 +330,7 @@ same machine under a heavier load ([zmq-js.md](zmq-js.md) §8.1), the same order
 | The jar's `Implementation-Version` is the workspace version; no version is committed in the package | present; `smoke/Smoke.java` |
 | Android: `libweida_zmq` cross-built for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24 with the JNI library beside it (at `-Werror`, the 32-bit ABIs included), which has no `NEEDED` entry for a weida library; the Java sources compiled against API 24's `android.jar` at language level 8 (no lambdas or method references in the main sources, no `java.time`, `java.nio.file`, `java.util.Base64`, `Cleaner` or records: every callback is an anonymous class) | present; `android-libweida` (`crates/jvm/shared/android.sh` over every package) |
 | Android loading, R8: `System.loadLibrary("weida_zmq_jni")` from the APK, which opens `libweida_full.so` or `libweida_zmq.so` by file name; `src/main/consumer-rules.pro` keeps the constructors the JNI glue calls (`Peer`, `MonitorEvent`, `RoutingKey`, `ZapRequest`, `ZapReply`) on top of the shared rules | present by construction; not run (no device or emulator job, [weida-jvm.md](weida-jvm.md) §5) |
-| Maven Central: `net.doodleshnookie:weida-zmq-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `net.doodleshnookie:weida-zmq-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
+| Maven Central: `io.github.tuco86:weida-zmq-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `io.github.tuco86:weida-zmq-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
 | macOS | present on arm64 by hand: `build.sh`, both test tiers, `package.sh` and the combination run on darwin-arm64; no job builds the package there |
 | Windows | absent: no Windows JVM job, and the waiter's wake pipe is POSIX ([weida-jvm.md](weida-jvm.md) §6) |
 
@@ -353,7 +353,7 @@ same machine under a heavier load ([zmq-js.md](zmq-js.md) §8.1), the same order
 ## 12. Sources
 
 `crates/jvm/weida-zmq-jvm/`: `src/main/c/` (`weida_zmq_jni.c`, `glue.h`), `src/main/kinds.txt`,
-`src/main/consumer-rules.pro`, `src/main/java/net/doodleshnookie/weida/zmq/`, `src/test/`,
+`src/main/consumer-rules.pro`, `src/main/java/io/github/tuco86/weida/zmq/`, `src/test/`,
 `package.properties`, `build.sh`, `test.sh`, `develop.sh`, `package.sh`, `smoke/Smoke.java`,
 `combination/Combination.java`, `RoundtripCost.java`, `README.md`; `crates/jvm/weida-jvm-core/`
 (`Wait.java`, `Waiter.java`, `Handle.java`, `NativeException.java`, `Args.java`);

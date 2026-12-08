@@ -1,7 +1,7 @@
 /*
  * weida_zmq_jni.c: the JNI glue of weida-zmq for the JVM and Android
  * (docs/libraries/zmq-jvm.md). Every static native method of
- * net.doodleshnookie.weida.zmq.Native is one function here, over one or a
+ * io.github.tuco86.weida.zmq.Native is one function here, over one or a
  * few functions of weida_zmq.h; the overrides of weida-jvm-core's Library
  * (load, drop, fd, the waiter's) are crates/jvm/shared/src's. The same
  * source builds against a JDK's jni.h (crates/jvm/shared/build.sh) and the
@@ -244,28 +244,28 @@ bool glue_init(JNIEnv *env) {
     return string_class && bytes_class &&
            /* (int errno, String message, String zmqErrno) */
            constructor(env, &exception_class, &exception_init,
-                       "net/doodleshnookie/weida/zmq/ZmqException",
+                       "io/github/tuco86/weida/zmq/ZmqException",
                        "(ILjava/lang/String;Ljava/lang/String;)V") &&
            /* (long id, boolean connected, boolean announced, long attempts,
             *  String endpoint, byte[] identity, String userId, long uid,
             *  long gid, long pid) */
-           constructor(env, &peer_class, &peer_init, "net/doodleshnookie/weida/zmq/Peer",
+           constructor(env, &peer_class, &peer_init, "io/github/tuco86/weida/zmq/Peer",
                        "(JZZJLjava/lang/String;[BLjava/lang/String;JJJ)V") &&
            /* (int id, String endpoint, String reason, long value) */
-           constructor(env, &event_class, &event_init, "net/doodleshnookie/weida/zmq/MonitorEvent",
+           constructor(env, &event_class, &event_init, "io/github/tuco86/weida/zmq/MonitorEvent",
                        "(ILjava/lang/String;Ljava/lang/String;J)V") &&
            /* (byte[] key, boolean generated) */
-           constructor(env, &key_class, &key_init, "net/doodleshnookie/weida/zmq/RoutingKey",
+           constructor(env, &key_class, &key_init, "io/github/tuco86/weida/zmq/RoutingKey",
                        "([BZ)V") &&
            /* (byte[] requestId, String domain, String address, byte[] identity,
             *  String mechanism, byte[][] credentials, byte[] username,
             *  byte[] password, long uid, long gid, long pid) */
            constructor(env, &request_class, &request_init,
-                       "net/doodleshnookie/weida/zmq/ZapRequest",
+                       "io/github/tuco86/weida/zmq/ZapRequest",
                        "([BLjava/lang/String;Ljava/lang/String;[BLjava/lang/String;[[B[B[BJJJ)V") &&
            /* (byte[] requestId, int status, String text, String userId,
             *  byte[] metadata, byte[][] frames) */
-           constructor(env, &reply_class, &reply_init, "net/doodleshnookie/weida/zmq/ZapReply",
+           constructor(env, &reply_class, &reply_init, "io/github/tuco86/weida/zmq/ZapReply",
                        "([BILjava/lang/String;Ljava/lang/String;[B[[B)V");
 }
 

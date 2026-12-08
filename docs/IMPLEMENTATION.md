@@ -442,7 +442,7 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   every package.
 - weida for the JVM and Android (`crates/jvm/weida-jvm`) is one JNI library written in C
   against `weida.h`, shared by the desktop JVM and Android, with a Java API in
-  `net.doodleshnookie.weida` on top ([libraries/weida-jvm.md](libraries/weida-jvm.md)). It
+  `io.github.tuco86.weida` on top ([libraries/weida-jvm.md](libraries/weida-jvm.md)). It
   links no library: it includes the loader stub `weida_dyn.h` and opens, before its first call,
   `libweida_full` of the Maven package `weida-native-full` when that is on the class path at the
   same version, else the `libweida` its jar carries as `native/<platform>/`, extracted with a
@@ -457,7 +457,7 @@ TLS values and streamed Req/Rep with delivery receipts ([libraries/weida-c.md](l
   PEM) is the package `weida-jvm-core`, and the protocol libraries have JVM packages of the same
   shape over it, `weida-mqtt-jvm`, `weida-amqp-jvm`, `weida-nats-jvm`, `weida-nng-jvm`,
   `weida-zmq-jvm` and `weida-http-jvm` (`crates/jvm/weida-<p>-jvm`, Java packages
-  `net.doodleshnookie.weida.<p>`): each a JNI library over its `libweida_<p>` with its own
+  `io.github.tuco86.weida.<p>`): each a JNI library over its `libweida_<p>` with its own
   waiter thread, the Python package's API in Java idiom and one exception class whose `kind()`
   is the Python class name. Every package keeps the package contract of `crates/jvm/shared` (the
   JNI C helpers, the handle-kind tables generated from its `src/main/kinds.txt`, the build and

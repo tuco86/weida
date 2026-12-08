@@ -1,7 +1,7 @@
 /*
  * weida_jni.c: the JNI glue of weida for the JVM and Android
  * (docs/decisions/0046, docs/libraries/weida-jvm.md). Every static native
- * method of net.doodleshnookie.weida.Native is one function here, over one
+ * method of io.github.tuco86.weida.Native is one function here, over one
  * or a few functions of weida.h; the overrides of weida-jvm-core's Library
  * (load, drop, fd, the waiter's) are crates/jvm/shared/src's. The same
  * source builds against a JDK's jni.h (crates/jvm/shared/build.sh) and the
@@ -26,7 +26,7 @@ static jclass exception_class;
 static jmethodID exception_init;
 
 bool glue_init(JNIEnv *env) {
-    jclass local = (*env)->FindClass(env, "net/doodleshnookie/weida/WeidaException");
+    jclass local = (*env)->FindClass(env, "io/github/tuco86/weida/WeidaException");
     if (!local)
         return false;
     exception_class = (*env)->NewGlobalRef(env, local);

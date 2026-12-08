@@ -13,7 +13,7 @@
 
 #include "weida_nats_dyn.h"
 
-#define NATIVE_PREFIX Java_net_doodleshnookie_weida_nats_Native_
+#define NATIVE_PREFIX Java_io_github_tuco86_weida_nats_Native_
 #define WAITER_POLL weida_nats_poll
 #define WAITER_POLL_ITEM weida_nats_poll_item
 #define WAITER_POLLIN WEIDA_NATS_POLLIN

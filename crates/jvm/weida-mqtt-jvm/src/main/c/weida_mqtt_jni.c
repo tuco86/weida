@@ -1,7 +1,7 @@
 /*
  * weida_mqtt_jni.c: the JNI glue of weida-mqtt for the JVM and Android
  * (docs/libraries/mqtt-jvm.md). Every static native method of
- * net.doodleshnookie.weida.mqtt.Native is one function here, over one or a
+ * io.github.tuco86.weida.mqtt.Native is one function here, over one or a
  * few functions of weida_mqtt.h; the overrides of weida-jvm-core's Library
  * (load, drop, fd, the waiter's) are crates/jvm/shared/src's. The same
  * source builds against a JDK's jni.h (crates/jvm/shared/build.sh) and the
@@ -84,7 +84,7 @@ bool glue_init(JNIEnv *env) {
     return string_class &&
            /* (int errno, String message, int reason, String condition, int osCode) */
            constructor(env, &exception_class, &exception_init,
-                       "net/doodleshnookie/weida/mqtt/MqttException",
+                       "io/github/tuco86/weida/mqtt/MqttException",
                        "(ILjava/lang/String;ILjava/lang/String;I)V") &&
            /* (String topic, byte[] payload, int qos, boolean retain, boolean dup,
             *  int packetId, int origin, int originAsPublished, int payloadFormat,
@@ -92,19 +92,19 @@ bool glue_init(JNIEnv *env) {
             *  byte[] correlationData, String[] userProperties,
             *  int[] subscriptionIds, boolean truncated) */
            constructor(env, &delivery_class, &delivery_init,
-                       "net/doodleshnookie/weida/mqtt/Delivery",
+                       "io/github/tuco86/weida/mqtt/Delivery",
                        "(Ljava/lang/String;[BIZZIIIIJLjava/lang/String;Ljava/lang/String;[B"
                        "[Ljava/lang/String;[IZ)V") &&
            /* (int kind, Delivery delivery, int packetId, int completionKind,
             *  int completionReason, String cause, MqttException error) */
-           constructor(env, &taken_class, &taken_init, "net/doodleshnookie/weida/mqtt/Taken",
-                       "(ILnet/doodleshnookie/weida/mqtt/Delivery;IIILjava/lang/String;"
-                       "Lnet/doodleshnookie/weida/mqtt/MqttException;)V") &&
+           constructor(env, &taken_class, &taken_init, "io/github/tuco86/weida/mqtt/Taken",
+                       "(ILio/github/tuco86/weida/mqtt/Delivery;IIILjava/lang/String;"
+                       "Lio/github/tuco86/weida/mqtt/MqttException;)V") &&
            /* (String filter, int maximumQos, boolean noLocal,
             *  boolean retainAsPublished, int retainHandling, long identifier,
             *  int granted) */
            constructor(env, &record_class, &record_init,
-                       "net/doodleshnookie/weida/mqtt/SubscriptionRecord",
+                       "io/github/tuco86/weida/mqtt/SubscriptionRecord",
                        "(Ljava/lang/String;IZZIJI)V") &&
            /* (int maximumQos, boolean retainAvailable, int receiveMaximum,
             *  long maximumPacketSize, int topicAliasMaximum,
@@ -115,7 +115,7 @@ bool glue_init(JNIEnv *env) {
             *  String responseInformation, String serverReference,
             *  String reasonString, long sendPacketCeiling) */
            constructor(env, &limits_class, &limits_init,
-                       "net/doodleshnookie/weida/mqtt/ServerLimits",
+                       "io/github/tuco86/weida/mqtt/ServerLimits",
                        "(IZIJIZZZJJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;"
                        "Ljava/lang/String;J)V");
 }

@@ -1,7 +1,7 @@
 #!/bin/sh
 # The Maven Central artifacts of every package of crates/jvm (README.md,
 # "Publishing"), as a Maven repository under <repo-dir>:
-# net/doodleshnookie/<artifactId>/<version>/. .zeughaus-ci/publish-maven.sh
+# io/github/tuco86/<artifactId>/<version>/. .zeughaus-ci/publish-maven.sh
 # runs it with what the jvm-linux-* jobs and android-libweida hand on; no
 # package is named anywhere but in its own package.properties.
 #
@@ -32,13 +32,15 @@
 #     their directories in one zip.
 #   maven.sh components
 #     The artifactId of every component, one per line.
+#   maven.sh group
+#     The groupId, which is also the Central Portal namespace.
 set -eu
 
 shared=$(cd "$(dirname "$0")" && pwd)
 . "$shared/tools.sh"
 
-group=net.doodleshnookie
-group_path=net/doodleshnookie
+group=io.github.tuco86
+group_path=$(echo "$group" | tr . /)
 abis="arm64-v8a armeabi-v7a x86_64 x86"
 
 usage() {
@@ -394,5 +396,6 @@ case $command in
     check) check "$@" ;;
     bundle) bundle "$@" ;;
     components) components ;;
+    group) echo "$group" ;;
     *) usage ;;
 esac

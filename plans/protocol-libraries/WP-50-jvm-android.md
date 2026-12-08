@@ -54,7 +54,7 @@ pulling `libweida`.
 ## Phase B: one package per protocol
 
 For each `p`: `crates/jvm/weida-<p>-jvm/` with `src/main/c/weida_<p>_jni.c`, Java in package
-`net.doodleshnookie.weida.<p>`, tests (unit and `@Tag("io")`), `build.sh`, `test.sh`,
+`io.github.tuco86.weida.<p>`, tests (unit and `@Tag("io")`), `build.sh`, `test.sh`,
 `package.sh`, and `docs/libraries/<p>-jvm.md`. The API is the Python package's in Java idiom:
 `xAsync(...)` returning `CompletableFuture` plus blocking `x(..., timeout, unit)`, builders for
 options, `AutoCloseable` handles, an exception per library with its `Code` enum.
@@ -64,7 +64,7 @@ options, `AutoCloseable` handles, an exception per library with its `Code` enum.
 The jvm jobs build and test every package on linux-amd64 and linux-arm64 (macOS and Windows stay
 out, README §5 answer 7). Publishing is part of the wave (answer 6): a `publish-maven` job beside
 `publish-npm` (channel `release`) publishes every jar to Maven Central under
-`net.doodleshnookie:weida-*` (signed, through the Sonatype Central Portal), and the Android
+`io.github.tuco86:weida-*` (signed, through the Sonatype Central Portal), and the Android
 packages as AARs carrying the `jniLibs`. Name the account, namespace verification, signing key
 and token the owner must provide at the start of this phase; the job's dry run on a manual run
 mirrors `publish-npm.sh`.

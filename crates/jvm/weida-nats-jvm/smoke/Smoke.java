@@ -14,12 +14,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-import net.doodleshnookie.weida.nats.ConnectOptions;
-import net.doodleshnookie.weida.nats.Connection;
-import net.doodleshnookie.weida.nats.Message;
-import net.doodleshnookie.weida.nats.Nats;
-import net.doodleshnookie.weida.nats.NatsException;
-import net.doodleshnookie.weida.nats.Subscription;
+import io.github.tuco86.weida.nats.ConnectOptions;
+import io.github.tuco86.weida.nats.Connection;
+import io.github.tuco86.weida.nats.Message;
+import io.github.tuco86.weida.nats.Nats;
+import io.github.tuco86.weida.nats.NatsException;
+import io.github.tuco86.weida.nats.Subscription;
 
 /**
  * What the jar must do on its own: load the JNI library and libweida_nats it

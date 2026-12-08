@@ -2,10 +2,10 @@
 
 ## 1. What a row means
 
-The package `weida-amqp-jvm` (`net.doodleshnookie:weida-amqp-jvm`, and
-`net.doodleshnookie:weida-amqp-jvm-android` for Android) is one JNI library written in C against
+The package `weida-amqp-jvm` (`io.github.tuco86:weida-amqp-jvm`, and
+`io.github.tuco86:weida-amqp-jvm-android` for Android) is one JNI library written in C against
 `weida_amqp.h`, shared by the desktop JVM and Android, with a Java API on top in the package
-`net.doodleshnookie.weida.amqp`: the AMQP 1.0 client of `crates/amqp/weida-amqp` for Java, over
+`io.github.tuco86.weida.amqp`: the AMQP 1.0 client of `crates/amqp/weida-amqp` for Java, over
 its C ABI `libweida_amqp` ([amqp-c.md](amqp-c.md), [../c/amqp.md](../c/amqp.md)). It has two
 references, and every row is read against both:
 
@@ -28,7 +28,7 @@ test helpers are `crates/jvm/shared` (its `README.md`: the package contract, the
 kind tables); [weida-jvm.md](weida-jvm.md) §2 to §6 describe them and hold here unless a row
 below says otherwise.
 
-The tests are `crates/jvm/weida-amqp-jvm/src/test/java/net/doodleshnookie/weida/amqp/`: 105 unit
+The tests are `crates/jvm/weida-amqp-jvm/src/test/java/io/github/tuco86/weida/amqp/`: 105 unit
 tests (`AmqpValueTest`, `ValuesTest`, `ErrorsTest`, `OptionsTest`, `ConvertTest`, `SurfacesTest`,
 `LoadTest`: the codec, messages, termini, outcomes, errors, options, the surface; no socket but a
 connect refused before it dials) and 50 tagged `io` (`LinkTest`, `MessagesTest`, `SaslTest`,
@@ -80,7 +80,7 @@ x86-64 ordering [mqtt-js.md](mqtt-js.md) §8 records).
 
 ## 2. Classes
 
-| C ABI | Java (`net.doodleshnookie.weida.amqp`) | Python | Verdict |
+| C ABI | Java (`io.github.tuco86.weida.amqp`) | Python | Verdict |
 | --- | --- | --- | --- |
 | `weida_amqp_context_owned`, `weida_amqp_connection_connect` and its op | `Amqp.connectAsync(host, port[, options])` completing with a `Connection`, and the blocking `Amqp.connect(host, port[, options], timeout, unit)`: the options built and validated, a context of `workerThreads` (1) made, the connect started on it and the context dropped (the connection keeps its reactor), the op awaited through its descriptor and dropped on every path (cancelling the future drops it, which aborts the connect) | `connect(host, port, **kw)` | present; every `io` test; `LinkTest.aCancelledConnectLeavesNothingBehind` |
 | `weida_amqp_connection` | `Connection`: `beginAsync([options])`, `closeAsync([condition, description])`, `closedAsync()` (`"closed"`, `"closed: <condition>"`, `"failed: <reason>"`), each with its blocking twin; `remote()`, `state()`, `isUsable()`, `options()`; `close()` | `Connection` with the same; no `options()` | present; `MessagesTest.theConnectionReportsWhatThePeerOpenedWith`, `.theConnectionReadsBackTheOptionsItWasMadeWith`, `LinkTest.detachingEndingAndClosingSayWhy`, `.aConditionIsItsOwnKind` |
@@ -339,7 +339,7 @@ condition this end sent off the wire.
 | The jar's `Implementation-Version` is the workspace version; no version is committed in the package | present; `smoke/Smoke.java` |
 | Android: `libweida_amqp` cross-built for arm64-v8a, armeabi-v7a, x86_64 and x86 at API 24 with the JNI library beside it, which has no `NEEDED` entry for a weida library; the Java sources compiled against API 24's `android.jar` at language level 8 (no lambdas or method references in the main sources, no `java.time`, `java.nio.file`, `java.util.Base64`, `Cleaner` or records) | present; `android-libweida` (`crates/jvm/shared/android.sh` over every package) |
 | Android loading, R8: `System.loadLibrary("weida_amqp_jni")` from the APK, which opens `libweida_full.so` or `libweida_amqp.so` by file name; the glue constructs no class but `AmqpException`, which the shared rules keep, so the package has no `consumer-rules.pro` of its own | present by construction; not run (no device or emulator job, [weida-jvm.md](weida-jvm.md) §5) |
-| Maven Central: `net.doodleshnookie:weida-amqp-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `net.doodleshnookie:weida-amqp-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
+| Maven Central: `io.github.tuco86:weida-amqp-jvm` (the jar with the natives of `linux-amd64` and `linux-arm64`) and `io.github.tuco86:weida-amqp-jvm-android` (the AAR), each with its POM (`weida-jvm-core` a dependency, `weida-native-full` an optional one), sources and javadoc jars, signatures and checksums | present as a dry run: `publish-maven` on a manual run builds, signs, checks and lists both |
 | macOS | present on arm64 by hand: `build.sh`, both test tiers, `package.sh` and the combination run on darwin-arm64; no job builds the package there |
 | Windows | absent: no Windows JVM job, and the waiter's wake pipe is POSIX ([weida-jvm.md](weida-jvm.md) §6) |
 
@@ -361,7 +361,7 @@ condition this end sent off the wire.
 ## 12. Sources
 
 `crates/jvm/weida-amqp-jvm/`: `src/main/c/` (`weida_amqp_jni.c`, `glue.h`), `src/main/kinds.txt`,
-`src/main/java/net/doodleshnookie/weida/amqp/`, `src/test/`, `package.properties`, `build.sh`,
+`src/main/java/io/github/tuco86/weida/amqp/`, `src/test/`, `package.properties`, `build.sh`,
 `test.sh`, `develop.sh`, `package.sh`, `smoke/Smoke.java`, `combination/Combination.java`,
 `README.md`; `crates/jvm/weida-jvm-core/` (`Wait.java`, `Waiter.java`, `Handle.java`,
 `NativeException.java`, `Pem.java`); `crates/jvm/shared/` (its `README.md`, `src/`, `tools/`, the
