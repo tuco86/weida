@@ -34,7 +34,7 @@ use crate::conn::{ConnCtx, ConnHandle, conn_error};
 use crate::listener::Namespace;
 use crate::runtime::{Exec, Shared};
 use crate::tls;
-use crate::transport::{Link, QuicLink};
+use crate::transport::{Link, LossOverride, QuicLink};
 
 /// The port a dial uses, and the refusal a `Single` runtime owes a portless
 /// URL.
@@ -262,7 +262,8 @@ impl ClientPool {
                 }));
             }
         };
-        self.adopt(config, limits, exec, key, known, conn).await
+        self.adopt(config, limits, exec, key, known, QuicLink::new(conn))
+            .await
     }
 
     /// Makes a dialled QUIC connection a pooled one: checks the identity it
@@ -275,7 +276,7 @@ impl ClientPool {
         exec: &Exec,
         key: ConnKey,
         known: Option<Option<Fingerprint>>,
-        conn: quinn::Connection,
+        link: QuicLink,
     ) -> Result<ConnHandle, Error> {
         // The connections of one peer are bound together by the proved
         // fingerprint and by nothing else (0008 §4.2). Dialling a second path
@@ -288,11 +289,11 @@ impl ClientPool {
         // fingerprint, because a peer is this peer only while a connection to
         // it lives: once the last one is gone, a replacement server with a new
         // key is a new peer and nothing should still be objecting to it.
-        let presented = crate::tls::peer_fingerprint(&conn);
+        let presented = crate::tls::peer_fingerprint(&link);
         if let Some(known) = known
             && known != presented
         {
-            conn.close(
+            link.close(
                 VarInt::from_u32(codes::SHUTDOWN as u32),
                 b"peer identity differs from this peer's other connections",
             );
@@ -314,7 +315,7 @@ impl ClientPool {
         // path here so fanned-out copies have somewhere to go. It is not the
         // listener's namespace — a client serves nothing on its own account.
         let handle = ConnCtx::spawn(
-            Link::Quic(QuicLink::new(conn)),
+            Link::Quic(link),
             *limits,
             Arc::new(Namespace::new()),
             None,
@@ -366,7 +367,9 @@ impl ClientPool {
     /// The hop to the relay is an ordinary pooled connection, one per relay
     /// and terms; on it each relayed connection has a tunnel, and an inner
     /// `quinn` endpoint of its own runs QUIC and TLS end to end with the
-    /// target through it. The tunnel ends when the inner connection closes.
+    /// target through it. The tunnel ends when the inner connection closes,
+    /// and the inner connection closes, as lost to a peer that closed, when
+    /// the relay ends the tunnel.
     pub(crate) async fn connect_relayed(
         &self,
         config: &RuntimeConfig,
@@ -421,10 +424,14 @@ impl ClientPool {
                         Error::Transport(format!("connect through the relay failed: {e}"))
                     })?
             };
-            let handshake = exec
-                .spawn(connecting)
-                .await
-                .map_err(|e| Error::Runtime(format!("dial task failed: {e}")))?;
+            // A tunnel that ends during the handshake fails the dial now instead
+            // of after the handshake timeout.
+            let handshake = tokio::select! {
+                joined = exec.spawn(connecting) => {
+                    joined.map_err(|e| Error::Runtime(format!("dial task failed: {e}")))?
+                }
+                cause = tunnel.ended() => return Err(Error::ConnectionLost(cause)),
+            };
             match handshake {
                 Ok(conn) => Ok((endpoint, conn)),
                 Err(e) => {
@@ -447,12 +454,27 @@ impl ClientPool {
         // The tunnel is a use of the hop until the inner connection closes;
         // the endpoint lives exactly as long.
         let closed = conn.clone();
+        let lost = Arc::new(LossOverride::default());
+        let closer = Arc::clone(&lost);
         exec.spawn(async move {
-            closed.closed().await;
+            tokio::select! {
+                _ = closed.closed() => {}
+                // The relay ended the tunnel: nothing reaches the peer through it
+                // any more, so the connection is lost now, not at its idle timeout.
+                cause = tunnel.ended() => closer.close(&closed, cause, "relay tunnel ended"),
+            }
             tunnel.end();
             drop(endpoint);
         });
-        self.adopt(config, limits, exec, key, known, conn).await
+        self.adopt(
+            config,
+            limits,
+            exec,
+            key,
+            known,
+            QuicLink::relayed(conn, lost),
+        )
+        .await
     }
 }
 

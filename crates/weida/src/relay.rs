@@ -35,7 +35,7 @@ use quinn::udp::{RecvMeta, Transmit};
 use quinn::{AsyncUdpSocket, UdpPoller};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::mpsc;
-use weida_core::{Error, ErrorCode, Fingerprint, PeerIdentity, RELAY_PATH};
+use weida_core::{Error, ErrorCode, Fingerprint, LossCause, PeerIdentity, RELAY_PATH};
 use weida_protocol::{codes, decode_varint, encode_varint, flow_prefix, split_flow_datagram};
 
 use crate::conn::{ConnCtx, ConnHandle};
@@ -773,6 +773,9 @@ pub(crate) struct TunnelSocket {
     /// not live as long as the socket does.
     records: Mutex<Option<mpsc::Sender<Record>>>,
     inbox: Mutex<Inbox>,
+    /// `None` while the tunnel lives; the cause its inner connection reports
+    /// once the relay ended it or its hop was lost.
+    ended: tokio::sync::watch::Sender<Option<LossCause>>,
 }
 
 impl TunnelSocket {
@@ -786,6 +789,16 @@ impl TunnelSocket {
         let mut inbox = lock(&self.inbox);
         inbox.queue.clear();
         inbox.waker = None;
+    }
+
+    /// Resolves once the relay ended the tunnel or its hop was lost, with the
+    /// cause the inner connection reports for it.
+    pub(crate) async fn ended(&self) -> LossCause {
+        let mut rx = self.ended.subscribe();
+        // `wait_for` cannot fail while `&self` holds the sender; the
+        // fallback only satisfies the types.
+        let ended = rx.wait_for(Option::is_some).await.ok().and_then(|c| *c);
+        ended.unwrap_or(LossCause::LocallyClosed)
     }
 }
 
@@ -834,6 +847,20 @@ impl fmt::Debug for TunnelSocket {
     }
 }
 
+/// Why a dialler's tunnel ended, as its inner connection reports it: a hop
+/// this side closed (a runtime shutdown) or dropped is a local close;
+/// anything else, the relay ending the tunnel or the hop lost from the far
+/// side, is the peer gone, which the dialler redials like a peer that closed.
+fn tunnel_loss(hop: &Weak<ConnCtx>) -> LossCause {
+    let Some(hop) = hop.upgrade() else {
+        return LossCause::LocallyClosed;
+    };
+    match hop.conn.close_reason() {
+        Some(Error::ConnectionLost(LossCause::LocallyClosed)) => LossCause::LocallyClosed,
+        _ => LossCause::PeerClosed,
+    }
+}
+
 /// Asks the relay at the other end of `conn` for a tunnel to `target`, and
 /// returns the socket an inner endpoint dials it on.
 pub(crate) async fn open_tunnel(
@@ -857,12 +884,21 @@ pub(crate) async fn open_tunnel(
         conn: Arc::downgrade(conn),
         records: Mutex::new(Some(tx)),
         inbox: Mutex::new(Inbox::default()),
+        ended: tokio::sync::watch::channel(None).0,
     });
     conn.relay
         .insert(id, Arc::clone(&socket) as Arc<dyn TunnelSink>);
     conn.exec.spawn(write_records(up, rx));
-    conn.exec
-        .spawn(read_records(reply, Arc::downgrade(conn), Some(id)));
+    let hop = Arc::downgrade(conn);
+    let weak = Arc::downgrade(&socket);
+    conn.exec.spawn(async move {
+        read_records(reply, Weak::clone(&hop), Some(id)).await;
+        // The relay ended the tunnel (its registration ended or was replaced,
+        // or the dialler's request half), or the hop is gone.
+        if let Some(socket) = weak.upgrade() {
+            socket.ended.send_replace(Some(tunnel_loss(&hop)));
+        }
+    });
     conn.relay.open_out(conn).await;
     Ok(socket)
 }

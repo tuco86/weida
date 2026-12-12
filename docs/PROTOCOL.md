@@ -1582,7 +1582,9 @@ records. A record queue that is full drops the datagram, as a full socket buffer
 
 **Lifetimes.** A tunnel lives as long as its REACH exchange: ending either half ends it at R,
 which ends the tunnel's halves on the other connection too. A registration lives as long as its
-REGISTER exchange, and its end ends its tunnels. A side opens its FLOW toward the other end of a
+REGISTER exchange, and its end ends its tunnels. A dialler whose tunnel R ended closes the inner
+connection through it at once and treats it as closed by its peer, so its endpoints redial
+instead of waiting for the idle timeout. A side opens its FLOW toward the other end of a
 connection on the connection's first tunnel or registration and finishes it on its last, so a
 connection the relay no longer uses is free to close.
 

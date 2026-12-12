@@ -23,16 +23,18 @@
 use std::ops::Deref;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 
 use quinn::VarInt;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use weida_core::{Error, PeerIdentity};
+use weida_core::{Error, LossCause, PeerIdentity};
 
 use crate::conn::{conn_error, read_error, write_error};
 use crate::identity::PeerChain;
 use crate::inproc::{LocalConn, LocalRecv, LocalSend};
 use weida_protocol::LOCAL_MAX_DATAGRAM;
+use weida_protocol::codes::SHUTDOWN;
 use weida_protocol::codes::stop_reason;
 
 /// The next connection serial. One counter serves every transport, because
@@ -56,6 +58,9 @@ pub(crate) fn next_serial() -> usize {
 pub(crate) struct QuicLink {
     conn: quinn::Connection,
     serial: usize,
+    /// Set on a relayed connection: the cause its local close on the peer's
+    /// behalf reports.
+    lost: Option<Arc<LossOverride>>,
 }
 
 impl QuicLink {
@@ -63,7 +68,54 @@ impl QuicLink {
         QuicLink {
             conn,
             serial: next_serial(),
+            lost: None,
         }
+    }
+
+    /// A connection through a relay tunnel, whose local close by `lost`
+    /// reports the cause given there.
+    pub(crate) fn relayed(conn: quinn::Connection, lost: Arc<LossOverride>) -> QuicLink {
+        QuicLink {
+            conn,
+            serial: next_serial(),
+            lost: Some(lost),
+        }
+    }
+
+    /// `conn_error`, except that a local close made through this link's
+    /// `LossOverride` reports the cause recorded there.
+    fn loss_error(&self, e: quinn::ConnectionError) -> Error {
+        if matches!(e, quinn::ConnectionError::LocallyClosed)
+            && let Some(cause) = self.lost.as_ref().and_then(|l| l.0.get())
+        {
+            return Error::ConnectionLost(*cause);
+        }
+        conn_error(e)
+    }
+}
+
+/// The cause a relayed connection's local close stands for: the relay
+/// ended its tunnel, and this side closed the connection on the peer's
+/// behalf. Read by the connection's [`QuicLink`].
+#[derive(Default)]
+pub(crate) struct LossOverride(OnceLock<LossCause>);
+
+impl LossOverride {
+    /// Closes `conn` with `SHUTDOWN` and `reason`, so its link reports
+    /// `cause` from here on instead of `LocallyClosed`. A connection that is
+    /// already closed keeps its own reason, and `LocallyClosed` overrides
+    /// nothing.
+    pub(crate) fn close(&self, conn: &quinn::Connection, cause: LossCause, reason: &str) {
+        if conn.close_reason().is_some() {
+            return;
+        }
+        if cause != LossCause::LocallyClosed {
+            let _ = self.0.set(cause);
+        }
+        conn.close(
+            VarInt::from_u64(SHUTDOWN).expect("application codes are small"),
+            reason.as_bytes(),
+        );
     }
 }
 
@@ -214,7 +266,7 @@ impl Link {
     /// Why this connection is closed, or `None` while it is live.
     pub(crate) fn close_reason(&self) -> Option<Error> {
         match self {
-            Link::Quic(conn) => conn.close_reason().map(conn_error),
+            Link::Quic(conn) => conn.close_reason().map(|e| conn.loss_error(e)),
             Link::Local(conn) => conn.close_reason(),
             #[cfg(unix)]
             Link::Unix(conn) => conn.close_reason(),
@@ -240,7 +292,7 @@ impl Link {
     /// Resolves when the connection closes, with the reason.
     pub(crate) async fn closed(&self) -> Error {
         match self {
-            Link::Quic(conn) => conn_error(conn.closed().await),
+            Link::Quic(conn) => conn.loss_error(conn.closed().await),
             Link::Local(conn) => conn.closed().await,
             #[cfg(unix)]
             Link::Unix(conn) => conn.closed().await,
@@ -255,7 +307,7 @@ impl Link {
                 .open_uni()
                 .await
                 .map(SendHalf::Quic)
-                .map_err(conn_error),
+                .map_err(|e| conn.loss_error(e)),
             Link::Local(conn) => conn.open_uni().await.map(SendHalf::Local),
             #[cfg(unix)]
             Link::Unix(conn) => conn.open_uni().await.map(SendHalf::Unix),
@@ -329,7 +381,7 @@ impl Link {
                 .open_bi()
                 .await
                 .map(|(s, r)| (SendHalf::Quic(s), RecvHalf::Quic(r)))
-                .map_err(conn_error),
+                .map_err(|e| conn.loss_error(e)),
             Link::Local(conn) => conn
                 .open_bi()
                 .await
@@ -353,7 +405,7 @@ impl Link {
                 .accept_uni()
                 .await
                 .map(RecvHalf::Quic)
-                .map_err(conn_error),
+                .map_err(|e| conn.loss_error(e)),
             Link::Local(conn) => conn.accept_uni().await.map(RecvHalf::Local),
             #[cfg(unix)]
             Link::Unix(conn) => conn.accept_uni().await.map(RecvHalf::Unix),
@@ -368,7 +420,7 @@ impl Link {
                 .accept_bi()
                 .await
                 .map(|(s, r)| (SendHalf::Quic(s), RecvHalf::Quic(r)))
-                .map_err(conn_error),
+                .map_err(|e| conn.loss_error(e)),
             Link::Local(conn) => conn
                 .accept_bi()
                 .await
@@ -413,7 +465,7 @@ impl Link {
                 quinn::SendDatagramError::TooLarge => Error::TooLarge {
                     max: conn.max_datagram_size().unwrap_or(0),
                 },
-                quinn::SendDatagramError::ConnectionLost(e) => conn_error(e),
+                quinn::SendDatagramError::ConnectionLost(e) => conn.loss_error(e),
             }),
             _ => Err(Error::Unsupported),
         }
@@ -423,7 +475,7 @@ impl Link {
     /// none, and its flows never ask.
     pub(crate) async fn read_datagram(&self) -> Result<bytes::Bytes, Error> {
         match self {
-            Link::Quic(conn) => conn.read_datagram().await.map_err(conn_error),
+            Link::Quic(conn) => conn.read_datagram().await.map_err(|e| conn.loss_error(e)),
             _ => Err(Error::Unsupported),
         }
     }

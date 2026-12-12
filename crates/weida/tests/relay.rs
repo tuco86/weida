@@ -307,7 +307,7 @@ async fn a_relay_that_goes_away_is_lost_on_both_ends_and_both_redial_through_it(
         other => panic!("expected the registration lost, got {other:?}"),
     }
     match next_transition(&mut dialled).await {
-        PeerEvent::Lost { cause, .. } => assert_eq!(cause, LossCause::IdleTimeout),
+        PeerEvent::Lost { cause, .. } => assert_eq!(cause, LossCause::PeerClosed),
         other => panic!("expected the dialled connection lost, got {other:?}"),
     }
 
@@ -326,6 +326,74 @@ async fn a_relay_that_goes_away_is_lost_on_both_ends_and_both_redial_through_it(
     dialler.shutdown().await;
     hidden.runtime.shutdown().await;
     again.runtime.shutdown().await;
+}
+
+/// Claim: a hidden peer whose runtime shuts down is lost to the dialler as a peer that
+/// closed, at once rather than at the idle timeout, and once a successor registers the
+/// same key, the dialler's endpoint and a new one with the same terms both reach it.
+#[tokio::test(start_paused = true)]
+async fn a_hidden_peer_that_restarts_is_lost_at_once_and_reached_again_through_its_successor() {
+    let net = SimNet::new();
+    let (r_id, _) = identity();
+    let (h_id, h_fp) = identity();
+    let (d_id, d_fp) = identity();
+    let relay = RelayServer::start(&net, any_addr(), r_id, true, Policy::Admit).await;
+    let hidden = Hidden::start(&net, &relay, h_id.clone(), d_fp, true).await;
+
+    let dialler = Runtime::new(on(&net, true)).expect("dialler");
+    let requester = dialler.requester(dialler_tls(d_id.clone()));
+    let mut dialled = requester.events();
+    within_paused(requester.connect(&relay.relayed(h_fp, "/who")))
+        .await
+        .expect("connect through the relay");
+    assert!(matches!(
+        next_transition(&mut dialled).await,
+        PeerEvent::Connected { .. }
+    ));
+    let me = format!("{:?}", Some(PeerIdentity::Key(d_fp)));
+    assert_eq!(who(&requester).await, me);
+
+    hidden.runtime.shutdown().await;
+    // One second on a paused clock, far below the 30 s idle timeout.
+    let at_once = Duration::from_secs(1);
+    match weida_testkit::within(
+        "the dialler learns its hidden peer is gone",
+        at_once,
+        next_transition(&mut dialled),
+    )
+    .await
+    {
+        PeerEvent::Lost { cause, .. } => assert_eq!(cause, LossCause::PeerClosed),
+        other => panic!("expected the relayed connection lost, got {other:?}"),
+    }
+
+    let successor = Hidden::start(&net, &relay, h_id, d_fp, true).await;
+    assert_eq!(
+        weida_testkit::within(
+            "the next exchange reaches the successor",
+            at_once,
+            who(&requester)
+        )
+        .await,
+        me
+    );
+    // Equal terms are the same pool key: a new endpoint must not get the old connection.
+    let fresh = dialler.requester(dialler_tls(d_id));
+    weida_testkit::within(
+        "a new requester connects to the successor",
+        at_once,
+        fresh.connect(&relay.relayed(h_fp, "/who")),
+    )
+    .await
+    .expect("connect to the successor");
+    assert_eq!(
+        weida_testkit::within("a new requester's exchange", at_once, who(&fresh)).await,
+        me
+    );
+
+    dialler.shutdown().await;
+    successor.runtime.shutdown().await;
+    relay.runtime.shutdown().await;
 }
 
 /// Claim: a registration the relay's application refuses fails `bind_relay`, and nothing is
