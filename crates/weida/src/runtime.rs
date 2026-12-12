@@ -154,6 +154,7 @@ impl RuntimeInner {
             },
             self.config.limits.max_local_streams,
             self.config.limits.max_parked_reverse,
+            self.exec.clone(),
         )
         .await?;
         let handle = ConnCtx::spawn(
@@ -183,6 +184,7 @@ impl RuntimeInner {
             },
             self.config.limits.max_local_streams,
             self.config.limits.max_parked_reverse,
+            self.exec.clone(),
         )
         .await?;
         let handle = ConnCtx::spawn(

@@ -13,11 +13,8 @@ use crate::reconnect::*;
 
 /// Claim: an `AF_UNIX` server that is shut down and bound again on the same
 /// socket path is redialled under the same policy as QUIC, with the same
-/// events. One difference is the transport's, not the redial's: a socket
-/// peer has no idle timeout and nothing on the control connection after
-/// the HELLOs, so the loss is learned at the **next open**, which is the
-/// send during the outage here (`docs/PATTERNS.md` §1.10). The body is
-/// still the runtime's from that call.
+/// events. The loss is learned when the server's control connection ends,
+/// and the send during the outage lands in the outbox like any other.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_unix_socket_that_is_rebound_is_redialled() {
@@ -363,4 +360,80 @@ async fn a_handoff_is_bounded_by_what_a_handover_holds() {
         within(binding.take_over(&blob(&flood))).await,
         "far more datagrams than a handover holds",
     );
+}
+
+/// Claim (#106): a dialler notices at once that the server behind its
+/// `weida+pipe://` name is gone and redials the server that binds the same
+/// name again: `Lost { PeerClosed }`, then `Connected`, and the next request
+/// is answered by the new server.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_named_pipe_server_that_restarts_is_redialled_at_once() {
+    async fn serve_echo(name: &str) -> (Runtime, weida::Listener, weida::PipeBinding) {
+        let runtime = Runtime::new(RuntimeConfig::default()).expect("server runtime");
+        let listener = runtime.listener();
+        // The name is free once the old server's last instance has closed,
+        // which its accept loop does after the shutdown returned.
+        let binding = within(async {
+            loop {
+                match listener.bind_pipe(name) {
+                    Ok(binding) => break binding,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+                }
+            }
+        })
+        .await;
+        let replier = listener.replier("/echo").expect("replier");
+        tokio::spawn(async move {
+            while let Ok(mut request) = replier.accept().await {
+                let body = request.take_body().collect(64 * 1024).await.expect("body");
+                let mut reply = request
+                    .reply(weida::TransferMeta::default())
+                    .await
+                    .expect("reply");
+                reply.write_all(&body).await.expect("write");
+                reply.finish().expect("finish");
+            }
+        });
+        (runtime, listener, binding)
+    }
+
+    async fn echoed(requester: &weida::Requester, body: &[u8]) -> Vec<u8> {
+        let reply = within(requester.request(body)).await.expect("request");
+        within(reply.collect(64 * 1024)).await.expect("reply")
+    }
+
+    let name = format!("weida-restart-{}", std::process::id());
+    let url = format!("weida+pipe://{name}/echo");
+    let (server, listener, binding) = serve_echo(&name).await;
+    let client = Runtime::new(client_config()).expect("client runtime");
+    let requester = client.requester(weida::Trust::by_address());
+    let mut events = requester.events();
+    within(requester.connect(&url)).await.expect("connect");
+    assert!(matches!(
+        next_transition(&mut events).await,
+        PeerEvent::Connected { .. }
+    ));
+    assert_eq!(echoed(&requester, b"before").await, b"before");
+
+    drop(binding);
+    drop(listener);
+    server.shutdown().await;
+    let (successor, _listener, _binding) = serve_echo(&name).await;
+
+    assert!(matches!(
+        next_transition(&mut events).await,
+        PeerEvent::Lost {
+            cause: LossCause::PeerClosed,
+            ..
+        }
+    ));
+    assert!(matches!(
+        next_transition(&mut events).await,
+        PeerEvent::Connected { .. }
+    ));
+    assert_eq!(echoed(&requester, b"after").await, b"after");
+
+    client.shutdown().await;
+    successor.shutdown().await;
 }

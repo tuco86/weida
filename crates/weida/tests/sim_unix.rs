@@ -4,10 +4,13 @@
 //! the kernel can answer — `SO_PEERCRED`, a stale socket file, the OS
 //! backlog — stays in `io::transports` and `io::local_hostile`.
 
+use std::time::Duration;
+
 use crate::common;
 use common::{Harness, Transport};
 use weida::{Error, TransferMeta};
 
+use crate::reconnect::next_transition;
 use crate::transports::*;
 
 #[cfg(unix)]
@@ -487,4 +490,90 @@ async fn a_queued_transfer_is_delivered_after_its_sender_went() {
     drop(bystander);
     client.shutdown().await;
     h.shutdown().await;
+}
+
+/// Claim (#106): a dialler notices at once that the server behind its
+/// `weida+unix://` address is gone, with no exchange failing first, and
+/// redials the server bound again at the same path: `events()` reports
+/// `Lost { PeerClosed }`, then `Connected`, and the next request is answered
+/// by the new server. Before, the old link stayed up, the next request
+/// reached the new server with the old group token, was refused there, and
+/// failed as a stream error that started no redial.
+#[cfg(unix)]
+#[tokio::test(start_paused = true)]
+async fn a_unix_server_restarted_at_the_same_path_is_redialled_at_once() {
+    const PATH: &str = "/weida-sim/restarted";
+    const URL: &str = "weida+unix://%2Fweida-sim%2Frestarted/echo";
+
+    /// A server on `net` at `PATH` that answers every request on `/echo`
+    /// with its own body.
+    fn serve_echo(net: &weida::SimNet) -> (weida::Runtime, weida::Listener, weida::UnixBinding) {
+        let runtime = weida::Runtime::new(weida::RuntimeConfig {
+            network: weida::Network::sim(net),
+            ..weida::RuntimeConfig::default()
+        })
+        .expect("server runtime");
+        let listener = runtime.listener();
+        let binding = listener.bind_unix(PATH).expect("bind simulated unix");
+        let replier = listener.replier("/echo").expect("replier");
+        tokio::spawn(async move {
+            while let Ok(mut request) = replier.accept().await {
+                let body = request.take_body().collect(64 * 1024).await.expect("body");
+                let mut reply = request.reply(TransferMeta::default()).await.expect("reply");
+                reply.write_all(&body).await.expect("write");
+                reply.finish().expect("finish");
+            }
+        });
+        (runtime, listener, binding)
+    }
+
+    async fn echoed(requester: &weida::Requester, body: &[u8]) -> Vec<u8> {
+        let reply = within(requester.request(body)).await.expect("request");
+        within(reply.collect(64 * 1024)).await.expect("reply")
+    }
+
+    let net = weida::SimNet::new();
+    let (server, listener, binding) = serve_echo(&net);
+    let client = weida::Runtime::new(weida::RuntimeConfig {
+        network: weida::Network::sim(&net),
+        reconnect: weida::ReconnectPolicy {
+            initial: Duration::from_millis(5),
+            max: Duration::from_millis(50),
+            ..weida::ReconnectPolicy::default()
+        },
+        ..weida::RuntimeConfig::default()
+    })
+    .expect("client runtime");
+    let requester = client.requester(weida::Trust::by_address());
+    let mut events = requester.events();
+    within(requester.connect(URL)).await.expect("connect");
+    assert!(matches!(
+        next_transition(&mut events).await,
+        weida::PeerEvent::Connected { .. }
+    ));
+    assert_eq!(echoed(&requester, b"before").await, b"before");
+
+    // The server goes the way an exiting process does, every connection
+    // with it, and its successor binds the same path before the client
+    // has done anything.
+    drop(binding);
+    drop(listener);
+    server.shutdown().await;
+    let (successor, _listener, _binding) = serve_echo(&net);
+
+    assert!(matches!(
+        next_transition(&mut events).await,
+        weida::PeerEvent::Lost {
+            cause: weida::LossCause::PeerClosed,
+            ..
+        }
+    ));
+    assert!(matches!(
+        next_transition(&mut events).await,
+        weida::PeerEvent::Connected { .. }
+    ));
+    assert_eq!(echoed(&requester, b"after").await, b"after");
+
+    client.shutdown().await;
+    successor.shutdown().await;
 }

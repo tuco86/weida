@@ -326,17 +326,19 @@ one channel pair (inproc) or one OS connection (`AF_UNIX`, a named pipe).
   which locally means when both ends are done with it — so a consumer that stops reading
   slows its producer down instead of failing it. What `LimitExceeded` still means locally is
   a refusal somebody decided on, the reverse pool of §4 below, and never a busy transport.
-- **§1.8's liveness is the kernel's, and the loss is learned at the next open.** There is no
-  idle timeout and no keep-alive locally: a peer that goes away closes its socket or drops its
-  channel. In process both ends share one closed-state cell, so the dialling side learns it
-  at once. On a socket transport nothing travels on the control connection after the HELLOs,
-  so the first `open` that finds nobody answering on the address is what reports
-  `ConnectionLost(PeerClosed)` and marks the peer gone — and it is also what starts the
-  redial of §1.8; a body handed to `send` at that moment is held in the outbox like any
-  other. That is a *better* signal than a timer, and it is why the two timers are not
-  simulated — an invented local heartbeat would only be able to say what the kernel already
-  said. The redial itself waits on the clock for a socket and on the name registry for a
-  bus, which is back exactly when its name is bound again
+- **§1.8's liveness is the kernel's.** There is no idle timeout and no keep-alive locally: a
+  peer that goes away closes its socket or drops its channel. In process both ends share one
+  closed-state cell, so the dialling side learns it at once. On a socket transport both ends
+  keep the control connection open after the HELLOs and watch the other end of it, so a peer
+  whose process exits or whose runtime shuts down is reported as `ConnectionLost(PeerClosed)`
+  at once — which also starts the redial of §1.8 — and a server bound again at the same
+  address is reached by that redial; against a server that still ends its control stream
+  after its HELLO, the first `open` that finds nobody answering is what reports it. A body
+  handed to `send` at that moment is held in the outbox like any other. That is a *better*
+  signal than a timer, and it is why the two timers are not simulated — an invented local
+  heartbeat would only be able to say what the kernel already said. The redial itself waits
+  on the clock for a socket and on the name registry for a bus, which is back exactly when
+  its name is bound again
   ([decisions/0031](decisions/0031-transparent-redial-and-the-sender-outbox.md) §4.10).
 - **§4's fan-out needs a parked connection.** A publisher on a socket transport writes each
   copy on a reverse connection the subscriber parked in advance

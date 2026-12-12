@@ -18,7 +18,8 @@
 //! ```text
 //! byte 0x01            control connection: the peer itself
 //!   <- 16 bytes        the group token, issued by the server
-//!   then HELLO both ways on this connection
+//!   then HELLO both ways on this connection, which both ends then keep
+//!   open, unwritten, for the life of the link: each watches the other's end
 //!
 //! byte 0x02 + token    transfer connection: one weida stream
 //!   accepted only if the token names a live control connection *and* the
@@ -554,12 +555,12 @@ pub(crate) async fn accept_control<S: Stream>(
         Side::Accept {
             groups: Arc::clone(&groups),
             token,
-            exec,
         },
         stream,
         Some(principal),
         slots,
         max_parked,
+        exec,
     );
     link.reverse = Some(reverse);
     link.transfers = tokio::sync::Mutex::new(Some(transfers_rx));
@@ -613,10 +614,14 @@ pub(crate) fn admit_transfer<S: Stream>(
 }
 
 /// Dials `endpoint`, completing the control handshake of [0012 §4.1].
+///
+/// `exec` runs the watch over the server's control connection, which is how
+/// the link learns that the server went away (see [`Grouped::accept_uni`]).
 pub(crate) async fn dial<S: Stream>(
     endpoint: S::Endpoint,
     max_streams: usize,
     max_parked: usize,
+    exec: Exec,
 ) -> Result<Grouped<S>, Error> {
     let mut stream = S::connect(&endpoint).await?;
     stream.write_all(&[KIND_CONTROL]).await.map_err(Error::Io)?;
@@ -629,6 +634,7 @@ pub(crate) async fn dial<S: Stream>(
         Some(principal),
         stream_slots(max_streams),
         max_parked,
+        exec,
     ))
 }
 
@@ -651,8 +657,6 @@ enum Side<S: Stream> {
     Accept {
         groups: Arc<Groups<S>>,
         token: [u8; TOKEN_LEN],
-        /// Runs the watch over the peer's control connection.
-        exec: Exec,
     },
 }
 
@@ -755,11 +759,18 @@ impl<S: Stream> Groups<S> {
 struct ControlWatch<S: Stream> {
     closing: Arc<Closing<S>>,
     exec: Exec,
+    /// On the dialling side: a FIN ends the watch instead of closing the
+    /// link (see `spawn`).
+    dialling: bool,
 }
 
 impl<S: Stream> ControlWatch<S> {
     fn spawn(self, mut io: S::Reader) {
-        let ControlWatch { closing, exec } = self;
+        let ControlWatch {
+            closing,
+            exec,
+            dialling,
+        } = self;
         let linger = exec.clone();
         exec.spawn(async move {
             // Nothing legitimate follows the HELLO on this connection, so
@@ -769,6 +780,14 @@ impl<S: Stream> ControlWatch<S> {
                 tokio::select! {
                     read = io.read(&mut scratch) => match read {
                         Ok(n) if n > 0 => {}
+                        // A FIN: the server ended its HELLO stream, as a
+                        // server from before both ends kept their control
+                        // write half does, and closed that direction after
+                        // it. Nothing on this connection says any more
+                        // whether it is still there, so the watch stops and
+                        // the loss is learned at the next open
+                        // (`open_transfer`).
+                        Ok(_) if dialling => return,
                         _ => break,
                     },
                     () = closing.wait() => return,
@@ -807,10 +826,10 @@ pub(crate) struct Grouped<S: Stream> {
     /// [0012 §4.1].
     control_send: StdMutex<Option<S::Writer>>,
     control_recv: StdMutex<Option<S::Reader>>,
-    /// The dialling side's control write half after its HELLO, which stays
-    /// open for as long as the link does. The accepting side reads the other
-    /// end of it, and its end is how a peer that exited without a word is
-    /// noticed: a local transport has no keep-alive and no idle timeout to
+    /// This side's control write half after its HELLO, which stays open for
+    /// as long as the link does, on both sides. The other side reads the
+    /// other end of it, and its end is how a peer that exited without a word
+    /// is noticed: a local transport has no keep-alive and no idle timeout to
     /// learn it from.
     control_hold: Arc<StdMutex<Option<S::Writer>>>,
     /// Transfer connections the peer opened, for the accepting side.
@@ -837,6 +856,8 @@ pub(crate) struct Grouped<S: Stream> {
     slots: Arc<Semaphore>,
     max_parked: usize,
     closing: Arc<Closing<S>>,
+    /// Runs the watch over the peer's control connection (`ControlWatch`).
+    exec: Exec,
     id: usize,
 }
 
@@ -876,6 +897,7 @@ impl<S: Stream> Grouped<S> {
         peer: Option<S::Principal>,
         slots: Arc<Semaphore>,
         max_parked: usize,
+        exec: Exec,
     ) -> Grouped<S> {
         let (recv, send) = control.split();
         let (parked_tx, parked_rx) = mpsc::unbounded_channel();
@@ -894,6 +916,7 @@ impl<S: Stream> Grouped<S> {
             slots,
             max_parked,
             closing,
+            exec,
             id: crate::transport::next_serial(),
         }
     }
@@ -985,16 +1008,14 @@ impl<S: Stream> Grouped<S> {
     /// Hands out the control connection's write half, once.
     ///
     /// This is the one stream each side has toward the other without dialling
-    /// anything, and both sides spend it on HELLO ([0012 §4.1]). The
-    /// dialling side's does not end with it: that half is kept open for the
-    /// life of the link, because the accepting side watches the other end.
+    /// anything, and both sides spend it on HELLO ([0012 §4.1]). It does not
+    /// end with it: that half is kept open for the life of the link, on both
+    /// sides, because each side watches the other end.
     pub(crate) fn open_control(&self) -> Result<LocalSend<S>, Error> {
         match self.take_control_send() {
             Some(send) => {
                 let mut send = LocalSend::new(send, None);
-                if matches!(self.side, Side::Dial { .. }) {
-                    send.keep = Some(Arc::clone(&self.control_hold));
-                }
+                send.keep = Some(Arc::clone(&self.control_hold));
                 Ok(send)
             }
             None => Err(Error::Transport("control stream already used".into())),
@@ -1024,11 +1045,11 @@ impl<S: Stream> Grouped<S> {
         let mut stream = match S::connect(endpoint).await {
             Ok(stream) => stream,
             // Nobody answers on the address any more: the peer is gone, and
-            // the group with it. Learned here, at the next open, because a
-            // local transport has no idle timeout and carries nothing on the
-            // control connection after the HELLOs to learn it from earlier
-            // (`docs/PATTERNS.md` §1.10). Marking the link closed is what
-            // lets a redial start [0031 §4.10].
+            // the group with it. The control watch usually learns this first.
+            // This is the path for a server that ends its control stream
+            // after its HELLO (see `ControlWatch`), and for an open that raced
+            // the watch. Marking the link closed is what lets a redial start
+            // [0031 §4.10].
             Err(e @ Error::ConnectionLost(_)) => {
                 self.close(codes::SHUTDOWN, "nobody answers on the address");
                 return Err(e);
@@ -1056,21 +1077,21 @@ impl<S: Stream> Grouped<S> {
     /// the peer *opened* is not one of these - that is `accept_bi`, and it
     /// is dispatched by path too [0012 §4.3].
     ///
-    /// On the accepting side the control read half is handed to a watch when
-    /// the HELLO has been read from it: the peer keeps its end open for as
-    /// long as it lives, so that end going away is how a peer that left
-    /// without a word is noticed, and the link closes with it. Nothing else
-    /// would: a local transport has no keep-alive and no idle timeout, and
-    /// the control connection carries nothing after the HELLOs.
+    /// On both sides the control read half is handed to a watch when the
+    /// HELLO has been read from it: the peer keeps its end open for as long
+    /// as it lives, so that end going away is how a peer that left without a
+    /// word is noticed, a server that exited or restarted included, and the
+    /// link closes with it. Nothing else would: a local transport has no
+    /// keep-alive and no idle timeout, and the control connection carries
+    /// nothing after the HELLOs.
     pub(crate) async fn accept_uni(&self) -> Result<LocalRecv<S>, Error> {
         if let Some(recv) = self.control_recv.lock().expect("poisoned").take() {
             let mut recv = LocalRecv::new(recv, None);
-            if let Side::Accept { exec, .. } = &self.side {
-                recv.watch = Some(ControlWatch {
-                    closing: Arc::clone(&self.closing),
-                    exec: exec.clone(),
-                });
-            }
+            recv.watch = Some(ControlWatch {
+                closing: Arc::clone(&self.closing),
+                exec: self.exec.clone(),
+                dialling: matches!(self.side, Side::Dial { .. }),
+            });
             return Ok(recv);
         }
         let mut parked = self.parked_rx.lock().await;
@@ -1214,8 +1235,8 @@ pub(crate) struct LocalSend<S: Stream> {
     io: Option<S::Writer>,
     /// The connection's slot and place, shared with its other half.
     claims: Claims,
-    /// Set on the dialling side's control stream: where its half goes when
-    /// the HELLO is done, instead of being ended and closed.
+    /// Set on either side's control stream: where its half goes when the
+    /// HELLO is done, instead of being ended and closed.
     keep: Option<Arc<StdMutex<Option<S::Writer>>>>,
 }
 
@@ -1252,9 +1273,9 @@ impl<S: Stream> LocalSend<S> {
     ///
     /// The control stream's is the exception. Its HELLO is a whole frame and
     /// the reader needs nothing after it, so the half is parked in the link
-    /// instead of ended: closing it would be the peer's end of the control
-    /// connection going away, which is what the accepting side reads as the
-    /// peer having left.
+    /// instead of ended: closing it would be this side's end of the control
+    /// connection going away, which is what the other side reads as this
+    /// side having left.
     pub(crate) fn finish(&mut self) -> Result<(), Error> {
         match self.io.take() {
             Some(io) => {
@@ -1312,7 +1333,7 @@ pub(crate) struct LocalRecv<S: Stream> {
     /// The first byte of a parked connection, read by
     /// [`LocalRecv::opened`] and handed out by the next read.
     first: Option<u8>,
-    /// Set on the accepting side's control read half: what it is handed to
+    /// Set on the control read half, on both sides: what it is handed to
     /// when it is dropped, instead of being refused.
     watch: Option<ControlWatch<S>>,
 }
@@ -1642,5 +1663,53 @@ mod tests {
         );
         drop(transfer);
         assert_eq!(live.available_permits(), LIVE_CAP, "and gone once it ends");
+    }
+
+    /// A server from before both ends kept their control write half ends
+    /// its control stream with a FIN after its HELLO and closes that
+    /// direction, so its control connection says nothing more about whether
+    /// it is still there. A dialler that took that FIN for the server's
+    /// departure would close every link to such a server right after its
+    /// HELLO and redial it for ever; it stops watching instead, and the
+    /// link stays open.
+    #[tokio::test(start_paused = true)]
+    async fn a_dialler_keeps_its_link_to_a_server_that_ends_its_control_stream() {
+        let (accept, mut accepted) = mpsc::unbounded_channel();
+        let (link, server) = tokio::join!(
+            dial::<Mem>(
+                MemEndpoint { accept },
+                8,
+                8,
+                Exec::current().expect("a tokio runtime"),
+            ),
+            async {
+                let mut server = accepted.recv().await.expect("the control connection");
+                let mut kind = [0u8; 1];
+                server.read_exact(&mut kind).await.expect("the kind");
+                assert_eq!(kind[0], KIND_CONTROL);
+                server
+                    .write_all(&[7u8; TOKEN_LEN])
+                    .await
+                    .expect("the token");
+                server
+            },
+        );
+        let link = link.expect("dialled");
+        // The old server's HELLO stream: a payload, then the FIN.
+        let (server_recv, mut server_send) = server.split();
+        server_send.write_all(b"hello").await.expect("the HELLO");
+        Mem::finish(server_send, Claims::default());
+        // What the connection driver does with it: read to the end and drop,
+        // which hands the read half to the watch.
+        let mut control = link.accept_uni().await.expect("the control stream");
+        let mut buf = [0u8; 16];
+        while control.read(&mut buf).await.expect("read").is_some() {}
+        drop(control);
+        drop(server_recv);
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        assert!(
+            link.close_reason().is_none(),
+            "a FIN on the control stream is not the server's departure"
+        );
     }
 }
