@@ -25,6 +25,6 @@ pub use addr::{
 };
 pub use error::{Error, ErrorCode, LossCause, Result, StopReason};
 pub use host::{HostKey, host_key};
-pub use identity::{Fingerprint, LocalPrincipal, PeerIdentity, WindowsPrincipal};
+pub use identity::{Fingerprint, LocalClients, LocalPrincipal, PeerIdentity, WindowsPrincipal};
 pub use limits::{Congestion, DEFAULT_DATAGRAM_RECEIVE_BYTES, Limits};
 pub use trace::{TraceContext, TraceError};

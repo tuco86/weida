@@ -498,6 +498,23 @@
 #define WEIDA_IDENTITY_EVENT_MISSED 6
 
 /**
+ * `LocalClients::Owner`: the account this process runs as (and SYSTEM).
+ */
+#define WEIDA_LOCAL_CLIENTS_OWNER 0
+
+/**
+ * `LocalClients::AllAccounts`: every local account; mode 0666, or the
+ * pipe's `AU` ACE, which never grants creating an instance.
+ */
+#define WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS 1
+
+/**
+ * `LocalClients::Group`: the members of the group `group` names; mode
+ * 0660 and the socket's group, or an ACE for the group's SID.
+ */
+#define WEIDA_LOCAL_CLIENTS_GROUP 2
+
+/**
  * `Incoming::Stream`.
  */
 #define WEIDA_INCOMING_STREAM 0
@@ -3993,6 +4010,29 @@ int weida_listener_bind_inproc(const weida_listener *l, const char *bus, weida_l
 int weida_listener_bind_unix(const weida_listener *l, const char *path, weida_unix_binding **out);
 
 /**
+ * Serves the listener's endpoints on the `AF_UNIX` socket `path` for the
+ * clients `clients` names (`Listener::bind_unix_with`), otherwise as
+ * `weida_listener_bind_unix`. `clients` is a `WEIDA_LOCAL_CLIENTS_*`
+ * constant: `OWNER` gives the socket mode 0600, `ALL_ACCOUNTS` 0666, and
+ * `GROUP` 0660 and the group `group` names, of which the process must be
+ * a member, or root. Fails with `-WEIDA_EINVAL` for an unknown `clients`
+ * or a `group` that does not match it, `-WEIDA_EIO` for a group that does
+ * not exist or that the process may not give the socket, and otherwise as
+ * `weida_listener_bind_unix`.
+ *
+ * # Safety
+ *
+ * `l` is NULL or a live listener; `path` is NULL or a NUL-terminated
+ * string; `group` is NULL or a NUL-terminated string; `out` is NULL or
+ * writable. Release the result with `weida_unix_binding_drop`.
+ */
+int weida_listener_bind_unix_with(const weida_listener *l,
+                                  const char *path,
+                                  int clients,
+                                  const char *group,
+                                  weida_unix_binding **out);
+
+/**
  * Binds the Windows named pipe `\\.\pipe\<name>` owner-only and
  * local-only, only if the name does not exist yet, and serves the
  * listener's endpoints on it (`Listener::bind_pipe`): a requester reaches
@@ -4007,6 +4047,30 @@ int weida_listener_bind_unix(const weida_listener *l, const char *path, weida_un
  * `weida_pipe_binding_drop`.
  */
 int weida_listener_bind_pipe(const weida_listener *l, const char *name, weida_pipe_binding **out);
+
+/**
+ * Binds the Windows named pipe `\\.\pipe\<name>` for the clients `clients`
+ * names (`Listener::bind_pipe_with`), otherwise as
+ * `weida_listener_bind_pipe`. `clients` is a `WEIDA_LOCAL_CLIENTS_*`
+ * constant: `OWNER` grants SYSTEM and this account, `ALL_ACCOUNTS` also
+ * every authenticated account, and `GROUP` the members of the group
+ * `group` names (a name, or a SID string `S-1-...`); other accounts may
+ * connect, read and write, never create an instance of the name. Fails
+ * with `-WEIDA_EINVAL` for an unknown `clients` or a `group` that does not
+ * match it, `-WEIDA_EIO` for a group that does not exist, and otherwise as
+ * `weida_listener_bind_pipe`.
+ *
+ * # Safety
+ *
+ * `l` is NULL or a live listener; `name` is NULL or a NUL-terminated
+ * string; `group` is NULL or a NUL-terminated string; `out` is NULL or
+ * writable. Release the result with `weida_pipe_binding_drop`.
+ */
+int weida_listener_bind_pipe_with(const weida_listener *l,
+                                  const char *name,
+                                  int clients,
+                                  const char *group,
+                                  weida_pipe_binding **out);
 
 /**
  * Registers a replier at the endpoint path `path` (`Listener::replier`).

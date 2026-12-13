@@ -118,6 +118,32 @@ async fn a_stale_socket_file_does_not_stop_the_next_bind() {
     assert_eq!(mode, 0o600, "the socket mode is set, not inherited");
     runtime.shutdown().await;
 }
+/// Claim: a socket bound for every local account has mode `0666`, set
+/// explicitly, where the owner-only form gives `0600`.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_unix_socket_for_all_accounts_is_0666() {
+    use std::os::unix::fs::PermissionsExt;
+    let runtime = weida::Runtime::new(weida::RuntimeConfig::default()).expect("runtime");
+    let listener = runtime.listener();
+    let dir = std::env::temp_dir().join(format!("weida-all-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("socket directory");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+        .expect("private socket directory");
+    let path = dir.join("s");
+
+    let binding = listener
+        .bind_unix_with(&path, &weida::LocalClients::AllAccounts)
+        .expect("bind for every account");
+    let mode = std::fs::metadata(&path)
+        .expect("bound socket")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o666, "mode {mode:o}");
+    drop(binding);
+    runtime.shutdown().await;
+}
 /// The named pipe runs the same three bodies.
 #[cfg(windows)]
 #[tokio::test]
@@ -173,6 +199,70 @@ async fn a_pipe_peer_presents_the_principal_the_kernel_proved() {
         "the pipe reports the client's pid; an observation, never authorized on"
     );
     within(transfer.collect(64)).await.expect("collect");
+    client.shutdown().await;
+    h.shutdown().await;
+}
+/// Claim: a pipe open to every authenticated account serves this account
+/// too, whose client opens it with the narrower client access, and the peer
+/// the request presents is still the client token's SID.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_pipe_open_to_all_accounts_serves_a_request_of_this_account() {
+    let h = Harness::start(Transport::Pipe).await;
+    let name = format!("weida-test-{}-all", std::process::id());
+    let _binding = h
+        .listener
+        .bind_pipe_with(&name, &weida::LocalClients::AllAccounts)
+        .expect("bind a pipe for every account");
+    let replier = h.listener.replier("/transform").expect("replier");
+    let handler = tokio::spawn(async move {
+        let mut request = replier.accept().await.expect("accept");
+        let peer = request.meta().peer.clone();
+        let mut body = request.take_body();
+        let mut reply = request.reply(TransferMeta::default()).await.expect("reply");
+        let payload = body.read_capped(64 * 1024).await.expect("read");
+        reply
+            .write_all(&payload.to_ascii_uppercase())
+            .await
+            .expect("write");
+        reply.finish().expect("finish");
+        peer
+    });
+
+    let client = h.client();
+    let requester = client.requester(h.trust());
+    within(requester.connect(&format!("weida+pipe://{name}/transform")))
+        .await
+        .expect("connect");
+    let (mut request, reply) = within(requester.open(TransferMeta::default()))
+        .await
+        .expect("open");
+    within(request.write_all(b"hello weida"))
+        .await
+        .expect("write");
+    request.finish().expect("finish");
+    let body = within(
+        within(reply.recv())
+            .await
+            .expect("reply")
+            .collect(64 * 1024),
+    )
+    .await
+    .expect("collect");
+    assert_eq!(body, b"HELLO WEIDA".to_vec());
+
+    let peer = within(handler).await.expect("handler");
+    match peer {
+        Some(weida::PeerIdentity::Windows(principal)) => {
+            assert!(
+                principal.sid.starts_with("S-1-"),
+                "a SID in its string form: {}",
+                principal.sid
+            );
+            assert_eq!(principal.pid, Some(std::process::id()));
+        }
+        other => panic!("an account, not {other:?}"),
+    }
     client.shutdown().await;
     h.shutdown().await;
 }

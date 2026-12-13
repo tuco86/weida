@@ -661,9 +661,11 @@ background-shutdown discipline; `CloseBudget`, a finite budget the phases of one
 share; `NameRegistry<T>`, an in-process namespace of bound names under a byte budget,
 generic over what a bound name hands its acceptor; on unix `BoundUnixSocket`, which
 carries the `AF_UNIX` bind hygiene of [0010](decisions/0010-local-transport.md) §4.5
-(`sun_path` budget, socket-type check, unlink-then-bind, explicit `0600`, node removed on
-drop), plus `peer_credentials`; and on Windows `BoundPipe`, which creates the instances of
-a named pipe with an owner-only DACL, `PIPE_REJECT_REMOTE_CLIENTS` and the first-instance
+(`sun_path` budget, socket-type check, unlink-then-bind, explicit mode, `0600` or what
+`LocalClients` names, set before the node is visible, node removed on drop), plus
+`peer_credentials`; and on Windows `BoundPipe`, which creates the instances of a named pipe
+with a DACL for `LocalClients` (other accounts get read and write, never
+`FILE_CREATE_PIPE_INSTANCE`), `PIPE_REJECT_REMOTE_CLIENTS` and the first-instance
 flag, `connect_pipe`, which waits out `ERROR_PIPE_BUSY` on the runtime's timer for as long as
 it lasts (backpressure, ended by the caller's own deadline), and `client_principal` /
 `server_principal`. Dependencies: `weida-core` for one error vocabulary, `tokio`, and on
@@ -676,7 +678,7 @@ named pipe cannot be made private, and its peer cannot be identified, without fo
 `std` and `tokio` do not expose: a security descriptor on `CreateNamedPipe`,
 `ImpersonateNamedPipeClient` followed by a read of the impersonation token's user SID, the
 pipe object's owner SID, and the two process ids. This crate is those four things behind a
-safe surface — `OwnerOnlyDacl`, `create_instance`, `open_client`, `client_peer`,
+safe surface — `PipeDacl`, `create_instance`, `open_client`, `client_peer`,
 `server_peer` — and nothing else: no protocol, no address form, no peer type. Every `unsafe`
 block wraps one Win32 call and states what it relies on; `unsafe_op_in_unsafe_fn` is
 forbidden so none can hide inside an `unsafe fn`. The rule that unsafe code lives in a
@@ -1363,9 +1365,12 @@ impl Listener {
     // credentials, bus name ≤ 256 B and unique in the process [0010 §4.1, §4.8].
     pub fn bind_inproc(&self, bus: &str) -> Result<LocalBinding, Error>;
     // AF_UNIX, Unix only: SOCK_STREAM on a path the caller's directory protects,
-    // mode 0600 set explicitly, unlink-then-bind [0010 §4.5, 0012 §4.1].
+    // mode 0600, or what `LocalClients` names, set explicitly, unlink-then-bind
+    // [0010 §4.5, 0012 §4.1].
     #[cfg(unix)]
     pub fn bind_unix(&self, path: impl AsRef<Path>) -> Result<UnixBinding, Error>;
+    #[cfg(unix)]
+    pub fn bind_unix_with(&self, path: impl AsRef<Path>, clients: &LocalClients) -> Result<UnixBinding, Error>;
     pub fn replier(&self, path: &str) -> Result<Replier, Error>;   // Error::InvalidEndpointPath / AlreadyRegistered
     pub fn puller(&self, path: &str) -> Result<Puller, Error>;     // same path-uniqueness rule
     pub fn publisher(&self, path: &str) -> Result<Publisher, Error>;

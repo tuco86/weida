@@ -356,9 +356,19 @@ typedef struct {
     int (*weida_listener_bind_unix)(const weida_listener *l,
                                     const char *path,
                                     weida_unix_binding **out);
+    int (*weida_listener_bind_unix_with)(const weida_listener *l,
+                                         const char *path,
+                                         int clients,
+                                         const char *group,
+                                         weida_unix_binding **out);
     int (*weida_listener_bind_pipe)(const weida_listener *l,
                                     const char *name,
                                     weida_pipe_binding **out);
+    int (*weida_listener_bind_pipe_with)(const weida_listener *l,
+                                         const char *name,
+                                         int clients,
+                                         const char *group,
+                                         weida_pipe_binding **out);
     int (*weida_listener_replier)(const weida_listener *l, const char *path, weida_replier **out);
     void (*weida_listener_drop)(weida_listener *l);
     const char *(*weida_binding_local_addr)(const weida_binding *b, size_t *len_out);
@@ -1532,7 +1542,9 @@ WEIDA_DYN_LOCAL const char *weida_dyn_version(void);
 #define weida_listener_bind_relay_op_drop (weida_dyn.weida_listener_bind_relay_op_drop)
 #define weida_listener_bind_inproc (weida_dyn.weida_listener_bind_inproc)
 #define weida_listener_bind_unix (weida_dyn.weida_listener_bind_unix)
+#define weida_listener_bind_unix_with (weida_dyn.weida_listener_bind_unix_with)
 #define weida_listener_bind_pipe (weida_dyn.weida_listener_bind_pipe)
+#define weida_listener_bind_pipe_with (weida_dyn.weida_listener_bind_pipe_with)
 #define weida_listener_replier (weida_dyn.weida_listener_replier)
 #define weida_listener_drop (weida_dyn.weida_listener_drop)
 #define weida_binding_local_addr (weida_dyn.weida_binding_local_addr)

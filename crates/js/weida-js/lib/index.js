@@ -1031,11 +1031,38 @@ export class Listener extends Handle {
     return adopt(UnixBinding, native.listenerBindUnix(this[HANDLE], path));
   }
 
+  /** `bindUnix` for the clients `clients` names, a `WEIDA_LOCAL_CLIENTS_*`
+   * name: `_OWNER` gives the socket mode 0600, `_ALL_ACCOUNTS` 0666, and
+   * `_GROUP` 0660 and the group `group` names, of which the process must be a
+   * member, or root. `group` is given exactly with `_GROUP` (else
+   * WEIDA_EINVAL); a group that does not exist, or that the process may not
+   * give the socket, throws WEIDA_EIO. Throws WEIDA_EUNSUPPORTED on Windows. */
+  bindUnixWith(path, clients, group = null) {
+    return adopt(
+      UnixBinding,
+      native.listenerBindUnixWith(this[HANDLE], path, constant("WEIDA_LOCAL_CLIENTS_", clients), group),
+    );
+  }
+
   /** Serves this listener's endpoints on the named pipe `\\.\pipe\<name>`,
    * owner-only and local-only, reached at `weida+pipe://<name>/<endpoint>`.
    * Throws WEIDA_EUNSUPPORTED off Windows. */
   bindPipe(name) {
     return adopt(PipeBinding, native.listenerBindPipe(this[HANDLE], name));
+  }
+
+  /** `bindPipe` for the clients `clients` names, a `WEIDA_LOCAL_CLIENTS_*`
+   * name: `_OWNER` grants SYSTEM and this account, `_ALL_ACCOUNTS` also every
+   * authenticated account, and `_GROUP` the members of the group `group`
+   * names (a name, or a SID string `S-1-...`); other accounts may connect,
+   * read and write, never create an instance of the name. `group` is given
+   * exactly with `_GROUP` (else WEIDA_EINVAL); a group that does not exist
+   * throws WEIDA_EIO. Throws WEIDA_EUNSUPPORTED off Windows. */
+  bindPipeWith(name, clients, group = null) {
+    return adopt(
+      PipeBinding,
+      native.listenerBindPipeWith(this[HANDLE], name, constant("WEIDA_LOCAL_CLIENTS_", clients), group),
+    );
   }
 
   /** The replier serving `path` on every binding of this listener. */

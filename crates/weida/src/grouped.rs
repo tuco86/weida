@@ -493,7 +493,12 @@ pub(crate) async fn read_accepted<S: Stream>(mut stream: S) -> Result<Accepted<S
     stream.read_exact(&mut kind).await.map_err(Error::Io)?;
     // After the first byte, on purpose: a pipe's client is identified
     // through what it wrote.
-    let principal = stream.principal()?;
+    let principal = stream.principal().inspect_err(|e| {
+        tracing::warn!(
+            error = %e,
+            "the kernel did not say who a local peer is; its connection is closed"
+        );
+    })?;
     match kind[0] {
         KIND_CONTROL => Ok(Accepted::Control(stream, principal)),
         KIND_TRANSFER | KIND_REVERSE => {

@@ -10,7 +10,7 @@ from typing import Callable, Iterator, Optional, Tuple, Union
 from weida import _resolver
 from weida._blob import _U32_MAX, Bits, Blob, PieceList, _bounded, _FetchOptions
 from weida._crypto import path as _fspath
-from weida._enums import Acknowledgement, Ask, ErrorCode, IncomingKind, ReceivedKind, ReportMode
+from weida._enums import Acknowledgement, Ask, ErrorCode, IncomingKind, LocalClients, ReceivedKind, ReportMode
 from weida._errors import check
 from weida._native import ffi, lib
 from weida._stats import ConnectionStats, PathStats, PeerEvent, _take_connection_stats, _take_path_stats
@@ -34,6 +34,7 @@ from weida._values import (
     _Handle,
     _JoinTerms,
     _SegmentTerms,
+    _c_string,
     _count,
     _cursor_level,
     _enum,
@@ -319,6 +320,21 @@ class Listener(_Handle):
         check(held(lib.weida_listener_bind_unix, self, _fspath(path), out))
         return UnixBinding(out[0], lib.weida_unix_binding_drop, self)
 
+    def bind_unix_with(self, path, clients: LocalClients, group: Optional[str] = None) -> "UnixBinding":
+        """`bind_unix`, for the clients `clients` names: `LocalClients.OWNER`
+        gives the socket mode 0600, `ALL_ACCOUNTS` 0666, and `GROUP` 0660 and
+        the group `group` names, of which the process must be a member, or
+        root. Raises `TypeError` for a `clients` that is no
+        `weida.LocalClients`, `InvalidArgument` for a `group` given with a
+        value other than `GROUP` or missing with it, `Io` for a group that
+        does not exist or that the process may not give the socket, and
+        otherwise what `bind_unix` raises."""
+        value = _enum(LocalClients)("clients", clients)
+        g = ffi.NULL if group is None else _c_string("group", group)
+        out = ffi.new("weida_unix_binding **")
+        check(held(lib.weida_listener_bind_unix_with, self, _fspath(path), value, g, out))
+        return UnixBinding(out[0], lib.weida_unix_binding_drop, self)
+
     def bind_pipe(self, name: str) -> "PipeBinding":
         r"""Binds the named pipe `\\.\pipe\<name>` owner-only and local-only,
         only if the name does not exist yet, and serves the listener's
@@ -327,6 +343,22 @@ class Listener(_Handle):
         and `Unsupported` off Windows."""
         out = ffi.new("weida_pipe_binding **")
         check(held(lib.weida_listener_bind_pipe, self, name.encode(), out))
+        return PipeBinding(out[0], lib.weida_pipe_binding_drop, self)
+
+    def bind_pipe_with(self, name: str, clients: LocalClients, group: Optional[str] = None) -> "PipeBinding":
+        r"""`bind_pipe`, for the clients `clients` names: `LocalClients.OWNER`
+        grants SYSTEM and this account, `ALL_ACCOUNTS` also every
+        authenticated account, and `GROUP` the members of the group `group`
+        names (a name, or a SID string `S-1-...`); other accounts may connect,
+        read and write, never create an instance of the name. Raises
+        `TypeError` for a `clients` that is no `weida.LocalClients`,
+        `InvalidArgument` for a `group` given with a value other than `GROUP`
+        or missing with it, `Io` for a group that does not exist, and
+        otherwise what `bind_pipe` raises."""
+        value = _enum(LocalClients)("clients", clients)
+        g = ffi.NULL if group is None else _c_string("group", group)
+        out = ffi.new("weida_pipe_binding **")
+        check(held(lib.weida_listener_bind_pipe_with, self, name.encode(), value, g, out))
         return PipeBinding(out[0], lib.weida_pipe_binding_drop, self)
 
     def replier(self, path: str) -> "Replier":

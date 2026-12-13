@@ -190,6 +190,12 @@
 
 #define WEIDA_IDENTITY_EVENT_MISSED 6
 
+#define WEIDA_LOCAL_CLIENTS_OWNER 0
+
+#define WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS 1
+
+#define WEIDA_LOCAL_CLIENTS_GROUP 2
+
 #define WEIDA_INCOMING_STREAM 0
 
 #define WEIDA_INCOMING_EXCHANGE 1
@@ -1048,7 +1054,19 @@ int weida_listener_bind_inproc(const weida_listener *l, const char *bus, weida_l
 
 int weida_listener_bind_unix(const weida_listener *l, const char *path, weida_unix_binding **out);
 
+int weida_listener_bind_unix_with(const weida_listener *l,
+                                  const char *path,
+                                  int clients,
+                                  const char *group,
+                                  weida_unix_binding **out);
+
 int weida_listener_bind_pipe(const weida_listener *l, const char *name, weida_pipe_binding **out);
+
+int weida_listener_bind_pipe_with(const weida_listener *l,
+                                  const char *name,
+                                  int clients,
+                                  const char *group,
+                                  weida_pipe_binding **out);
 
 int weida_listener_replier(const weida_listener *l, const char *path, weida_replier **out);
 

@@ -46,7 +46,7 @@ unit tests in `crates/weida-c/src/`.
 | `Listener::bind_inproc` | `weida_listener_bind_inproc` | present; `abi::a_streamed_round_trip_over_inproc` |
 | `Listener::replier` | `weida_listener_replier` | present; every `abi::` test |
 | `Listener::bind_quic_socket` | `weida_listener_bind_quic_socket` (op; takes ownership of the descriptor) | present; `abi::a_hand_over_keeps_a_requesters_connection` (*binding lifecycle*) |
-| `Listener::bind_unix`, `bind_pipe` | `weida_listener_bind_unix`, `weida_listener_bind_pipe` (plain functions, R3; `-WEIDA_EUNSUPPORTED` on the other platform) | present; `abi::a_round_trip_over_unix_names_the_clients_uid`, `abi::a_round_trip_over_a_pipe_names_the_clients_sid` (*local transports*) |
+| `Listener::bind_unix`, `bind_unix_with`, `bind_pipe`, `bind_pipe_with` (`LocalClients`) | `weida_listener_bind_unix`, `weida_listener_bind_unix_with`, `weida_listener_bind_pipe`, `weida_listener_bind_pipe_with` (plain functions, R3; `LocalClients` as a `WEIDA_LOCAL_CLIENTS_*` constant and a `group` string; `-WEIDA_EUNSUPPORTED` on the other platform) | present; `abi::a_round_trip_over_unix_names_the_clients_uid`, `abi::a_round_trip_over_a_pipe_names_the_clients_sid`, `abi::local_binds_take_only_their_clients` (*local transports*) |
 | `Listener::bind_relay` | `weida_listener_bind_relay` (op; its wait yields a relayed `weida_binding`). Dialling a `weida+relay://` URL needs nothing more: the ABI passes URL text | present; `abi::a_dial_only_replier_answers_through_a_relay` (*binding lifecycle*) |
 | `Listener::relay`, `Relay::accept` | `weida_listener_relay`, `weida_relay_accept` (try, R3a) | present; `abi::a_dial_only_replier_answers_through_a_relay` (*binding lifecycle*) |
 | `RelayRequest::peer`, `target` | `weida_relay_request_peer_fingerprint`, `_target` (`sha256:` text) | present; `abi::a_dial_only_replier_answers_through_a_relay` (*binding lifecycle*) |
@@ -393,9 +393,12 @@ way a foreign caller calls it:
 - `weida_binding_drop` releases the handle. As a dropped Rust `Binding` does, a relayed binding
   ends with it: its registration at the relay ends without waiting for its connections. Any
   other binding serves on until `weida_binding_close`, a hand-over or the runtime's shutdown.
-- `bind_unix` exists in Rust only on Unix and `bind_pipe` only on Windows. The ABI exports both
-  everywhere and the other platform's returns `-WEIDA_EUNSUPPORTED`, so one `weida.h` serves
-  every platform.
+- `bind_unix` and `bind_unix_with` exist in Rust only on Unix, `bind_pipe` and `bind_pipe_with`
+  only on Windows. The ABI exports all four everywhere and the other platform's returns
+  `-WEIDA_EUNSUPPORTED`, so one `weida.h` serves every platform.
+- `LocalClients` is a `WEIDA_LOCAL_CLIENTS_*` constant and, for `WEIDA_LOCAL_CLIENTS_GROUP`
+  only, a `group` string: a group given with another constant, or missing with it, is
+  `-WEIDA_EINVAL` on every platform.
 - A socket path is UTF-8 text (R7); a path that is not UTF-8 cannot be bound through the ABI.
 - `LocalPrincipal` and `WindowsPrincipal` are read through four getters on the metadata
   (`weida_incoming_meta_peer_uid`, `_peer_gid`, `_peer_pid`, `_peer_sid`), not as values.

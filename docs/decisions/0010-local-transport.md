@@ -167,7 +167,9 @@ rejected.
 
    - **Linux: `AF_UNIX` `SOCK_STREAM` on a filesystem path**, created in a directory whose
      ownership and permissions prevent endpoint substitution, with the mode set explicitly
-     rather than inherited from `umask`, and unlink-then-bind at startup [ipc §1.2]. The path
+     (owner-only by default; for a service that serves other accounts, every account or one
+     group, chosen at bind and set before the node is visible) rather than inherited from
+     `umask`, and unlink-then-bind at startup [ipc §1.2]. The path
      budget is **107 bytes** and is validated before bind [ipc §1.1]. `SOCK_SEQPACKET` is
      rejected: it buys framing weida does not need under §4.2, and Tokio has no type for it
      [ipc §10]. The abstract namespace is rejected as a default because it has "no permissions
@@ -178,7 +180,11 @@ rejected.
      opaque, and its value — launchd-supervised start and restart [ipc §2.4] — is a deployment
      property an application can have without weida speaking XPC.
    - **Windows: named pipes in message mode**, with an explicit DACL (the default grants
-     "read access to Everyone and the anonymous account" [ipc §3.2]),
+     "read access to Everyone and the anonymous account" [ipc §3.2]; owner-only by default,
+     or, for a service that serves other accounts, owner-only plus an ACE for every
+     authenticated account (`AU`) or one group's SID granting
+     `FILE_GENERIC_READ | FILE_WRITE_DATA`, which lets a client connect but never create an
+     instance of the name, the identity still being the client token's SID),
      `PIPE_REJECT_REMOTE_CLIENTS` always set [ipc §3.1], and both accept-loop races handled —
      `ERROR_PIPE_CONNECTED` treated as success and `ERROR_PIPE_BUSY` retried after
      `WaitNamedPipe` [ipc §3.1]. Windows `AF_UNIX` is rejected: neither `std` nor Tokio

@@ -1649,6 +1649,27 @@ static napi_value listener_bind_unix(napi_env env, napi_callback_info info) {
     return rc < 0 ? throw_rc(env, rc) : wrap(env, out, drop_unix_binding);
 }
 
+static napi_value listener_bind_unix_with(napi_env env, napi_callback_info info) {
+    ARGS(4);
+    const weida_listener *l = live(env, argv[0], drop_listener);
+    int32_t clients;
+    if (!l || !get_i32(env, argv[2], &clients))
+        return NULL;
+    char *path = get_string(env, argv[1]);
+    if (!path)
+        return NULL;
+    char *group = NULL;
+    if (!get_optional_string(env, argv[3], &group)) {
+        free(path);
+        return NULL;
+    }
+    weida_unix_binding *out = NULL;
+    int rc = weida_listener_bind_unix_with(l, path, clients, group, &out);
+    free(path);
+    free(group);
+    return rc < 0 ? throw_rc(env, rc) : wrap(env, out, drop_unix_binding);
+}
+
 static napi_value listener_bind_pipe(napi_env env, napi_callback_info info) {
     ARGS(2);
     const weida_listener *l = live(env, argv[0], drop_listener);
@@ -1660,6 +1681,27 @@ static napi_value listener_bind_pipe(napi_env env, napi_callback_info info) {
     weida_pipe_binding *out = NULL;
     int rc = weida_listener_bind_pipe(l, name, &out);
     free(name);
+    return rc < 0 ? throw_rc(env, rc) : wrap(env, out, drop_pipe_binding);
+}
+
+static napi_value listener_bind_pipe_with(napi_env env, napi_callback_info info) {
+    ARGS(4);
+    const weida_listener *l = live(env, argv[0], drop_listener);
+    int32_t clients;
+    if (!l || !get_i32(env, argv[2], &clients))
+        return NULL;
+    char *name = get_string(env, argv[1]);
+    if (!name)
+        return NULL;
+    char *group = NULL;
+    if (!get_optional_string(env, argv[3], &group)) {
+        free(name);
+        return NULL;
+    }
+    weida_pipe_binding *out = NULL;
+    int rc = weida_listener_bind_pipe_with(l, name, clients, group, &out);
+    free(name);
+    free(group);
     return rc < 0 ? throw_rc(env, rc) : wrap(env, out, drop_pipe_binding);
 }
 
@@ -4557,6 +4599,9 @@ static napi_value constants(napi_env env) {
     CONSTANT(MAX_PENDING_SESSIONS)
     CONSTANT(SEED_STALL_MS)
     CONSTANT(MIN_RATE)
+    CONSTANT(LOCAL_CLIENTS_OWNER)
+    CONSTANT(LOCAL_CLIENTS_ALL_ACCOUNTS)
+    CONSTANT(LOCAL_CLIENTS_GROUP)
 #undef CONSTANT
     if (napi_object_freeze(env, obj) != napi_ok)
         return throw_napi(env);
@@ -4724,7 +4769,9 @@ NAPI_MODULE_INIT() {
         FN("listenerRelay", listener_relay),
         FN("listenerBindInproc", listener_bind_inproc),
         FN("listenerBindUnix", listener_bind_unix),
+        FN("listenerBindUnixWith", listener_bind_unix_with),
         FN("listenerBindPipe", listener_bind_pipe),
+        FN("listenerBindPipeWith", listener_bind_pipe_with),
         FN("listenerReplier", listener_replier),
         FN("bindingLocalAddr", binding_local_addr),
         FN("bindingClose", binding_close),

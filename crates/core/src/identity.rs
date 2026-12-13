@@ -83,6 +83,33 @@ pub struct WindowsPrincipal {
     pub pid: Option<u32>,
 }
 
+/// Who may connect to a local binding (`weida+unix`, `weida+pipe`) besides
+/// the account the process runs as and, on Windows, `SYSTEM`, which always
+/// may.
+///
+/// It decides who reaches the socket or pipe at all. Every connection is
+/// still proved by the kernel ([`PeerIdentity::Local`],
+/// [`PeerIdentity::Windows`]), and that is what an application authorizes
+/// on ([decisions/0010](../../../docs/decisions/0010-local-transport.md)
+/// §4.5).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LocalClients {
+    /// Nobody else: socket mode `0600`; a pipe DACL of `SYSTEM` and the
+    /// owner.
+    #[default]
+    Owner,
+    /// Every local account: socket mode `0666`; on Windows every
+    /// authenticated account (`AU`), which may connect, read and write but
+    /// never create an instance of the pipe's name.
+    AllAccounts,
+    /// The members of one group. On unix the socket's group becomes it and
+    /// its mode `0660`; the process must be a member of the group or root.
+    /// On Windows an ACE for the group's SID with what `AllAccounts` grants.
+    /// A group name, or on Windows also a SID string `S-1-...`: the names of
+    /// Windows' built-in groups are localized, their SIDs are not.
+    Group(String),
+}
+
 /// Who the peer is, once it has been **proved**.
 ///
 /// Two kinds of proof, never a claim

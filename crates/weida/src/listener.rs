@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use quinn::VarInt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
-use weida_core::{EndpointAddr, Error, Fingerprint, Limits, RELAY_PATH, validate_endpoint_path};
+use weida_core::{
+    EndpointAddr, Error, Fingerprint, Limits, LocalClients, RELAY_PATH, validate_endpoint_path,
+};
 use weida_protocol::codes;
 use weida_protocol::header::GuaranteeSet;
 
@@ -544,7 +546,8 @@ impl Listener {
         })
     }
 
-    /// Binds this Listener's endpoints on an `AF_UNIX` socket.
+    /// Binds this Listener's endpoints on an `AF_UNIX` socket that only the
+    /// account this process runs as may connect to.
     ///
     /// `SOCK_STREAM` on a filesystem path, no TLS and no credentials of our
     /// own: the peer is proved by the kernel instead
@@ -563,12 +566,55 @@ impl Listener {
     /// [decision 0012](../../../docs/decisions/0012-local-connection-grouping.md):
     /// the first connection is the peer, further ones carry its group token
     /// and are admitted only if the kernel credentials match.
+    ///
+    /// This is the owner-only form of [`Listener::bind_unix_with`].
     #[cfg(unix)]
     pub fn bind_unix(&self, path: impl AsRef<std::path::Path>) -> Result<UnixBinding, Error> {
+        self.bind_unix_with(path, &LocalClients::Owner)
+    }
+
+    /// Binds this Listener's endpoints on an `AF_UNIX` socket that the
+    /// clients `clients` names may connect to.
+    ///
+    /// `SOCK_STREAM` on a filesystem path, no TLS and no credentials of our
+    /// own: the peer is proved by the kernel instead
+    /// ([decisions/0010](../../../docs/decisions/0010-local-transport.md)
+    /// §4.4, §4.5). A live listener on the path is refused
+    /// ([`ErrorKind::AddrInUse`](std::io::ErrorKind::AddrInUse)); a socket
+    /// file a crash left behind is replaced. The socket is bound in a private
+    /// `0700` directory next to `path`, given the mode `clients` names there
+    /// (`0600`, `0666`, or `0660` and the group) rather than inheriting
+    /// `umask`, and renamed into place, so it is never visible with another
+    /// mode. **The directory is still what makes that safe**: whoever can
+    /// write it can rename over the node afterwards
+    /// (`docs/research/ipc.md` §1.2, §7), so `path` MUST live in a directory
+    /// this process owns and no other user may write.
+    ///
+    /// [`LocalClients::AllAccounts`] is the service case, a root daemon
+    /// serving every user; every connection still presents its
+    /// [`PeerIdentity::Local`](crate::PeerIdentity::Local), and that is what
+    /// to authorize on. A [`LocalClients::Group`] that does not exist fails
+    /// with [`Error::Io`] ([`NotFound`](std::io::ErrorKind::NotFound)) before
+    /// anything is created; one the process cannot `chown` the socket to
+    /// (it is neither a member nor root) with [`Error::Io`]
+    /// ([`PermissionDenied`](std::io::ErrorKind::PermissionDenied)).
+    ///
+    /// Connections are grouped into peers by
+    /// [decision 0012](../../../docs/decisions/0012-local-connection-grouping.md):
+    /// the first connection is the peer, further ones carry its group token
+    /// and are admitted only if the kernel credentials match.
+    #[cfg(unix)]
+    pub fn bind_unix_with(
+        &self,
+        path: impl AsRef<std::path::Path>,
+        clients: &LocalClients,
+    ) -> Result<UnixBinding, Error> {
         let path = path.as_ref();
         let exec = self.inner.runtime.exec.clone();
         #[cfg(feature = "test-util")]
         if let Some(net) = self.inner.runtime.config.network.sim_net() {
+            // A simulated network has one principal and no file modes.
+            let _ = clients;
             let crate::sim::LocalListener { incoming, lease } = net.bind_local(path)?;
             let (serve, requests) = self.local_accept(|link| Link::Unix(Box::new(link)));
             exec.spawn(accept_sim_unix(incoming, requests, serve));
@@ -587,11 +633,11 @@ impl Listener {
             // and rename, and the explicit mode — is `weida-runtime`'s,
             // because `ipc://` on any protocol needs the same answers
             // [0010 §4.5].
-            weida_runtime::BoundUnixSocket::bind(path)?
+            weida_runtime::BoundUnixSocket::bind_with(path, clients)?
         };
         let (serve, requests) = self.local_accept(|link| Link::Unix(Box::new(link)));
         exec.spawn(accept_unix(listener, requests, serve));
-        tracing::info!(path = %path.display(), "unix binding listening");
+        tracing::info!(path = %path.display(), ?clients, "unix binding listening");
         Ok(UnixBinding {
             inner: UnixBound::Os(binding),
         })
@@ -605,20 +651,47 @@ impl Listener {
     /// ([decisions/0010](../../../docs/decisions/0010-local-transport.md)
     /// §4.5). Connections are grouped into peers exactly as on `AF_UNIX`
     /// ([decision 0012](../../../docs/decisions/0012-local-connection-grouping.md)).
+    ///
+    /// This is the owner-only form of [`Listener::bind_pipe_with`].
     #[cfg(windows)]
     pub fn bind_pipe(&self, name: &str) -> Result<PipeBinding, Error> {
+        self.bind_pipe_with(name, &LocalClients::Owner)
+    }
+
+    /// Binds a Windows named pipe, `\\.\pipe\<name>`, and serves it.
+    ///
+    /// The pipe is created with the descriptor `clients` names, for local
+    /// clients only, and only if the name does not exist yet — the three
+    /// answers a pipe needs where a socket file needs a private directory
+    /// ([decisions/0010](../../../docs/decisions/0010-local-transport.md)
+    /// §4.5). Connections are grouped into peers exactly as on `AF_UNIX`
+    /// ([decision 0012](../../../docs/decisions/0012-local-connection-grouping.md)).
+    ///
+    /// With [`LocalClients::AllAccounts`] or [`LocalClients::Group`], other
+    /// accounts may connect, read and write, but never create an instance of
+    /// the name. Each connection presents the client token's SID as
+    /// [`PeerIdentity::Windows`](crate::PeerIdentity::Windows), and that is
+    /// what to authorize on.
+    ///
+    /// The server reads that SID from the client's identification token,
+    /// opened as the server's own account. The token admits `SYSTEM`, so a
+    /// server that admits other accounts runs as LocalSystem. Under another
+    /// account, such a client may not be identifiable, and its connection is
+    /// then closed with a warning.
+    #[cfg(windows)]
+    pub fn bind_pipe_with(&self, name: &str, clients: &LocalClients) -> Result<PipeBinding, Error> {
         let addr = weida_core::PipeAddr::parse(&format!("{}://{name}/", weida_core::SCHEME_PIPE))?;
         let exec = self.inner.runtime.exec.clone();
         let (binding, first) = {
             // Inside the runtime context, for the same reason as on unix.
             let _guard = exec.enter();
-            weida_runtime::BoundPipe::bind(addr.os_path())?
+            weida_runtime::BoundPipe::bind_with(addr.os_path(), clients)?
         };
         let name = addr.name.clone();
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         let (serve, requests) = self.local_accept(|link| Link::Pipe(Box::new(link)));
         exec.spawn(accept_pipe(binding, first, stop_rx, requests, serve));
-        tracing::info!(pipe = %name, "pipe binding listening");
+        tracing::info!(pipe = %name, ?clients, "pipe binding listening");
         Ok(PipeBinding {
             name,
             _stop: stop_tx,

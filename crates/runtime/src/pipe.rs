@@ -23,7 +23,8 @@ use std::ffi::OsString;
 use std::time::Duration;
 
 use tokio::net::windows::named_pipe::{NamedPipeClient, NamedPipeServer};
-use weida_core::{Error, LossCause, WindowsPrincipal};
+use weida_core::{Error, LocalClients, LossCause, WindowsPrincipal};
+use weida_winpipe::PipeDacl;
 
 use crate::Exec;
 
@@ -51,26 +52,36 @@ const BUSY_STEP_MAX: Duration = Duration::from_millis(200);
 #[derive(Debug)]
 pub struct BoundPipe {
     path: OsString,
-    dacl: weida_winpipe::OwnerOnlyDacl,
+    dacl: PipeDacl,
 }
 
 impl BoundPipe {
     /// Creates the pipe at `path` (`\\.\pipe\<name>`) with its first
-    /// listening instance.
+    /// listening instance, for the clients `clients` names.
     ///
     /// Three things happen here, each answering a documented hazard:
     ///
     /// 1. **The descriptor, explicitly.** The default grants read access to
     ///    Everyone and the anonymous account; this one grants full access to
-    ///    the account this process runs as and to `SYSTEM`, and nothing to
-    ///    anyone else (`docs/research/ipc.md` §3.2).
+    ///    the account this process runs as and to `SYSTEM`, plus, unless
+    ///    `clients` is [`LocalClients::Owner`], read and write without
+    ///    instance creation to every authenticated account or to the group's
+    ///    members, and nothing to anyone else (`docs/research/ipc.md` §3.2).
     /// 2. **Local clients only.** `PIPE_REJECT_REMOTE_CLIENTS` on every
     ///    instance; the address form's `\\.\pipe\` prefix is the other half
     ///    of the same rule [0010 §4.8].
     /// 3. **First instance or nothing.** A name that exists is not ours.
-    pub fn bind(path: impl Into<OsString>) -> Result<(BoundPipe, NamedPipeServer), Error> {
+    pub fn bind_with(
+        path: impl Into<OsString>,
+        clients: &LocalClients,
+    ) -> Result<(BoundPipe, NamedPipeServer), Error> {
         let path = path.into();
-        let dacl = weida_winpipe::OwnerOnlyDacl::for_current_user().map_err(Error::Io)?;
+        let dacl = match clients {
+            LocalClients::Owner => PipeDacl::owner_only(),
+            LocalClients::AllAccounts => PipeDacl::authenticated_users(),
+            LocalClients::Group(group) => PipeDacl::group(group),
+        }
+        .map_err(Error::Io)?;
         let first = weida_winpipe::create_instance(&path, &dacl, true).map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 Error::InvalidAddress(format!(
@@ -82,6 +93,11 @@ impl BoundPipe {
             }
         })?;
         Ok((BoundPipe { path, dacl }, first))
+    }
+
+    /// [`bind_with`](Self::bind_with) for the owner alone.
+    pub fn bind(path: impl Into<OsString>) -> Result<(BoundPipe, NamedPipeServer), Error> {
+        BoundPipe::bind_with(path, &LocalClients::Owner)
     }
 
     /// The next listening instance, created after each accept so that a

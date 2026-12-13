@@ -14,7 +14,9 @@ rest.
 | `int weida_listener_relay(const weida_listener *l, weida_relay **out)` | never | 0; `-WEIDA_EALREADY_REGISTERED` ([relay.md](relay.md)) |
 | `int weida_listener_bind_inproc(const weida_listener *l, const char *bus, weida_local_binding **out)` | never | 0; `-WEIDA_EALREADY_REGISTERED` for a bus in use |
 | `int weida_listener_bind_unix(const weida_listener *l, const char *path, weida_unix_binding **out)` | never | 0; serves the endpoints on the `AF_UNIX` socket `path`, reached at `weida+unix://<percent-encoded path>/<endpoint>`, no TLS, the kernel proves the peer; `path` MUST be in a directory this process owns and no other user may write; a stale socket file is replaced; `-WEIDA_EIO` (a live listener on the path), `-WEIDA_EINVALID_ADDRESS` (over the `sun_path` budget, or not a socket at the path), `-WEIDA_EUNSUPPORTED` off Unix |
+| `int weida_listener_bind_unix_with(const weida_listener *l, const char *path, int clients, const char *group, weida_unix_binding **out)` | never | 0; as `weida_listener_bind_unix`, for the clients `clients` names: `WEIDA_LOCAL_CLIENTS_OWNER` (mode `0600`), `WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS` (`0666`) or `WEIDA_LOCAL_CLIENTS_GROUP` (`0660` and the group `group` names, of which the process must be a member, or root); `group` is non-NULL exactly for `GROUP`; `-WEIDA_EINVAL` for an unknown `clients` or a `group` that does not match it; `-WEIDA_EIO` for an unknown group or one the process may not give the socket; otherwise the errors of `weida_listener_bind_unix` |
 | `int weida_listener_bind_pipe(const weida_listener *l, const char *name, weida_pipe_binding **out)` | never | 0; binds `\\.\pipe\<name>` owner-only and local-only, only if the name does not exist yet, reached at `weida+pipe://<name>/<endpoint>`; `-WEIDA_EINVALID_ADDRESS` (an invalid name, or one that exists already), `-WEIDA_EIO`, `-WEIDA_EUNSUPPORTED` off Windows |
+| `int weida_listener_bind_pipe_with(const weida_listener *l, const char *name, int clients, const char *group, weida_pipe_binding **out)` | never | 0; as `weida_listener_bind_pipe`, for the clients `clients` names: `WEIDA_LOCAL_CLIENTS_OWNER` (`SYSTEM` and this account), `WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS` (also every authenticated account) or `WEIDA_LOCAL_CLIENTS_GROUP` (also the members of the group `group` names, a name or a SID string `S-1-...`); other accounts may connect, read and write, never create an instance of the name; `group` is non-NULL exactly for `GROUP`; `-WEIDA_EINVAL` for an unknown `clients` or a `group` that does not match it; `-WEIDA_EIO` for an unknown group; otherwise the errors of `weida_listener_bind_pipe` |
 | `int weida_listener_replier(const weida_listener *l, const char *path, weida_replier **out)` | never | 0; `-WEIDA_EINVALID_ENDPOINT_PATH`, `-WEIDA_EALREADY_REGISTERED` |
 | `int weida_listener_puller(const weida_listener *l, const char *path, weida_puller **out)` | never | 0; `-WEIDA_EINVALID_ENDPOINT_PATH`, `-WEIDA_EALREADY_REGISTERED` ([push.md](push.md)) |
 | `int weida_listener_publisher(const weida_listener *l, const char *path, weida_publisher **out)` | never | 0; `-WEIDA_EINVALID_ENDPOINT_PATH`, `-WEIDA_EALREADY_REGISTERED` ([pubsub.md](pubsub.md)) |
@@ -69,11 +71,13 @@ bind again. A client then sees `WEIDA_LOSS_PEER_CLOSED`, and a new dial finds no
 `weida_binding_disconnect` closes one peer's connections with `REJECTED`; it is not a ban, and
 the peer redials under its own policy.
 
-`weida_listener_bind_unix` and `weida_listener_bind_pipe` are plain functions (R3:
-`Listener::bind_unix` and `bind_pipe` are sync in Rust). Both exist on every platform; the
-other platform's answers `-WEIDA_EUNSUPPORTED`. Unlike `weida_binding_drop` of a QUIC binding,
-dropping a `weida_unix_binding` or `weida_pipe_binding` ends the binding, as dropping the Rust
-value does; a relayed `weida_binding` ends on drop too.
+`weida_listener_bind_unix`, `weida_listener_bind_unix_with`, `weida_listener_bind_pipe` and
+`weida_listener_bind_pipe_with` are plain functions (R3: `Listener::bind_unix`,
+`bind_unix_with`, `bind_pipe` and `bind_pipe_with` are sync in Rust). All four exist on every
+platform; the other platform's answer `-WEIDA_EUNSUPPORTED`, after `clients` and `group` were
+checked. Unlike `weida_binding_drop` of a QUIC binding, dropping a `weida_unix_binding` or
+`weida_pipe_binding` ends the binding, as dropping the Rust value does; a relayed
+`weida_binding` ends on drop too.
 
 A hand-over (decision 0039) closes every connection with `RESTARTING` but holds the close
 packets in the `weida_handoff` its op yields. The successor process serves the socket with

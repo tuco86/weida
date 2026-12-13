@@ -1,6 +1,6 @@
 [package]
 name = "weida-winpipe"
-description = "The Win32 calls a named-pipe transport needs and nothing else: an owner-only DACL, the client's token SID, the pipe's owner SID, both process ids"
+description = "The Win32 calls a named-pipe transport needs and nothing else: a pipe DACL for the owner, every authenticated account or one group, the client's token SID, the pipe's owner SID, both process ids"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
@@ -20,7 +20,7 @@ categories.workspace = true
 # The named-pipe handles this crate reads are tokio's, so that a consumer
 # holds one type and never a raw handle.
 tokio.workspace = true
-# Raw bindings, not the `windows` crate: this crate needs fifteen functions,
+# Raw bindings, not the `windows` crate: this crate needs eighteen functions,
 # and the bindings crate is already in the tree through `mio`.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

@@ -2677,6 +2677,122 @@ fn a_round_trip_over_a_pipe_names_the_clients_sid() {
     shutdown(rt);
 }
 
+/// Claim: `clients` and `group` are checked on every platform before its
+/// split: an unknown `clients`, a group missing with `GROUP` and a group with
+/// another value are `-WEIDA_EINVAL` and bind nothing; a valid value binds
+/// on its platform and is `-WEIDA_EUNSUPPORTED` on the other.
+#[test]
+fn local_binds_take_only_their_clients() {
+    let rt = runtime();
+    let l = listener(rt);
+    let staff = c("staff");
+    let invalid: [(c_int, *const c_char); 3] = [
+        (7, ptr::null()),
+        (WEIDA_LOCAL_CLIENTS_GROUP, ptr::null()),
+        (WEIDA_LOCAL_CLIENTS_OWNER, staff.as_ptr()),
+    ];
+    for (clients, group) in invalid {
+        let mut ub = ptr::null_mut();
+        let mut pb = ptr::null_mut();
+        // SAFETY: a live listener, C strings or NULL, and writable
+        // out-parameters.
+        unsafe {
+            assert_eq!(
+                weida_listener_bind_unix_with(l, c("x").as_ptr(), clients, group, &mut ub),
+                -WEIDA_EINVAL,
+                "unix, clients {clients}"
+            );
+            assert_eq!(
+                weida_listener_bind_pipe_with(l, c("x").as_ptr(), clients, group, &mut pb),
+                -WEIDA_EINVAL,
+                "pipe, clients {clients}"
+            );
+        }
+        assert!(ub.is_null() && pb.is_null());
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("weida-c-abi-all-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the directory");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).expect("mode 0700");
+        let socket = dir.join("s.sock");
+        let mut ub = ptr::null_mut();
+        let mut pb = ptr::null_mut();
+        // SAFETY: a live listener, C strings or NULL, and writable
+        // out-parameters.
+        unsafe {
+            ok(weida_listener_bind_unix_with(
+                l,
+                c(socket.to_str().expect("a UTF-8 path")).as_ptr(),
+                WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS,
+                ptr::null(),
+                &mut ub,
+            ));
+            assert_eq!(
+                weida_listener_bind_pipe_with(
+                    l,
+                    c("x").as_ptr(),
+                    WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS,
+                    ptr::null(),
+                    &mut pb,
+                ),
+                -WEIDA_EUNSUPPORTED
+            );
+        }
+        assert!(pb.is_null());
+        let mode = std::fs::metadata(&socket)
+            .expect("the socket")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o666, "mode {mode:o}");
+        // SAFETY: dropped once.
+        unsafe { weida_unix_binding_drop(ub) };
+        std::fs::remove_dir_all(&dir).expect("remove the directory");
+    }
+    #[cfg(windows)]
+    {
+        let name = format!("weida-c-abi-all-{}", std::process::id());
+        let mut pb = ptr::null_mut();
+        let mut ub = ptr::null_mut();
+        let mut len = 0usize;
+        // SAFETY: a live listener, C strings or NULL, and writable
+        // out-parameters; the name lives with `pb`.
+        unsafe {
+            ok(weida_listener_bind_pipe_with(
+                l,
+                c(&name).as_ptr(),
+                WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS,
+                ptr::null(),
+                &mut pb,
+            ));
+            assert_eq!(
+                text(weida_pipe_binding_name(pb, &mut len), len).as_deref(),
+                Some(name.as_str())
+            );
+            assert_eq!(
+                weida_listener_bind_unix_with(
+                    l,
+                    c("x").as_ptr(),
+                    WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS,
+                    ptr::null(),
+                    &mut ub,
+                ),
+                -WEIDA_EUNSUPPORTED
+            );
+        }
+        assert!(ub.is_null());
+        // SAFETY: dropped once.
+        unsafe { weida_pipe_binding_drop(pb) };
+    }
+
+    // SAFETY: dropped once.
+    unsafe { weida_listener_drop(l) };
+    shutdown(rt);
+}
+
 /// The next identity event of `events`, waiting for it; never the end.
 fn next_identity_event(events: *mut weida_identity_events) -> *mut weida_identity_event {
     let mut event = ptr::null_mut();

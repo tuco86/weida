@@ -40,16 +40,17 @@
 //!   endpoints are the same object under two names.
 //! - On unix: `BoundUnixSocket`, which binds an `AF_UNIX` socket with the
 //!   hygiene a filesystem endpoint needs — socket-type check, unlink before
-//!   bind, an explicit mode rather than whatever `umask` allowed, a
-//!   `sun_path` budget, and removal of the node on drop — and
+//!   bind, an explicit mode for `LocalClients` rather than whatever `umask`
+//!   allowed, a `sun_path` budget, and removal of the node on drop — and
 //!   `peer_credentials`, the kernel's answer to *who is on the other end*
 //!   ([decisions/0010](../../../docs/decisions/0010-local-transport.md)
 //!   §4.5).
 //! - On Windows: `BoundPipe`, which creates the instances of a named pipe
-//!   with an owner-only DACL, local clients only and the first-instance
-//!   flag, `connect_pipe`, which opens the client end and waits out
-//!   `ERROR_PIPE_BUSY`, and `client_principal` / `server_principal`, the
-//!   kernel's answer to the same question in SID form (0010 §4.4, §4.5).
+//!   with a DACL for `LocalClients`, local clients only and the
+//!   first-instance flag, `connect_pipe`, which opens the client end and
+//!   waits out `ERROR_PIPE_BUSY`, and `client_principal` /
+//!   `server_principal`, the kernel's answer to the same question in SID
+//!   form (0010 §4.4, §4.5).
 //!
 //! # The grep
 //!

@@ -13,7 +13,7 @@ use weida_rs::{
     Replier, TransferMeta,
 };
 
-use crate::config::wire;
+use crate::config::{invalid_enum, wire};
 use crate::error::{
     WEIDA_EINVAL, WEIDA_EUNSUPPORTED, closed, fail, fail_abi, guard, guard_or, guard_ptr,
     guard_void, null_arg,
@@ -635,6 +635,49 @@ pub unsafe extern "C" fn weida_listener_bind_inproc(
     })
 }
 
+/// `LocalClients::Owner`: the account this process runs as (and SYSTEM).
+pub const WEIDA_LOCAL_CLIENTS_OWNER: c_int = 0;
+/// `LocalClients::AllAccounts`: every local account; mode 0666, or the
+/// pipe's `AU` ACE, which never grants creating an instance.
+pub const WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS: c_int = 1;
+/// `LocalClients::Group`: the members of the group `group` names; mode
+/// 0660 and the socket's group, or an ACE for the group's SID.
+pub const WEIDA_LOCAL_CLIENTS_GROUP: c_int = 2;
+
+/// The `LocalClients` a `WEIDA_LOCAL_CLIENTS_*` value and its `group`
+/// name: `group` is given exactly for `WEIDA_LOCAL_CLIENTS_GROUP`.
+///
+/// # Safety
+///
+/// `group` is NULL or a NUL-terminated string.
+unsafe fn local_clients(
+    clients: c_int,
+    group: *const c_char,
+) -> Result<weida_rs::LocalClients, c_int> {
+    let mismatch = || {
+        fail_abi(
+            WEIDA_EINVAL,
+            c"group is given exactly when clients is WEIDA_LOCAL_CLIENTS_GROUP",
+        )
+    };
+    match (clients, group.is_null()) {
+        (WEIDA_LOCAL_CLIENTS_OWNER, true) => Ok(weida_rs::LocalClients::Owner),
+        (WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS, true) => Ok(weida_rs::LocalClients::AllAccounts),
+        (WEIDA_LOCAL_CLIENTS_GROUP, false) => {
+            // SAFETY: forwarded from this function's contract.
+            let group = unsafe { cstr(group) }?;
+            Ok(weida_rs::LocalClients::Group(group.to_owned()))
+        }
+        (
+            WEIDA_LOCAL_CLIENTS_OWNER
+            | WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS
+            | WEIDA_LOCAL_CLIENTS_GROUP,
+            _,
+        ) => Err(mismatch()),
+        _ => Err(invalid_enum()),
+    }
+}
+
 /// Serves the listener's endpoints on the `AF_UNIX` socket `path`
 /// (`Listener::bind_unix`): a requester reaches it at
 /// `weida+unix://<percent-encoded path>/<endpoint>`. No TLS: the kernel
@@ -655,15 +698,47 @@ pub unsafe extern "C" fn weida_listener_bind_unix(
     path: *const c_char,
     out: *mut *mut weida_unix_binding,
 ) -> c_int {
+    // SAFETY: forwarded from this function's contract; a NULL `group` is
+    // what `WEIDA_LOCAL_CLIENTS_OWNER` takes.
+    unsafe {
+        weida_listener_bind_unix_with(l, path, WEIDA_LOCAL_CLIENTS_OWNER, std::ptr::null(), out)
+    }
+}
+
+/// Serves the listener's endpoints on the `AF_UNIX` socket `path` for the
+/// clients `clients` names (`Listener::bind_unix_with`), otherwise as
+/// `weida_listener_bind_unix`. `clients` is a `WEIDA_LOCAL_CLIENTS_*`
+/// constant: `OWNER` gives the socket mode 0600, `ALL_ACCOUNTS` 0666, and
+/// `GROUP` 0660 and the group `group` names, of which the process must be
+/// a member, or root. Fails with `-WEIDA_EINVAL` for an unknown `clients`
+/// or a `group` that does not match it, `-WEIDA_EIO` for a group that does
+/// not exist or that the process may not give the socket, and otherwise as
+/// `weida_listener_bind_unix`.
+///
+/// # Safety
+///
+/// `l` is NULL or a live listener; `path` is NULL or a NUL-terminated
+/// string; `group` is NULL or a NUL-terminated string; `out` is NULL or
+/// writable. Release the result with `weida_unix_binding_drop`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_listener_bind_unix_with(
+    l: *const weida_listener,
+    path: *const c_char,
+    clients: c_int,
+    group: *const c_char,
+    out: *mut *mut weida_unix_binding,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let l = unsafe { borrow(l) }?;
         // SAFETY: forwarded from this function's contract.
         let path = unsafe { cstr(path) }?;
+        // SAFETY: forwarded from this function's contract.
+        let clients = unsafe { local_clients(clients, group) }?;
         #[cfg(unix)]
         {
-            let binding = l.listener.bind_unix(path).map_err(fail)?;
+            let binding = l.listener.bind_unix_with(path, &clients).map_err(fail)?;
             let text = CText::new(std::os::unix::ffi::OsStrExt::as_bytes(
                 binding.path().as_os_str(),
             ));
@@ -677,7 +752,7 @@ pub unsafe extern "C" fn weida_listener_bind_unix(
         }
         #[cfg(not(unix))]
         {
-            let _ = (out, l, path);
+            let _ = (out, l, path, clients);
             Err(fail_abi(
                 WEIDA_EUNSUPPORTED,
                 c"AF_UNIX bindings exist on Unix only",
@@ -704,15 +779,48 @@ pub unsafe extern "C" fn weida_listener_bind_pipe(
     name: *const c_char,
     out: *mut *mut weida_pipe_binding,
 ) -> c_int {
+    // SAFETY: forwarded from this function's contract; a NULL `group` is
+    // what `WEIDA_LOCAL_CLIENTS_OWNER` takes.
+    unsafe {
+        weida_listener_bind_pipe_with(l, name, WEIDA_LOCAL_CLIENTS_OWNER, std::ptr::null(), out)
+    }
+}
+
+/// Binds the Windows named pipe `\\.\pipe\<name>` for the clients `clients`
+/// names (`Listener::bind_pipe_with`), otherwise as
+/// `weida_listener_bind_pipe`. `clients` is a `WEIDA_LOCAL_CLIENTS_*`
+/// constant: `OWNER` grants SYSTEM and this account, `ALL_ACCOUNTS` also
+/// every authenticated account, and `GROUP` the members of the group
+/// `group` names (a name, or a SID string `S-1-...`); other accounts may
+/// connect, read and write, never create an instance of the name. Fails
+/// with `-WEIDA_EINVAL` for an unknown `clients` or a `group` that does not
+/// match it, `-WEIDA_EIO` for a group that does not exist, and otherwise as
+/// `weida_listener_bind_pipe`.
+///
+/// # Safety
+///
+/// `l` is NULL or a live listener; `name` is NULL or a NUL-terminated
+/// string; `group` is NULL or a NUL-terminated string; `out` is NULL or
+/// writable. Release the result with `weida_pipe_binding_drop`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weida_listener_bind_pipe_with(
+    l: *const weida_listener,
+    name: *const c_char,
+    clients: c_int,
+    group: *const c_char,
+    out: *mut *mut weida_pipe_binding,
+) -> c_int {
     guard(|| {
         let out = out_ptr(out)?;
         // SAFETY: forwarded from this function's contract.
         let l = unsafe { borrow(l) }?;
         // SAFETY: forwarded from this function's contract.
         let name = unsafe { cstr(name) }?;
+        // SAFETY: forwarded from this function's contract.
+        let clients = unsafe { local_clients(clients, group) }?;
         #[cfg(windows)]
         {
-            let binding = l.listener.bind_pipe(name).map_err(fail)?;
+            let binding = l.listener.bind_pipe_with(name, &clients).map_err(fail)?;
             let text = CText::new(binding.name());
             let handle = into_handle(weida_pipe_binding {
                 _binding: binding,
@@ -724,7 +832,7 @@ pub unsafe extern "C" fn weida_listener_bind_pipe(
         }
         #[cfg(not(windows))]
         {
-            let _ = (out, l, name);
+            let _ = (out, l, name, clients);
             Err(fail_abi(
                 WEIDA_EUNSUPPORTED,
                 c"named-pipe bindings exist on Windows only",

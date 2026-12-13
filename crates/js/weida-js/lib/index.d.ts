@@ -165,6 +165,11 @@ export type PeerEventKind =
   | "WEIDA_PEER_EVENT_MISSED";
 export type GiveUp = "WEIDA_GIVE_UP_POLICY" | "WEIDA_GIVE_UP_PEER_CHANGED" | "WEIDA_GIVE_UP_FAILED";
 export type Alpn = "WEIDA_ALPN_WEIDA" | "WEIDA_ALPN_RAFT";
+/** Who besides the owner may connect to a unix socket or named pipe a listener binds. */
+export type LocalClients =
+  | "WEIDA_LOCAL_CLIENTS_OWNER"
+  | "WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS"
+  | "WEIDA_LOCAL_CLIENTS_GROUP";
 export type IdentityEventKind =
   | "WEIDA_IDENTITY_EVENT_LOADED"
   | "WEIDA_IDENTITY_EVENT_RENEWED"
@@ -714,8 +719,12 @@ export class Listener extends Handle {
   bindInproc(bus: string): LocalBinding;
   /** Throws WEIDA_EUNSUPPORTED on Windows. */
   bindUnix(path: string): UnixBinding;
+  /** `group` is given exactly with WEIDA_LOCAL_CLIENTS_GROUP. Throws WEIDA_EUNSUPPORTED on Windows. */
+  bindUnixWith(path: string, clients: LocalClients, group?: string | null): UnixBinding;
   /** Throws WEIDA_EUNSUPPORTED off Windows. */
   bindPipe(name: string): PipeBinding;
+  /** `group` is given exactly with WEIDA_LOCAL_CLIENTS_GROUP. Throws WEIDA_EUNSUPPORTED off Windows. */
+  bindPipeWith(name: string, clients: LocalClients, group?: string | null): PipeBinding;
   replier(path: string): Replier;
   puller(path: string): Puller;
   publisher(path: string): Publisher;

@@ -185,6 +185,14 @@ class Ask(enum.IntEnum):
     PIECE = lib.WEIDA_ASK_PIECE
 
 
+class LocalClients(enum.IntEnum):
+    """`LocalClients`: who besides the owner may connect to a unix socket or named pipe a listener binds."""
+
+    OWNER = lib.WEIDA_LOCAL_CLIENTS_OWNER
+    ALL_ACCOUNTS = lib.WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS
+    GROUP = lib.WEIDA_LOCAL_CLIENTS_GROUP
+
+
 __all__ = [
     "Acknowledgement",
     "Alpn",
@@ -199,6 +207,7 @@ __all__ = [
     "GiveUp",
     "IdentityEventKind",
     "IncomingKind",
+    "LocalClients",
     "LossCause",
     "OrderingMode",
     "OutboxFull",

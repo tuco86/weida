@@ -17,14 +17,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, Waker};
 
 use tokio::net::{UnixListener, UnixStream};
-use weida_core::{Error, LocalPrincipal, MAX_SOCKET_PATH_BYTES};
+use weida_core::{Error, LocalClients, LocalPrincipal, MAX_SOCKET_PATH_BYTES};
 
-/// Mode of a bound socket file.
+/// Mode of a socket file only its owner may connect to.
 ///
 /// Set explicitly after bind, never inherited: a new socket file gets every
 /// permission bit `umask` does not mask, so the default is whatever the
 /// process happened to inherit (`docs/research/ipc.md` §1.2, [0010 §4.5]).
 const SOCKET_MODE: u32 = 0o600;
+
+/// Mode of a socket file every local account may connect to.
+const ALL_ACCOUNTS_MODE: u32 = 0o666;
+
+/// Mode of a socket file the members of its group may connect to.
+const GROUP_MODE: u32 = 0o660;
 
 /// Mode of the private directory a socket is bound in before it is moved into
 /// place: nobody but the owner can reach a node inside it, whatever mode the
@@ -50,7 +56,7 @@ pub struct BoundUnixSocket {
 
 impl BoundUnixSocket {
     /// Binds `path` with the hygiene a filesystem endpoint needs, replacing a
-    /// stale socket file left by a crash.
+    /// stale socket file left by a crash, for the clients `clients` names.
     ///
     /// Four things happen here, and each answers a documented hazard:
     ///
@@ -73,8 +79,8 @@ impl BoundUnixSocket {
     ///    inside a `0700` directory next to the final path, given its mode
     ///    there, and `rename`d to the final path, which replaces a stale node
     ///    in one step. No other user can reach the node while it is bound and
-    ///    before it is `0600`, and the path is never absent between unlinking
-    ///    and binding — the substitution race of
+    ///    before it has its mode, and the path is never absent between
+    ///    unlinking and binding — the substitution race of
     ///    `docs/research/ipc.md` §1.2, §7 has no window to use. **The
     ///    directory is still load-bearing**: the caller MUST place the socket
     ///    in a directory it owns and that no other user may write, because
@@ -83,11 +89,24 @@ impl BoundUnixSocket {
     ///    to the budget to leave its `sun_path` room for the private directory
     ///    binds in place and gets its mode after, which is the window the
     ///    private directory closes.
-    /// 4. **The mode, explicitly.** `0600`, because a socket file is created
-    ///    with whatever `umask` allows, which is whatever the process
-    ///    happened to inherit.
+    /// 4. **The mode, explicitly.** `0600`, `0666`, or `0660` with the group
+    ///    `clients` names, set in the private directory before the rename,
+    ///    because a socket file is created with whatever `umask` allows.
+    ///
+    /// A group that does not exist fails with [`ErrorKind::NotFound`], and
+    /// one the process may not give the socket (it is neither a member nor
+    /// root) with [`ErrorKind::PermissionDenied`]; the first before anything
+    /// is created.
+    pub fn bind_with(
+        path: &Path,
+        clients: &LocalClients,
+    ) -> Result<(BoundUnixSocket, UnixListener), Error> {
+        Self::bind_node(path, false, clients)
+    }
+
+    /// [`bind_with`](Self::bind_with) for the owner alone (`0600`).
     pub fn bind(path: &Path) -> Result<(BoundUnixSocket, UnixListener), Error> {
-        Self::bind_node(path, false)
+        Self::bind_with(path, &LocalClients::Owner)
     }
 
     /// Binds `path` like [`bind`](Self::bind), but takes the endpoint over
@@ -107,13 +126,16 @@ impl BoundUnixSocket {
     /// with it, which is the directory hazard of [`bind`](Self::bind) made
     /// cheaper: no probe stands in the way.
     pub fn bind_replacing(path: &Path) -> Result<(BoundUnixSocket, UnixListener), Error> {
-        Self::bind_node(path, true)
+        Self::bind_node(path, true, &LocalClients::Owner)
     }
 
     fn bind_node(
         path: &Path,
         replace_live: bool,
+        clients: &LocalClients,
     ) -> Result<(BoundUnixSocket, UnixListener), Error> {
+        // Resolved first, so that a group that does not exist creates nothing.
+        let access = access(clients)?;
         if path.as_os_str().len() > MAX_SOCKET_PATH_BYTES {
             return Err(Error::InvalidAddress(format!(
                 "socket path exceeds this platform's {}-byte sun_path budget: {}",
@@ -144,11 +166,7 @@ impl BoundUnixSocket {
         let listener = match Staging::create(path)? {
             Some(staging) => {
                 let listener = UnixListener::bind(&staging.socket).map_err(Error::Io)?;
-                std::fs::set_permissions(
-                    &staging.socket,
-                    std::fs::Permissions::from_mode(SOCKET_MODE),
-                )
-                .map_err(Error::Io)?;
+                set_access(&staging.socket, access)?;
                 std::fs::rename(&staging.socket, path).map_err(Error::Io)?;
                 listener
             }
@@ -157,8 +175,12 @@ impl BoundUnixSocket {
                     std::fs::remove_file(path).map_err(Error::Io)?;
                 }
                 let listener = UnixListener::bind(path).map_err(Error::Io)?;
-                std::fs::set_permissions(path, std::fs::Permissions::from_mode(SOCKET_MODE))
-                    .map_err(Error::Io)?;
+                if let Err(e) = set_access(path, access) {
+                    // A node this bind could not give its access to is not
+                    // left behind in the mode `umask` chose.
+                    let _ = std::fs::remove_file(path);
+                    return Err(e);
+                }
                 listener
             }
         };
@@ -192,6 +214,37 @@ impl Drop for BoundUnixSocket {
             let _ = std::fs::remove_file(&self.path);
         }
     }
+}
+
+/// The mode `clients` names and, for a group, its gid, resolved before
+/// anything is created.
+fn access(clients: &LocalClients) -> Result<(u32, Option<u32>), Error> {
+    match clients {
+        LocalClients::Owner => Ok((SOCKET_MODE, None)),
+        LocalClients::AllAccounts => Ok((ALL_ACCOUNTS_MODE, None)),
+        // nix answers `Ok(None)` for a name with an interior NUL too, which
+        // names no group either.
+        LocalClients::Group(name) => match nix::unistd::Group::from_name(name) {
+            Ok(Some(group)) => Ok((GROUP_MODE, Some(group.gid.as_raw()))),
+            Ok(None) => Err(Error::Io(std::io::Error::new(
+                ErrorKind::NotFound,
+                format!("no local group named {name:?}"),
+            ))),
+            Err(errno) => Err(Error::Io(errno.into())),
+        },
+    }
+}
+
+/// Gives `node` its group, when there is one, and then its mode.
+///
+/// The group first: a process that is neither a member of the group nor root
+/// may not give the node to it, and that `EPERM` fails the bind before the
+/// node has a mode that opens it to anybody.
+fn set_access(node: &Path, (mode, gid): (u32, Option<u32>)) -> Result<(), Error> {
+    if let Some(gid) = gid {
+        std::os::unix::fs::chown(node, None, Some(gid)).map_err(Error::Io)?;
+    }
+    std::fs::set_permissions(node, std::fs::Permissions::from_mode(mode)).map_err(Error::Io)
 }
 
 /// A private directory beside the final path, holding the socket until it is
@@ -362,6 +415,58 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, SOCKET_MODE, "mode {mode:o}");
             assert_eq!(bound.path(), path.as_path());
+        }
+        /// Claim: a socket for every local account is `0666`, set explicitly.
+        #[tokio::test]
+        async fn a_socket_for_all_accounts_is_0666() {
+            let path = dir("all").join("s");
+            let (_bound, _listener) =
+                BoundUnixSocket::bind_with(&path, &LocalClients::AllAccounts).expect("bind");
+            let mode = std::fs::metadata(&path)
+                .expect("metadata")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, ALL_ACCOUNTS_MODE, "mode {mode:o}");
+        }
+        /// Claim: a socket for a group belongs to that group and is `0660`. On
+        /// macOS a new file takes its directory's group, so the group seen is
+        /// the one the bind gave the node, not an inherited one.
+        #[tokio::test]
+        async fn a_socket_for_a_group_is_its_and_0660() {
+            let gid = nix::unistd::getgid();
+            let name = nix::unistd::Group::from_gid(gid)
+                .expect("lookup")
+                .expect("the primary group")
+                .name;
+            let path = dir("group").join("s");
+            let (_bound, _listener) =
+                BoundUnixSocket::bind_with(&path, &LocalClients::Group(name)).expect("bind");
+            let meta = std::fs::metadata(&path).expect("metadata");
+            let mode = meta.permissions().mode();
+            assert_eq!(mode & 0o777, GROUP_MODE, "mode {mode:o}");
+            assert_eq!(meta.gid(), gid.as_raw());
+        }
+        /// Claim: a group that does not exist is `NotFound`, and the bind
+        /// leaves nothing behind: no socket, no staging directory.
+        #[tokio::test]
+        async fn an_unknown_group_binds_nothing() {
+            let dir = dir("no-group");
+            let path = dir.join("s");
+            let err = BoundUnixSocket::bind_with(
+                &path,
+                &LocalClients::Group("weida-no-such-group".into()),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(&err, Error::Io(e) if e.kind() == ErrorKind::NotFound),
+                "{err:?}"
+            );
+            assert!(!path.exists(), "a socket was left at the path");
+            let left: Vec<_> = std::fs::read_dir(&dir)
+                .expect("directory")
+                .map(|entry| entry.expect("entry").file_name())
+                .collect();
+            assert!(left.is_empty(), "left behind: {left:?}");
         }
         /// Claim: the node goes away with the binding, so the next bind of the
         /// same path has nothing to replace.

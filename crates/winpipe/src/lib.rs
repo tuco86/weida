@@ -22,5 +22,5 @@ mod imp;
 
 #[cfg(windows)]
 pub use imp::{
-    OwnerOnlyDacl, PipePeer, client_peer, create_instance, is_pipe_busy, open_client, server_peer,
+    PipeDacl, PipePeer, client_peer, create_instance, is_pipe_busy, open_client, server_peer,
 };

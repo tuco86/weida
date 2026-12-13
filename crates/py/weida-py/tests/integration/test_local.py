@@ -4,6 +4,7 @@ import asyncio
 import dataclasses
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import urllib.parse
@@ -74,6 +75,37 @@ def test_a_round_trip_over_a_unix_socket_names_the_clients_uid():
         shutil.rmtree(directory, ignore_errors=True)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="AF_UNIX bindings exist on Unix only")
+def test_a_unix_socket_for_all_accounts_is_0666_and_serves():
+    directory = tempfile.mkdtemp(prefix="weida-py-")
+    socket = os.path.join(directory, "s.sock")
+
+    async def main() -> None:
+        runtime = wa.Runtime.owned()
+        listener = runtime.listener()
+        binding = listener.bind_unix_with(socket, weida.LocalClients.ALL_ACCOUNTS)
+        assert stat.S_IMODE(os.stat(socket).st_mode) == 0o666
+        replier = listener.replier("/echo")
+        requester = runtime.requester(weida.ClientTls(weida.Trust()))
+
+        url = f"weida+unix://{urllib.parse.quote(socket, safe='')}/echo"
+        meta = await round_trip(requester, replier, url)
+        assert meta.peer_local.uid == os.geteuid()
+        with pytest.raises(TypeError):
+            listener.bind_unix_with("x", 1)
+        with pytest.raises(weida.InvalidArgument):
+            listener.bind_unix_with("x", weida.LocalClients.OWNER, group="staff")
+
+        for handle in (requester, replier, binding, listener):
+            handle.drop()
+        await runtime.shutdown()
+
+    try:
+        asyncio.run(main())
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="named pipes exist on Windows only")
 def test_a_round_trip_over_a_named_pipe_names_the_clients_sid():
     name = f"weida-py-{uuid.uuid4()}"
@@ -94,6 +126,27 @@ def test_a_round_trip_over_a_named_pipe_names_the_clients_sid():
         assert meta.peer_fingerprint is None
         with pytest.raises(weida.Unsupported):
             listener.bind_unix("x")
+
+        for handle in (requester, replier, binding, listener):
+            handle.drop()
+        await runtime.shutdown()
+
+    asyncio.run(main())
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="named pipes exist on Windows only")
+def test_a_named_pipe_open_to_all_accounts_serves_this_account():
+    name = f"weida-py-{uuid.uuid4()}"
+
+    async def main() -> None:
+        runtime = wa.Runtime.owned()
+        listener = runtime.listener()
+        binding = listener.bind_pipe_with(name, weida.LocalClients.ALL_ACCOUNTS)
+        replier = listener.replier("/echo")
+        requester = runtime.requester(weida.ClientTls(weida.Trust()))
+
+        meta = await round_trip(requester, replier, f"weida+pipe://{name}/echo")
+        assert meta.peer_local.pid == os.getpid()
 
         for handle in (requester, replier, binding, listener):
             handle.drop()

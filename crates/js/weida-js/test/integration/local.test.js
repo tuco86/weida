@@ -86,3 +86,56 @@ test(
     await runtime.shutdown();
   },
 );
+
+test(
+  "a unix socket for all accounts is 0666 and serves",
+  { ...INTEGRATION, skip: process.platform === "win32" },
+  async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "weida-js-"));
+    const socket = path.join(dir, "s.sock");
+    const runtime = weida.Runtime.owned();
+    const listener = runtime.listener();
+    const binding = listener.bindUnixWith(socket, "WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS");
+    assert.equal(fs.statSync(socket).mode & 0o777, 0o666);
+    const replier = listener.replier("/echo");
+    const requester = runtime.requester(new weida.ClientTls(new weida.Trust()));
+
+    const meta = await roundTrip(
+      requester,
+      replier,
+      `weida+unix://${encodeURIComponent(socket)}/echo`,
+    );
+    assert.equal(meta.peerLocal.uid, process.geteuid());
+    assert.throws(() => listener.bindUnixWith("x", "WEIDA_LOCAL_CLIENTS_NOPE"), TypeError);
+    assert.throws(() => listener.bindUnixWith("x", "WEIDA_LOCAL_CLIENTS_OWNER", "staff"), {
+      code: "WEIDA_EINVAL",
+    });
+
+    for (const handle of [requester, replier, binding, listener]) {
+      handle.drop();
+    }
+    await runtime.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  },
+);
+
+test(
+  "a named pipe open to all accounts serves this account",
+  { ...INTEGRATION, skip: process.platform !== "win32" },
+  async () => {
+    const name = `weida-js-${randomUUID()}`;
+    const runtime = weida.Runtime.owned();
+    const listener = runtime.listener();
+    const binding = listener.bindPipeWith(name, "WEIDA_LOCAL_CLIENTS_ALL_ACCOUNTS");
+    const replier = listener.replier("/echo");
+    const requester = runtime.requester(new weida.ClientTls(new weida.Trust()));
+
+    const meta = await roundTrip(requester, replier, `weida+pipe://${name}/echo`);
+    assert.equal(meta.peerLocal.pid, process.pid);
+
+    for (const handle of [requester, replier, binding, listener]) {
+      handle.drop();
+    }
+    await runtime.shutdown();
+  },
+);

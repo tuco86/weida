@@ -148,9 +148,9 @@ pub use transfer::{
 };
 pub use weida_core::{
     Address, Congestion, DEFAULT_DATAGRAM_RECEIVE_BYTES, DEFAULT_PORT, EndpointAddr, Error,
-    ErrorCode, Fingerprint, InprocAddr, Limits, LocalPrincipal, LossCause, PeerIdentity, PipeAddr,
-    RELAY_PATH, RelayAddr, Result, SCHEME_RELAY, StopReason, TraceContext, UnixAddr,
-    WindowsPrincipal,
+    ErrorCode, Fingerprint, InprocAddr, Limits, LocalClients, LocalPrincipal, LossCause,
+    PeerIdentity, PipeAddr, RELAY_PATH, RelayAddr, Result, SCHEME_RELAY, StopReason, TraceContext,
+    UnixAddr, WindowsPrincipal,
 };
 pub use weida_protocol::{ALPN, RAFT_ALPN, VERSION, codes, filter};
 pub use weida_runtime::{Resolved, Resolver, SharedResolver, SystemResolver};
