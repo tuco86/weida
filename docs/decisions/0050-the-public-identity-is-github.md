@@ -9,6 +9,8 @@
 - **Related:** [0033](0033-the-website-moves-out.md); [libraries/weida-go.md](../libraries/weida-go.md)
   §5; [libraries/weida-swift.md](../libraries/weida-swift.md) §5;
   [libraries/weida-jvm.md](../libraries/weida-jvm.md)
+- **Amended by:** [0051](0051-github-gets-main-from-a-push-mirror.md) (§4's "No push mirror on
+  the forge")
 
 ## 1. The question
 
@@ -84,6 +86,9 @@ Two answers of the owner bound it:
 - **No push mirror on the forge.** GitHub receives `main` and the tags from the owner's checkout,
   whose `origin` has two push URLs, the forge and GitHub. The publish jobs still push the tags
   they release, so a release does not depend on that checkout having pushed.
+  *Amended by [0051](0051-github-gets-main-from-a-push-mirror.md):* the forge has a push mirror of
+  `main` and the tags to GitHub, so a clone whose `origin` names the forge only no longer leaves
+  GitHub behind.
 
 ## 5. Follow-ups
 

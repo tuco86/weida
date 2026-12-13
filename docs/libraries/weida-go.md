@@ -152,8 +152,9 @@ package would require, switching it) would save a program of weida alone about 0
    to `github.com/tuco86/weida` unless GitHub has it already; a tag of that name on another
    object fails the job (`push_tag` of `crates/github-release/remotes.sh`). It goes first because
    GitHub creates a missing tag of a new release at the head of its default branch, which
-   `crates/github-release` therefore refuses. The owner's checkout pushes `main` and the tags to
-   the forge and to GitHub at once (two push URLs on `origin`), so the tag is usually there.
+   `crates/github-release` therefore refuses. The forge's push mirror sends `main` and every tag
+   to GitHub on each push to the forge
+   ([0051](../decisions/0051-github-gets-main-from-a-push-mirror.md)), so the tag is usually there.
 3. **The GitHub release** of `v<version>`, created when missing (a prerelease for a prerelease
    version; one that publish-swift created at the same moment is taken as it is), gets
    `libweida_full-linux-amd64.a.gz`, `libweida_full-linux-arm64.a.gz` (gzip at the best level,
