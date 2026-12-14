@@ -83,8 +83,13 @@ def test_fifty_requests_share_one_http_2_connection(certificates, run):
         base = f"https://127.0.0.1:{address.port}"
         # One request first: requests that dial the origin at the same moment
         # each make an HTTP/2 connection, and the library closes all but the
-        # first of them after its request (reported with this package).
-        assert (await client.request("GET", base + "/three")).version is Version.HTTP2
+        # first of them after its request (reported with this package). Its
+        # body is read to the end: a response dropped unread cancels its stream
+        # (RST_STREAM), and the server's write of `abc` then fails with
+        # ConnectionClosed when the reset arrives first.
+        first = await client.request("GET", base + "/three")
+        assert first.version is Version.HTTP2
+        assert await first.read(1024) == b"abc"
 
         async def one(n):
             response = await client.request("POST", base + "/echo", body=apps.pattern(2000 + n))
